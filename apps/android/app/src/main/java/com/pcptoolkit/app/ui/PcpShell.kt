@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import com.pcptoolkit.app.BuildConfig
 import com.pcptoolkit.app.LANGS
 import com.pcptoolkit.app.R
 import com.pcptoolkit.app.feature.editor.LoadedTextDocument
@@ -120,7 +121,6 @@ private val SettingsHeadingColor = Color(0xFF187BDE)
  */
 private enum class PcpPage(val titleKey: String) {
     HOME("nav.home"),
-    SANDBOX("nav.sandbox"),
     RTON("nav.rton"),
     SCRIPTS("nav.scripts")
 }
@@ -233,12 +233,13 @@ fun PcpShell(
                     }
                     .zIndex(1f)
             ) {
-                val fileManagerOpen = page == PcpPage.SANDBOX && sandboxFileApp != null
+                val fileManagerOpen = page == PcpPage.HOME && sandboxFileApp != null
                 Column(Modifier.fillMaxSize()) {
                     PcpTopBar(
                         title = if (fileManagerOpen) t("sandbox.file_manager")
                         else t(page.titleKey),
                         showBack = fileManagerOpen,
+                        showHomeActions = page == PcpPage.HOME && !fileManagerOpen,
                         onMenuClick = {
                             if (fileManagerOpen) {
                                 sandboxFileApp = null
@@ -249,8 +250,7 @@ fun PcpShell(
                     )
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            PcpPage.HOME -> PcpHomePage()
-                            PcpPage.SANDBOX -> SandboxPage(
+                            PcpPage.HOME -> SandboxPage(
                                 overlayEnabled = overlayEnabled,
                                 fileApp = sandboxFileApp,
                                 onFileAppChange = { sandboxFileApp = it },
@@ -378,52 +378,16 @@ fun PcpShell(
 }
 
 /**
- * @brief 显示 PCPToolKit 内部品牌主页。
- */
-@Composable
-private fun PcpHomePage() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp)
-    ) {
-        Spacer(Modifier.height(20.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Image(
-                painter = painterResource(R.drawable.pcp_logo_dark),
-                contentDescription = null,
-                modifier = Modifier.size(56.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "PCPToolKit",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "v1.0.0",
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-/**
  * @brief 显示带菜单按钮的顶部栏。
  * @param title 页面标题。
+ * @param showHomeActions 是否显示主页右侧操作按钮。
  * @param onMenuClick 菜单按钮回调。
  */
 @Composable
 private fun PcpTopBar(
     title: String,
     showBack: Boolean,
+    showHomeActions: Boolean,
     onMenuClick: () -> Unit
 ) {
     Surface(color = colorResource(R.color.pcp_top_bar)) {
@@ -458,7 +422,41 @@ private fun PcpTopBar(
                     HamburgerIcon()
                 }
             }
+            if (showHomeActions) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp)
+                ) {
+                    HomeActionButton(t("nav.announcement")) {
+                        AnnouncementIcon()
+                    }
+                    HomeActionButton(t("nav.more")) {
+                        MoreIcon()
+                    }
+                }
+            }
         }
+    }
+}
+
+/**
+ * @brief 显示主页顶部的无操作图标按钮。
+ * @param contentDescription 无障碍描述。
+ * @param icon 图标内容。
+ */
+@Composable
+private fun HomeActionButton(
+    contentDescription: String,
+    icon: @Composable () -> Unit
+) {
+    IconButton(
+        onClick = {},
+        modifier = Modifier.semantics {
+            this.contentDescription = contentDescription
+        }
+    ) {
+        icon()
     }
 }
 
@@ -494,12 +492,30 @@ private fun SideMenu(
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    Text(
-                        text = "PCPToolKit",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.pcp_logo_dark),
+                            contentDescription = null,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "PCPToolKit",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -511,7 +527,7 @@ private fun SideMenu(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MenuSection(
-                    pages = listOf(PcpPage.HOME, PcpPage.SANDBOX),
+                    pages = listOf(PcpPage.HOME),
                     selected = selected,
                     onPageClick = onPageClick
                 )
@@ -1045,6 +1061,60 @@ private fun EditorLoadingDialog() {
                     style = MaterialTheme.typography.bodyLarge
                 )
             }
+        }
+    }
+}
+
+/**
+ * @brief 绘制公告喇叭图标。
+ */
+@Composable
+private fun AnnouncementIcon() {
+    val color = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.size(24.dp)) {
+        val speaker = androidx.compose.ui.graphics.Path().apply {
+            moveTo(size.width * 0.12f, size.height * 0.42f)
+            lineTo(size.width * 0.34f, size.height * 0.42f)
+            lineTo(size.width * 0.54f, size.height * 0.25f)
+            lineTo(size.width * 0.54f, size.height * 0.75f)
+            lineTo(size.width * 0.34f, size.height * 0.58f)
+            lineTo(size.width * 0.12f, size.height * 0.58f)
+            close()
+        }
+        drawPath(speaker, color)
+        drawArc(
+            color = color,
+            startAngle = -55f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(
+                size.width * 0.48f,
+                size.height * 0.25f
+            ),
+            size = androidx.compose.ui.geometry.Size(
+                size.width * 0.34f,
+                size.height * 0.5f
+            ),
+            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+        )
+    }
+}
+
+/**
+ * @brief 绘制竖直三点图标。
+ */
+@Composable
+private fun MoreIcon() {
+    val color = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.size(24.dp)) {
+        val radius = 1.8.dp.toPx()
+        val x = size.width / 2f
+        listOf(0.26f, 0.5f, 0.74f).forEach { y ->
+            drawCircle(
+                color = color,
+                radius = radius,
+                center = androidx.compose.ui.geometry.Offset(x, size.height * y)
+            )
         }
     }
 }

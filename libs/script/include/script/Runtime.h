@@ -104,9 +104,24 @@ public:
      * @brief 在指定屏幕区域内查找模板图像。
      * @param assetPath 模板图像资源路径。
      * @param region 归一化匹配区域。
+     * @param threshold 命中最低评分。
      * @return 模板匹配结果。
      */
-    virtual MatchResult match(std::string_view assetPath, const NormalizedRect& region) = 0;
+    virtual MatchResult match(
+        std::string_view assetPath,
+        const NormalizedRect& region,
+        double threshold
+    ) = 0;
+
+    /**
+     * @brief 查找区域内所有达到阈值的非重叠模板。
+     * @param threshold 命中最低评分。
+     */
+    virtual std::vector<MatchResult> matchAll(
+        std::string_view assetPath,
+        const NormalizedRect& region,
+        double threshold
+    ) = 0;
 };
 
 /**
@@ -150,6 +165,7 @@ private:
     double matchWidth_ = 0.0;
     double matchHeight_ = 0.0;
     double matchScore_ = 0.0;
+    std::vector<MatchResult> matches_;
     std::unordered_map<std::string, Value> variables_;
 
     /**
@@ -191,12 +207,14 @@ private:
      * @param imagePath 模板图像路径。
      * @param rect 归一化匹配区域。
      * @param timeout 最长等待毫秒数。
+     * @param threshold 命中最低评分。
      * @return 匹配结果。
      */
     MatchResult matchWithTimeout(
         std::string_view imagePath,
         const NormalizedRect& rect,
-        int64_t timeout
+        int64_t timeout,
+        double threshold
     );
 
     /**
@@ -204,6 +222,11 @@ private:
      * @param result 匹配结果。
      */
     void applyMatch(const MatchResult& result);
+
+    /**
+     * @brief 把全部匹配结果写入内置变量。
+     */
+    void applyMatches(std::vector<MatchResult> matches);
 
     /**
      * @brief 计算表达式的值。

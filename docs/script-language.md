@@ -39,6 +39,13 @@ and  or  not
 
 `+` 在任一操作数是字符串时执行拼接；两个数组相加时执行数组合并。
 
+数组从 `0` 开始编号，可以用方括号读取元素：
+
+```text
+let $first = $items[0]
+let $width = $MATCHES[0][2]
+```
+
 运算符两侧空格不是必需。优先级从高到低：
 
 ```text
@@ -81,14 +88,19 @@ wait <ms>
 ## 图像识别
 
 ```text
-exist rect <obj> <x> <y> <w> <h>
-exist coord <obj> <x0> <y0> <x1> <y1>
-match rect <obj> <x> <y> <w> <h> <timeout>
-match coord <obj> <x0> <y0> <x1> <y1> <timeout>
+exist rect <obj> <x> <y> <w> <h> [threshold]
+exist coord <obj> <x0> <y0> <x1> <y1> [threshold]
+match rect <obj> <x> <y> <w> <h> <timeout> [threshold]
+match coord <obj> <x0> <y0> <x1> <y1> <timeout> [threshold]
+find_all rect <obj> <x> <y> <w> <h> [threshold]
+find_all coord <obj> <x0> <y0> <x1> <y1> [threshold]
 ```
 
 - `exist` 立即识别一次。
-- `match` 在超时时间内重复识别，每两次识别之间间隔最多 100 ms。
+- `match` 在超时时间内重复识别，每次识别都会检查脚本停止状态。
+- Android 无障碍截图受系统频率限制，实际截图请求至少间隔 350 ms。
+- `find_all` 只识别一次并返回所有非重叠命中。
+- `threshold` 可选，默认 `0.82`，范围为 `[0, 1]`。
 - `rect` 的后四个参数是 `x y w h`，其中 `w`、`h` 是相对宽高。
 - `coord` 的后四个参数是 `x y right bottom`，适合直接写矩形两个角。
 - `timeout` 为毫秒。`0` 表示只识别一次。
@@ -100,6 +112,8 @@ match coord <obj> <x0> <y0> <x1> <y1> <timeout>
 | 变量 | 含义 |
 | --- | --- |
 | `$FOUND` | 最近一次识别是否命中 |
+| `$MATCH_COUNT` | 最近一次识别命中的数量 |
+| `$MATCHES` | 全部命中结果，每项为 `[left, top, width, height, score]` |
 | `$MATCH_X` | 命中模板左上角 x，相对坐标 |
 | `$MATCH_Y` | 命中模板左上角 y，相对坐标 |
 | `$MATCH_CX` | 命中模板中心 x，相对坐标 |
@@ -109,6 +123,17 @@ match coord <obj> <x0> <y0> <x1> <y1> <timeout>
 | `$MATCH_SCORE` | 最近一次匹配相似度，范围 `[0, 1]` |
 
 未命中时，坐标和相似度均重置为 `0`。
+
+`find_all` 示例：
+
+```text
+find_all rect &MAIN.DAILY 0 0 1 1 0.88
+print "count=" + $MATCH_COUNT
+for $item in $MATCHES:
+    let $centerX = $item[0] + $item[2] / 2
+    let $centerY = $item[1] + $item[3] / 2
+    tap $centerX $centerY
+```
 
 ## 操作
 
@@ -174,6 +199,7 @@ else:
 - 已接入悬浮窗、系统文件夹脚本读取、无障碍截屏、点击和滑动手势。
 - 单个脚本最多执行 1,000,000 个语句，防止无限循环卡死。
 - 当前模板匹配不自动多尺度搜索；模板和游戏画面的显示缩放需一致。
+- 当前图像对象仍来自 APK 内置资源，暂不支持用户导入识别图片。
 
 ## Android 运行链路
 

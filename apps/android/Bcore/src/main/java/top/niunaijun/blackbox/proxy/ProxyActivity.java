@@ -13,19 +13,31 @@ import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.fake.hook.HookManager;
 import top.niunaijun.blackbox.fake.service.HCallbackProxy;
+import top.niunaijun.blackbox.proxy.record.ExternalActivityResultRecord;
 import top.niunaijun.blackbox.proxy.record.ProxyActivityRecord;
 import top.niunaijun.blackbox.utils.IntentSanitizer;
 import top.niunaijun.blackbox.proxy.record.ProxyPendingRecord;
 import top.niunaijun.blackbox.utils.Slog;
 
+import java.lang.reflect.Method;
+
 
 public class ProxyActivity extends Activity {
     public static final String TAG = "ProxyActivity";
+    private static final int EXTERNAL_RESULT_REQUEST_CODE = 0x504350;
+    private ExternalActivityResultRecord mExternalResult;
 
     
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ExternalActivityResultRecord externalResult =
+                ExternalActivityResultRecord.create(getIntent());
+        if (externalResult != null) {
+            mExternalResult = externalResult;
+            startExternalActivity(externalResult);
+            return;
+        }
         Log.d(TAG, "onCreate");
         finish();
 
@@ -49,11 +61,129 @@ public class ProxyActivity extends Activity {
             ClassLoader classLoader = application != null
                     ? application.getClassLoader()
                     : getClassLoader();
+            record.restoreTargetExtras(classLoader);
             record.mTarget.setExtrasClassLoader(classLoader);
             IntentSanitizer.restoreSanitizedClassExtras(record.mTarget, classLoader);
             startActivity(record.mTarget);
             return;
         }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        ExternalActivityResultRecord externalResult = mExternalResult;
+        if (requestCode == EXTERNAL_RESULT_REQUEST_CODE && externalResult != null) {
+            deliverExternalResult(externalResult, resultCode, data);
+            finish();
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private void startExternalActivity(ExternalActivityResultRecord result) {
+        Intent target = result.target;
+        Application application = BlackBoxCore.getApplication();
+        ClassLoader classLoader = application != null
+                ? application.getClassLoader()
+                : getClassLoader();
+        result.restoreTargetExtras(classLoader);
+        target.setExtrasClassLoader(classLoader);
+        IntentSanitizer.restoreSanitizedClassExtras(target, classLoader);
+        Slog.d(TAG, "Starting external result target: " + target);
+        try {
+            ExternalActivityResultRecord.beginDirectLaunch();
+            startActivityForResult(target, EXTERNAL_RESULT_REQUEST_CODE);
+        } catch (Throwable error) {
+            Slog.e(TAG, "Unable to launch external Activity result bridge", error);
+            deliverExternalResult(result, RESULT_CANCELED, null);
+            finish();
+        } finally {
+            ExternalActivityResultRecord.endDirectLaunch();
+        }
+    }
+
+    private void deliverExternalResult(
+            ExternalActivityResultRecord result,
+            int resultCode,
+            Intent data
+    ) {
+        Activity target = null;
+        try {
+            target = BActivityThread.getActivityByToken(result.resultTo);
+        } catch (Throwable error) {
+            Slog.e(TAG, "Unable to find virtual Activity for external result", error);
+        }
+        if (target == null) {
+            return;
+        }
+        Bundle resultExtras = null;
+        if (data != null) {
+            data.setExtrasClassLoader(target.getClassLoader());
+            try {
+                resultExtras = data.getExtras();
+            } catch (Throwable error) {
+                Slog.e(TAG, "Unable to read external result extras", error);
+            }
+        }
+        Slog.d(TAG, "Delivering external result to "
+                + target.getClass().getName()
+                + " requestCode=" + result.requestCode
+                + " resultCode=" + resultCode
+                + " extras=" + (resultExtras == null
+                ? "null"
+                : resultExtras.keySet().toString()));
+        Activity activity = target;
+        Intent resultData = data;
+        if (resultData != null) {
+            resultData.setExtrasClassLoader(activity.getClassLoader());
+        }
+        activity.runOnUiThread(() -> dispatchActivityResult(
+                activity,
+                result.resultWho,
+                result.requestCode,
+                resultCode,
+                resultData
+        ));
+    }
+
+    private static void dispatchActivityResult(
+            Activity activity,
+            String resultWho,
+            int requestCode,
+            int resultCode,
+            Intent data
+    ) {
+        try {
+            Method dispatch = Activity.class.getDeclaredMethod(
+                    "dispatchActivityResult",
+                    String.class,
+                    int.class,
+                    int.class,
+                    Intent.class
+            );
+            dispatch.setAccessible(true);
+            dispatch.invoke(activity, resultWho, requestCode, resultCode, data);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method callback = Activity.class.getDeclaredMethod(
+                    "onActivityResult",
+                    int.class,
+                    int.class,
+                    Intent.class
+            );
+            callback.setAccessible(true);
+            callback.invoke(activity, requestCode, resultCode, data);
+        } catch (Throwable error) {
+            Slog.e(TAG, "Unable to dispatch external Activity result", error);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        mExternalResult = null;
+        super.onDestroy();
     }
 
     public static class P0 extends ProxyActivity {
@@ -139,7 +269,7 @@ public class ProxyActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (!isChangingConfigurations()) {
+        if (!isChangingConfigurations() && mExternalResult == null) {
             try {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             } catch (Throwable error) {

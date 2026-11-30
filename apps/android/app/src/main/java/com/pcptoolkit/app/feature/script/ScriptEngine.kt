@@ -80,6 +80,7 @@ interface ScriptHost {
      * @param top 区域顶部坐标。
      * @param right 区域右侧坐标。
      * @param bottom 区域底部坐标。
+     * @param threshold 命中最低评分。
      * @return 模板匹配结果。
      */
     fun match(
@@ -87,8 +88,22 @@ interface ScriptHost {
         left: Double,
         top: Double,
         right: Double,
-        bottom: Double
+        bottom: Double,
+        threshold: Double
     ): MatchResult
+
+    /**
+     * @brief 在归一化区域中查找全部非重叠匹配。
+     * @return 每个结果按 left、top、width、height、score 排列。
+     */
+    fun matchAll(
+        imageAssetPath: String,
+        left: Double,
+        top: Double,
+        right: Double,
+        bottom: Double,
+        threshold: Double
+    ): DoubleArray
 }
 
 /**

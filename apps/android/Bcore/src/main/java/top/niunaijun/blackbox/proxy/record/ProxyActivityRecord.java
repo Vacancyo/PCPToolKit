@@ -2,16 +2,20 @@ package top.niunaijun.blackbox.proxy.record;
 
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.os.Bundle;
 import android.os.IBinder;
 
+import top.niunaijun.blackbox.utils.IntentExtrasCodec;
 import top.niunaijun.blackbox.utils.compat.BundleCompat;
 
 
 public class ProxyActivityRecord {
+    private static final String EXTRA_TARGET_EXTRAS = "_B_|_target_extras_";
     public int mUserId;
     public ActivityInfo mActivityInfo;
     public Intent mTarget;
     public IBinder mActivityRecord;
+    public byte[] mTargetExtras;
 
     public ProxyActivityRecord(int userId, ActivityInfo activityInfo, Intent target, IBinder activityRecord) {
         mUserId = userId;
@@ -20,10 +24,41 @@ public class ProxyActivityRecord {
         mActivityRecord = activityRecord;
     }
 
+    public void restoreTargetExtras(ClassLoader classLoader) {
+        if (mTarget == null || mTargetExtras == null) {
+            return;
+        }
+        Bundle extras = IntentExtrasCodec.decode(mTargetExtras, classLoader);
+        if (extras != null) {
+            mTarget.replaceExtras(extras);
+            mTarget.setExtrasClassLoader(classLoader);
+        }
+        mTargetExtras = null;
+    }
+
+    public static Intent prepareTargetForIpc(Intent target) {
+        if (target == null) {
+            return null;
+        }
+        Intent prepared = new Intent(target);
+        byte[] extras = IntentExtrasCodec.encode(prepared.getExtras());
+        prepared.replaceExtras((Bundle) null);
+        prepared.putExtra(EXTRA_TARGET_EXTRAS, extras);
+        return prepared;
+    }
+
     public static void saveStub(Intent shadow, Intent target, ActivityInfo activityInfo, IBinder activityRecord, int userId) {
+        Intent targetForStub = new Intent(target);
+        byte[] extras = targetForStub.getByteArrayExtra(EXTRA_TARGET_EXTRAS);
+        if (extras == null) {
+            extras = IntentExtrasCodec.encode(targetForStub.getExtras());
+        }
+        targetForStub.removeExtra(EXTRA_TARGET_EXTRAS);
+        targetForStub.replaceExtras((Bundle) null);
         shadow.putExtra("_B_|_user_id_", userId);
         shadow.putExtra("_B_|_activity_info_", activityInfo);
-        shadow.putExtra("_B_|_target_", target);
+        shadow.putExtra("_B_|_target_", targetForStub);
+        shadow.putExtra(EXTRA_TARGET_EXTRAS, extras);
         BundleCompat.putBinder(shadow, "_B_|_activity_record_v_", activityRecord);
     }
 
@@ -32,6 +67,9 @@ public class ProxyActivityRecord {
         ActivityInfo activityInfo = intent.getParcelableExtra("_B_|_activity_info_");
         Intent target = intent.getParcelableExtra("_B_|_target_");
         IBinder activityRecord = BundleCompat.getBinder(intent, "_B_|_activity_record_v_");
-        return new ProxyActivityRecord(userId, activityInfo, target, activityRecord);
+        ProxyActivityRecord record =
+                new ProxyActivityRecord(userId, activityInfo, target, activityRecord);
+        record.mTargetExtras = intent.getByteArrayExtra(EXTRA_TARGET_EXTRAS);
+        return record;
     }
 }

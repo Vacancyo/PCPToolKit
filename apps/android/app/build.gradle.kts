@@ -14,11 +14,11 @@ android {
         minSdk = 24
         targetSdk = 28
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")   // 真机 + 模拟器
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -47,6 +47,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

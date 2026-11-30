@@ -67,9 +67,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.pcptoolkit.app.BuildConfig
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.platform.overlay.FloatingWindowService
 import com.pcptoolkit.app.t
+import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,8 +98,10 @@ fun SandboxPage(
     val scope = rememberCoroutineScope()
     val supported = remember { SandboxRepository.isSupported() }
     var app by remember { mutableStateOf<SandboxApp?>(null) }
+    var secondApp by remember { mutableStateOf<SandboxApp?>(null) }
     var loading by remember { mutableStateOf(true) }
     var importing by remember { mutableStateOf(false) }
+    var importingSecond by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
@@ -112,7 +116,16 @@ fun SandboxPage(
         }
         loading = true
         scope.launch {
-            app = withContext(Dispatchers.IO) { SandboxRepository.getInstalledApp() }
+            val installed = withContext(Dispatchers.IO) {
+                SandboxRepository.getInstalledApps()
+            }
+            val primary = withContext(Dispatchers.IO) {
+                SandboxRepository.getInstalledApp()
+            }
+            app = primary
+            secondApp = installed.firstOrNull {
+                it.packageName != primary?.packageName
+            }
             loading = false
         }
     }
@@ -134,14 +147,36 @@ fun SandboxPage(
                 }
                 ?: false
             importing = false
-            statusIsError = !result.success || !launchable
-            statusMessage = if (result.success && !launchable) {
-                t("sandbox.imported_without_launcher") + " " +
-                    result.packageName.orEmpty()
-            } else if (result.success) {
-                t("sandbox.install_success") + " " + result.packageName.orEmpty()
+            if (!result.success || !launchable) {
+                statusIsError = false
+                statusMessage = null
+                onToast(t("sandbox.install_failed"), true)
             } else {
-                t("sandbox.install_failed") + ": " + describeInstallError(result)
+                statusIsError = false
+                statusMessage =
+                    t("sandbox.install_success") + " " + result.packageName.orEmpty()
+            }
+            if (result.success) loadInstalledApp()
+        }
+    }
+
+    fun importSecondApk(uri: Uri) {
+        if (!supported || app == null || importingSecond) return
+        importingSecond = true
+        statusMessage = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SandboxRepository.install(context, uri, allowAdditional = true)
+            }
+            importingSecond = false
+            if (result.success) {
+                statusIsError = false
+                statusMessage =
+                    t("sandbox.test_second_imported") + " " + result.packageName.orEmpty()
+            } else {
+                statusIsError = false
+                statusMessage = null
+                onToast(t("sandbox.install_failed"), true)
             }
             if (result.success) loadInstalledApp()
         }
@@ -212,6 +247,10 @@ fun SandboxPage(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri -> uri?.let(::updateApk) }
     )
+    val secondApkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri -> uri?.let(::importSecondApk) }
+    )
 
     LaunchedEffect(supported) {
         loadInstalledApp()
@@ -228,39 +267,27 @@ fun SandboxPage(
     }
 
     pendingUninstall?.let { selected ->
-        AlertDialog(
-            onDismissRequest = { pendingUninstall = null },
-            title = { Text(t("sandbox.uninstall_title")) },
-            text = {
-                Text(
-                    t("sandbox.uninstall_message") + "\n" + selected.label
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingUninstall = null
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                SandboxRepository.uninstall(selected.packageName)
-                            }
-                            statusMessage = null
-                            loadInstalledApp()
-                        }
+        PcpBatchDeleteDialog(
+            title = t("sandbox.uninstall_title"),
+            displayName = selected.label,
+            remainingLabel = null,
+            warning = t("sandbox.uninstall_message"),
+            confirmLabel = t("sandbox.uninstall"),
+            onConfirm = {
+                pendingUninstall = null
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        SandboxRepository.uninstall(selected.packageName)
                     }
-                ) {
-                    Text(t("sandbox.uninstall"))
+                    statusMessage = null
+                    loadInstalledApp()
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingUninstall = null }) {
-                    Text(t("common.cancel"))
-                }
-            }
+            onDismiss = { pendingUninstall = null }
         )
     }
 
-    if (showTestDialog) {
+    if (BuildConfig.DEBUG && showTestDialog) {
         AlertDialog(
             onDismissRequest = { showTestDialog = false },
             title = { Text(t("sandbox.test_title")) },
@@ -276,6 +303,43 @@ fun SandboxPage(
                     ) {
                         Text(t("sandbox.test_empty"))
                     }
+                    OutlinedButton(
+                        onClick = {
+                            secondApkPicker.launch(SANDBOX_APK_MIME_TYPES)
+                        },
+                        enabled = app != null && !importingSecond,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(t("sandbox.test_import_second"))
+                    }
+                    secondApp?.let { second ->
+                        Text(
+                            text = second.label + "\n" + second.packageName,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                showTestDialog = false
+                                launchGame(second)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(t("sandbox.test_launch_second"))
+                        }
+                        TextButton(
+                            onClick = {
+                                showTestDialog = false
+                                pendingUninstall = second
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(t("sandbox.uninstall"))
+                        }
+                    } ?: Text(
+                        text = t("sandbox.test_second_missing"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     if (previewEmpty) {
                         TextButton(
                             onClick = {
@@ -353,13 +417,15 @@ fun SandboxPage(
                 style = MaterialTheme.typography.bodyMedium
             )
         }
-        Spacer(Modifier.height(4.dp))
-        OutlinedButton(
-            onClick = { showTestDialog = true },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp)
-        ) {
-            Text(t("sandbox.test_entry"))
+        if (BuildConfig.DEBUG) {
+            Spacer(Modifier.height(4.dp))
+            OutlinedButton(
+                onClick = { showTestDialog = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(t("sandbox.test_entry"))
+            }
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -634,6 +700,9 @@ private fun describeInstallError(result: SandboxInstallResult): String {
     }
     if (result.message == "package_mismatch") {
         return t("sandbox.package_mismatch")
+    }
+    if (result.message == "unsupported_package") {
+        return t("sandbox.unsupported_package")
     }
     return result.message?.takeIf { it.isNotBlank() } ?: t("sandbox.unknown_error")
 }

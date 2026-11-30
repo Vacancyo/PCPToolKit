@@ -56,6 +56,9 @@ sealed interface SandboxLaunchResult {
  */
 object SandboxRepository {
     private const val SANDBOX_USER_ID = 0
+    private const val PREFS_NAME = "sandbox_app_selection"
+    private const val KEY_PRIMARY_PACKAGE = "primary_package"
+    private const val PVZ2_PACKAGE_PREFIX = "com.popcap.pvz2"
 
     /**
      * @brief 当前设备是否有容器内核支持的 CPU 架构。
@@ -68,13 +71,18 @@ object SandboxRepository {
      * @brief 获取沙箱中的主应用。
      */
     fun getInstalledApp(): SandboxApp? {
-        return installedApps().firstOrNull()
+        val apps = getInstalledApps()
+        if (apps.isEmpty()) return null
+        val primaryPackage = preferences().getString(KEY_PRIMARY_PACKAGE, null)
+        return apps.firstOrNull { it.packageName == primaryPackage }
+            ?: apps.firstOrNull { canLaunch(it.packageName) }
+            ?: apps.first()
     }
 
     /**
      * @brief 列出沙箱中的用户应用。
      */
-    private fun installedApps(): List<SandboxApp> {
+    fun getInstalledApps(): List<SandboxApp> {
         if (!isSupported()) return emptyList()
         return runCatching {
             val hostPackage = BlackBoxCore.getHostPkg()
@@ -83,7 +91,8 @@ object SandboxRepository {
                 .asSequence()
                 .filter { info ->
                     info.packageName != hostPackage &&
-                        (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+                        (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0 &&
+                        isPvz2Package(info.packageName)
                 }
                 .map { info -> info.toSandboxApp() }
                 .sortedBy { it.label.lowercase(Locale.getDefault()) }
@@ -94,11 +103,15 @@ object SandboxRepository {
     /**
      * @brief 将 SAF 中的 APK 安装到沙箱。
      */
-    fun install(context: Context, uri: Uri): SandboxInstallResult {
+    fun install(
+        context: Context,
+        uri: Uri,
+        allowAdditional: Boolean = false
+    ): SandboxInstallResult {
         if (!isSupported()) {
             return SandboxInstallResult(false, null, "unsupported_abi")
         }
-        if (getInstalledApp() != null) {
+        if (!allowAdditional && getInstalledApp() != null) {
             return SandboxInstallResult(false, null, "already_installed")
         }
         return runCatching {
@@ -108,12 +121,52 @@ object SandboxRepository {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            val result = BlackBoxCore.get().installPackageAsUser(uri, SANDBOX_USER_ID)
-            SandboxInstallResult(
-                success = result.success,
-                packageName = result.packageName,
-                message = result.msg
-            )
+            val staged = stageApk(context, "pcp_install")
+            try {
+                val source = context.contentResolver.openInputStream(uri)
+                    ?: return@runCatching SandboxInstallResult(
+                        false,
+                        null,
+                        "openInputStream returned null"
+                    )
+                source.use { input ->
+                    staged.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                val archivePackage = BlackBoxCore.getPackageManager()
+                    .getPackageArchiveInfo(staged.absolutePath, 0)
+                    ?.packageName
+                    ?: return@runCatching SandboxInstallResult(
+                        false,
+                        null,
+                        "getPackageArchiveInfo error"
+                    )
+                if (!isPvz2Package(archivePackage)) {
+                    return@runCatching SandboxInstallResult(
+                        false,
+                        archivePackage,
+                        "unsupported_package"
+                    )
+                }
+                val result = BlackBoxCore.get().installPackageAsUser(
+                    staged,
+                    SANDBOX_USER_ID
+                )
+                if (result.success && !allowAdditional && result.packageName != null) {
+                    preferences()
+                        .edit()
+                        .putString(KEY_PRIMARY_PACKAGE, result.packageName)
+                        .apply()
+                }
+                SandboxInstallResult(
+                    success = result.success,
+                    packageName = result.packageName,
+                    message = result.msg
+                )
+            } finally {
+                staged.delete()
+            }
         }.getOrElse { error ->
             SandboxInstallResult(
                 success = false,
@@ -144,10 +197,7 @@ object SandboxRepository {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            val staged = File(
-                context.cacheDir,
-                "pcp_update_${System.currentTimeMillis()}.apk"
-            )
+            val staged = stageApk(context, "pcp_update")
             try {
                 val input = context.contentResolver.openInputStream(uri)
                     ?: return@runCatching SandboxInstallResult(
@@ -173,6 +223,13 @@ object SandboxRepository {
                         false,
                         archivePackage,
                         "package_mismatch"
+                    )
+                }
+                if (!isPvz2Package(archivePackage)) {
+                    return@runCatching SandboxInstallResult(
+                        false,
+                        archivePackage,
+                        "unsupported_package"
                     )
                 }
                 val result = BlackBoxCore.get().installPackageAsUser(
@@ -233,8 +290,20 @@ object SandboxRepository {
     fun uninstall(packageName: String) {
         runCatching {
             BlackBoxCore.get().uninstallPackageAsUser(packageName, SANDBOX_USER_ID)
+            if (preferences().getString(KEY_PRIMARY_PACKAGE, null) == packageName) {
+                preferences().edit().remove(KEY_PRIMARY_PACKAGE).apply()
+            }
         }
     }
+
+    private fun preferences() =
+        BlackBoxCore.getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun stageApk(context: Context, prefix: String): File =
+        File(context.cacheDir, "${prefix}_${System.currentTimeMillis()}.apk")
+
+    private fun isPvz2Package(packageName: String): Boolean =
+        packageName.startsWith(PVZ2_PACKAGE_PREFIX)
 
     private fun ApplicationInfo.toSandboxApp(): SandboxApp {
         val packageManager = BlackBoxCore.getPackageManager()

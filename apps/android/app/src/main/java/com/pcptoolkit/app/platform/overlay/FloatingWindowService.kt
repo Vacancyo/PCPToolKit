@@ -44,12 +44,16 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -58,6 +62,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.pcptoolkit.app.BuildConfig
 import com.pcptoolkit.app.MainActivity
 import com.pcptoolkit.app.R
 import com.pcptoolkit.app.feature.script.MatchResult
@@ -91,6 +96,7 @@ class FloatingWindowService : Service() {
     private var bubble: TextView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panel: View? = null
+    private var panelParams: WindowManager.LayoutParams? = null
     private var statusView: TextView? = null
     private var scriptGroup: RadioGroup? = null
     private var runButton: Button? = null
@@ -103,6 +109,8 @@ class FloatingWindowService : Service() {
     private var logRestore: Runnable? = null
     private var panelPage = OverlayPage.HOME
     private var gameSpeed = DEFAULT_GAME_SPEED
+    private var syncingSpeedInput = false
+    private var panelInputFocused = false
 
     private var scripts: List<ScriptEntry> = emptyList()
     private var selectedScript: ScriptEntry? = null
@@ -342,33 +350,63 @@ class FloatingWindowService : Service() {
     /**
      * @brief 创建并显示悬浮窗主页及其二级页面。
      */
-    private fun showPanel() {
+    private fun showPanel(existingRoot: LinearLayout? = null) {
         val (screenWidth, screenHeight) = screenSize()
         val width = minOf(screenWidth - dp(32), dp(420)).coerceAtLeast(dp(280))
-        val maxHeight = (screenHeight - dp(24)).coerceAtLeast(dp(240))
-        val root = LinearLayout(this).apply {
+        val panelHeight = minOf(screenHeight - dp(24), dp(420))
+            .coerceAtLeast(dp(260))
+        val root = existingRoot ?: LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
             elevation = dp(12).toFloat()
             background = rounded(0xF7FFFFFF.toInt(), 20)
         }
+        root.removeAllViews()
+        statusView = null
+        scriptGroup = null
+        runButton = null
+        stopButton = null
+        logButton = null
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.pcp_logo_dark)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            },
+            LinearLayout.LayoutParams(dp(30), dp(30))
+        )
+        header.addView(
             TextView(this).apply {
-                text = "PCPToolKit · ${panelPage.label}"
+                text = "PCPToolKit"
                 setTextColor(0xFF152338.toInt())
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
                 typeface = Typeface.DEFAULT_BOLD
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f
-                )
-            }
+                setPadding(dp(8), 0, 0, 0)
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        header.addView(
+            TextView(this).apply {
+                text = "v${BuildConfig.VERSION_NAME}"
+                setTextColor(0xFF748297.toInt())
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+                setPadding(dp(6), 0, 0, 0)
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        header.addView(
+            View(this),
+            LinearLayout.LayoutParams(0, 1, 1f)
         )
         header.addView(
             TextView(this).apply {
@@ -412,9 +450,9 @@ class FloatingWindowService : Service() {
                     setOnClickListener {
                         if (panelPage != page) {
                             panelPage = page
+                            releasePanelInputFocus()
                             mainHandler.post {
-                                removePanel()
-                                showPanel()
+                                showPanel(panel as? LinearLayout)
                             }
                         }
                     }
@@ -439,38 +477,69 @@ class FloatingWindowService : Service() {
             OverlayPage.SCRIPTS -> buildScriptsPage(pageContent)
             OverlayPage.SPEED -> buildSpeedPage(pageContent)
         }
-        val pageScroll = MaxHeightScrollView(this, maxHeight - dp(70)).apply {
-            addView(pageContent)
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            isVerticalScrollBarEnabled = true
+        if (panelPage == OverlayPage.SCRIPTS) {
+            body.addView(
+                pageContent,
+                LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    1f
+                )
+            )
+        } else {
+            val pageScroll = ScrollView(this).apply {
+                addView(pageContent)
+                isFillViewport = true
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                isVerticalScrollBarEnabled = true
+            }
+            body.addView(
+                pageScroll,
+                LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    1f
+                )
+            )
         }
-        body.addView(
-            pageScroll,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        root.addView(
+            body,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
         )
-        root.addView(body)
 
-        val params = WindowManager.LayoutParams(
-            width,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                if (panelPage == OverlayPage.SPEED) {
-                    0
-                } else {
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                },
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-            screenOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            softInputMode =
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        val reusePanel = existingRoot != null && panel === existingRoot
+        val params = if (reusePanel && panelParams != null) {
+            panelParams!!
+        } else {
+            WindowManager.LayoutParams(
+                width,
+                panelHeight,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+                screenOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                softInputMode =
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+            }
         }
+        params.width = width
+        params.height = panelHeight
         runCatching {
-            windowManager.addView(root, params)
+            if (reusePanel) {
+                windowManager.updateViewLayout(root, params)
+            } else {
+                windowManager.addView(root, params)
+            }
             panel = root
+            panelParams = params
             if (panelPage == OverlayPage.SCRIPTS) {
                 refreshScripts()
             }
@@ -519,13 +588,7 @@ class FloatingWindowService : Service() {
      * @brief 构建脚本二级页面。
      */
     private fun buildScriptsPage(content: LinearLayout) {
-        statusView = TextView(this).apply {
-            text = if (running) "脚本运行中" else "请选择脚本"
-            setTextColor(0xFF536174.toInt())
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, 0, 0, dp(10))
-        }
-        content.addView(statusView)
+        statusView = null
         content.addView(
             TextView(this).apply {
                 text = "我的脚本"
@@ -539,18 +602,32 @@ class FloatingWindowService : Service() {
         scriptGroup = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
         }
+        val scriptList = ScrollView(this).apply {
+            background = rounded(0xFFF5F5F5.toInt(), 16)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isVerticalScrollBarEnabled = true
+            addView(
+                scriptGroup,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
         content.addView(
-            scriptGroup,
+            scriptList,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+                dp(120)
+            ).apply { bottomMargin = dp(4) }
         )
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(2), 0, 0)
         }
         val run = Button(this).apply {
             text = "运行脚本"
@@ -576,33 +653,15 @@ class FloatingWindowService : Service() {
         )
         content.addView(actions)
 
-        content.addView(
-            TextView(this).apply {
-                text = "运行前需开启无障碍服务，用于截屏和模拟手势。"
-                setTextColor(0xFF748297.toInt())
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
-                setPadding(0, dp(10), 0, 0)
-                setOnClickListener { openAccessibilitySettings() }
-            }
-        )
         logButton = TextView(this).apply {
             text = if (logConsole == null) "打开日志" else "关闭日志"
             setTextColor(0xFF2563EB.toInt())
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(6), 0, 0)
             setOnClickListener { toggleLogConsole() }
         }
         content.addView(logButton)
-        content.addView(
-            TextView(this).apply {
-                text = "关闭悬浮窗"
-                setTextColor(0xFFB42318.toInt())
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(0, dp(10), 0, 0)
-                setOnClickListener { stopSelf() }
-            }
-        )
     }
 
     /**
@@ -619,50 +678,21 @@ class FloatingWindowService : Service() {
         )
         content.addView(
             TextView(this).apply {
-                text = "输入倍率（${formatSpeed(MIN_INPUT_GAME_SPEED)}–" +
-                    "${formatSpeed(MAX_INPUT_GAME_SPEED)}），或拖动下方滑条快速调整。"
+                text = "拖动滑条，或点按倍率输入" +
+                    "（${formatSpeed(MIN_INPUT_GAME_SPEED)}x–${formatSpeed(MAX_INPUT_GAME_SPEED)}x）。"
                 setTextColor(0xFF536174.toInt())
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
                 setPadding(0, dp(6), 0, dp(12))
             }
         )
 
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val input = EditText(this).apply {
-            inputType =
-                android.text.InputType.TYPE_CLASS_NUMBER or
-                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setSingleLine(true)
-            setText(formatSpeed(gameSpeed))
-            setSelection(text.length)
-            setTextColor(0xFF152338.toInt())
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
-            background = rounded(0xFFF1F4F8.toInt(), 12)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-        }
-        inputRow.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f))
-        inputRow.addView(
-            TextView(this).apply {
-                text = "x"
-                setTextColor(0xFF536174.toInt())
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
-                gravity = Gravity.CENTER
-            },
-            LinearLayout.LayoutParams(dp(32), dp(48))
-        )
-        content.addView(inputRow)
-
-        val steps = ((MAX_SLIDER_GAME_SPEED - MIN_SLIDER_GAME_SPEED) /
+        val steps = ((MAX_INPUT_GAME_SPEED - MIN_INPUT_GAME_SPEED) /
             GAME_SPEED_STEP).roundToInt()
         val slider = SeekBar(this).apply {
             max = steps
             progress = speedToProgress(gameSpeed, steps)
             setPadding(0, dp(8), 0, 0)
         }
-        content.addView(slider)
 
         val range = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -670,7 +700,7 @@ class FloatingWindowService : Service() {
         }
         range.addView(
             TextView(this).apply {
-                text = formatSpeed(MIN_SLIDER_GAME_SPEED) + "x"
+                text = formatSpeed(MIN_INPUT_GAME_SPEED) + "x"
                 setTextColor(0xFF748297.toInt())
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
                 layoutParams = LinearLayout.LayoutParams(
@@ -682,7 +712,7 @@ class FloatingWindowService : Service() {
         )
         range.addView(
             TextView(this).apply {
-                text = formatSpeed(MAX_SLIDER_GAME_SPEED) + "x"
+                text = formatSpeed(MAX_INPUT_GAME_SPEED) + "x"
                 setTextColor(0xFF748297.toInt())
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
                 gravity = Gravity.END
@@ -693,7 +723,43 @@ class FloatingWindowService : Service() {
                 )
             }
         )
-        content.addView(range)
+        val sliderControls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(slider)
+            addView(range)
+        }
+        content.addView(sliderControls)
+
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val speedInput = EditText(this).apply {
+            inputType =
+                android.text.InputType.TYPE_CLASS_NUMBER or
+                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setSingleLine(true)
+            setSelectAllOnFocus(true)
+            setText(formatSpeed(gameSpeed))
+            setSelection(text.length)
+            setTextColor(0xFF152338.toInt())
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+            background = rounded(0xFFF1F4F8.toInt(), 12)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        inputRow.addView(speedInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        inputRow.addView(
+            TextView(this).apply {
+                text = "x"
+                setTextColor(0xFF536174.toInt())
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+                gravity = Gravity.CENTER
+            },
+            LinearLayout.LayoutParams(dp(32), dp(44))
+        )
+        content.addView(inputRow)
 
         val current = TextView(this).apply {
             text = "当前设置：${formatSpeed(gameSpeed)}x"
@@ -704,23 +770,54 @@ class FloatingWindowService : Service() {
         }
         content.addView(current)
 
-        var syncing = false
-        fun updateSpeed(value: Float, updateField: Boolean, updateSlider: Boolean) {
+        fun updateSpeed(value: Float, updateSlider: Boolean) {
             val normalized = value.coerceIn(MIN_INPUT_GAME_SPEED, MAX_INPUT_GAME_SPEED)
             setGameSpeed(normalized)
             current.text = "当前设置：${formatSpeed(normalized)}x"
-            syncing = true
-            if (updateField) {
-                input.setText(formatSpeed(normalized))
-                input.setSelection(input.text.length)
-            }
+            syncingSpeedInput = true
             if (updateSlider) {
                 slider.progress = speedToProgress(normalized, steps)
             }
-            syncing = false
+            syncingSpeedInput = false
         }
 
-        input.addTextChangedListener(object : TextWatcher {
+        fun refreshSpeedInput() {
+            syncingSpeedInput = true
+            speedInput.setText(formatSpeed(gameSpeed))
+            speedInput.setSelection(speedInput.text.length)
+            syncingSpeedInput = false
+        }
+
+        speedInput.setOnClickListener {
+            requestPanelInputFocus(speedInput)
+        }
+        speedInput.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) {
+                applyInputText(speedInput, ::updateSpeed)
+                releasePanelInputFocus(speedInput)
+            }
+        }
+        speedInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                applyInputText(speedInput, ::updateSpeed)
+                speedInput.clearFocus()
+                releasePanelInputFocus(speedInput)
+                true
+            } else {
+                false
+            }
+        }
+        speedInput.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                applyInputText(speedInput, ::updateSpeed)
+                speedInput.clearFocus()
+                releasePanelInputFocus(speedInput)
+                true
+            } else {
+                false
+            }
+        }
+        speedInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(
                 s: CharSequence?,
                 start: Int,
@@ -736,41 +833,36 @@ class FloatingWindowService : Service() {
             ) = Unit
 
             override fun afterTextChanged(s: Editable?) {
-                if (syncing) return
+                if (syncingSpeedInput) return
                 val value = s?.toString()?.toFloatOrNull() ?: return
-                updateSpeed(value, updateField = false, updateSlider = true)
+                updateSpeed(value, updateSlider = true)
             }
         })
-        input.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) {
-                input.setText(formatSpeed(gameSpeed))
-                input.setSelection(input.text.length)
-            }
-        }
+
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(
                 seekBar: SeekBar?,
                 progress: Int,
                 fromUser: Boolean
             ) {
-                if (!fromUser || syncing) return
+                if (!fromUser || syncingSpeedInput) return
                 updateSpeed(
                     progressToSpeed(progress),
-                    updateField = true,
                     updateSlider = false
                 )
+                refreshSpeedInput()
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                if (gameSpeed < MIN_SLIDER_GAME_SPEED ||
-                    gameSpeed > MAX_SLIDER_GAME_SPEED
+                if (gameSpeed < MIN_INPUT_GAME_SPEED ||
+                    gameSpeed > MAX_INPUT_GAME_SPEED
                 ) {
                     seekBar?.let {
                         updateSpeed(
                             progressToSpeed(it.progress),
-                            updateField = true,
                             updateSlider = false
                         )
+                        refreshSpeedInput()
                     }
                 }
             }
@@ -819,15 +911,70 @@ class FloatingWindowService : Service() {
         }
     }
 
+    /**
+     * @brief 临时允许控制面板获取焦点并显示输入法。
+     */
+    private fun requestPanelInputFocus(input: EditText) {
+        val currentPanel = panel ?: return
+        val params = panelParams ?: return
+        panelInputFocused = true
+        params.flags = params.flags and
+            (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM).inv()
+        params.softInputMode =
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        runCatching { windowManager.updateViewLayout(currentPanel, params) }
+        currentPanel.postDelayed({
+            input.requestFocus()
+            input.postDelayed({
+                getSystemService(InputMethodManager::class.java)
+                    .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+            }, 80)
+        }, 80)
+    }
+
+    /**
+     * @brief 结束输入后恢复不抢游戏焦点的悬浮窗状态。
+     */
+    private fun releasePanelInputFocus(input: EditText? = null) {
+        val currentPanel = panel ?: return
+        val params = panelParams ?: return
+        panelInputFocused = false
+        getSystemService(InputMethodManager::class.java)
+            .hideSoftInputFromWindow(input?.windowToken ?: currentPanel.windowToken, 0)
+        params.flags = (params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM.inv()
+        params.softInputMode =
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        runCatching { windowManager.updateViewLayout(currentPanel, params) }
+    }
+
+    /**
+     * @brief 把输入框文本应用到当前速度。
+     */
+    private fun applyInputText(
+        input: EditText,
+        updateSpeed: (Float, Boolean) -> Unit
+    ) {
+        val value = input.text?.toString()?.toFloatOrNull() ?: return
+        updateSpeed(value, true)
+        syncingSpeedInput = true
+        input.setText(formatSpeed(gameSpeed))
+        input.setSelection(input.text.length)
+        syncingSpeedInput = false
+    }
+
     private fun speedToProgress(speed: Float, steps: Int): Int {
-        return ((speed - MIN_SLIDER_GAME_SPEED) / GAME_SPEED_STEP)
+        return ((speed - MIN_INPUT_GAME_SPEED) / GAME_SPEED_STEP)
             .roundToInt()
             .coerceIn(0, steps)
     }
 
     private fun progressToSpeed(progress: Int): Float {
-        return (MIN_SLIDER_GAME_SPEED + progress * GAME_SPEED_STEP)
-            .coerceIn(MIN_SLIDER_GAME_SPEED, MAX_SLIDER_GAME_SPEED)
+        return (MIN_INPUT_GAME_SPEED + progress * GAME_SPEED_STEP)
+            .coerceIn(MIN_INPUT_GAME_SPEED, MAX_INPUT_GAME_SPEED)
     }
 
     private fun formatSpeed(speed: Float): String =
@@ -837,8 +984,10 @@ class FloatingWindowService : Service() {
      * @brief 移除脚本控制面板。
      */
     private fun removePanel() {
+        releasePanelInputFocus()
         panel?.let { runCatching { windowManager.removeView(it) } }
         panel = null
+        panelParams = null
         statusView = null
         scriptGroup = null
         runButton = null
@@ -996,12 +1145,12 @@ class FloatingWindowService : Service() {
         group.removeAllViews()
         val loaded = ScriptStore.list(this)
         if (loaded == null) {
-            statusView?.text = "无法读取脚本文件夹"
+            appendLog("无法读取脚本文件夹")
             return
         }
         scripts = loaded
         if (loaded.isEmpty()) {
-            statusView?.text = "文件夹中没有 .pcs 脚本"
+            appendLog("文件夹中没有 .pcs 脚本")
             return
         }
         for (script in loaded) {
@@ -1012,7 +1161,13 @@ class FloatingWindowService : Service() {
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
                 tag = script
             }
-            group.addView(button)
+            group.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(36)
+                )
+            )
             button.setOnCheckedChangeListener { _, checked ->
                 if (checked) selectedScript = script
             }
@@ -1028,12 +1183,6 @@ class FloatingWindowService : Service() {
                 .filterIsInstance<RadioButton>()
                 .firstOrNull { it.id == group.checkedRadioButtonId }
             selectedScript = checked?.tag as? ScriptEntry ?: loaded.firstOrNull()
-        }
-        val orientation = if (isLandscape()) "横屏" else "竖屏"
-        statusView?.text = if (running) {
-            "脚本运行中 · $orientation，可点击停止"
-        } else {
-            "已加载 ${loaded.size} 个脚本 · $orientation"
         }
     }
 
@@ -1212,6 +1361,7 @@ class FloatingWindowService : Service() {
 
     private inner class AndroidScriptHost : ScriptHost {
         private var lastMatchLogAt = 0L
+        private var lastScreenshotAttemptAt = 0L
 
         override val isCancelled: Boolean
             get() = cancelRequested
@@ -1292,21 +1442,18 @@ class FloatingWindowService : Service() {
         }
 
         /**
-         * @brief 执行脚本请求的模板匹配。
-         * @param assetPath 模板图像资源路径。
-         * @param left 区域左侧坐标。
-         * @param top 区域顶部坐标。
-         * @param right 区域右侧坐标。
-         * @param bottom 区域底部坐标。
-         * @return 模板匹配结果。
+         * @brief 截取画面并执行一次或多次模板匹配。
+         * @return 每项按 left、top、width、height、score 排列的相对坐标。
          */
-        override fun match(
+        private fun findMatches(
             imageAssetPath: String,
             left: Double,
             top: Double,
             right: Double,
-            bottom: Double
-        ): MatchResult {
+            bottom: Double,
+            threshold: Double,
+            findAll: Boolean
+        ): DoubleArray {
             val template = templateFor(imageAssetPath)
                 ?: throw IllegalStateException("找不到图像 $imageAssetPath")
             val (estimatedWidth, estimatedHeight) = gameSize()
@@ -1318,13 +1465,30 @@ class FloatingWindowService : Service() {
                 (right * estimatedWidth).roundToInt().coerceIn(0, estimatedWidth)
             val estimatedBottom =
                 (bottom * estimatedHeight).roundToInt().coerceIn(0, estimatedHeight)
-            val screenshot = captureGameScreen(
-                estimatedLeft,
-                estimatedTop,
-                (estimatedRight - estimatedLeft).coerceAtLeast(1),
-                (estimatedBottom - estimatedTop).coerceAtLeast(1)
-            )
-                ?: throw IllegalStateException("截屏失败")
+            val now = SystemClock.elapsedRealtime()
+            if (lastScreenshotAttemptAt > 0 &&
+                now - lastScreenshotAttemptAt < SCREENSHOT_MIN_INTERVAL_MS
+            ) {
+                return DoubleArray(0)
+            }
+            lastScreenshotAttemptAt = now
+            val screenshot = runCatching {
+                captureGameScreen(
+                    estimatedLeft,
+                    estimatedTop,
+                    (estimatedRight - estimatedLeft).coerceAtLeast(1),
+                    (estimatedBottom - estimatedTop).coerceAtLeast(1)
+                )
+            }.getOrNull()
+            if (screenshot == null) {
+                if (now - lastMatchLogAt >= 500) {
+                    postStatus(
+                        "识别 ${imageAssetPath.substringAfterLast('/')}：截图暂不可用，继续等待"
+                    )
+                    lastMatchLogAt = now
+                }
+                return DoubleArray(0)
+            }
             return try {
                 val screenWidth = screenshot.width
                 val screenHeight = screenshot.height
@@ -1338,7 +1502,7 @@ class FloatingWindowService : Service() {
                 val regionHeight = regionBottom - regionTop
                 if (regionWidth <= 0 || regionHeight <= 0) {
                     postStatus("识别 ${imageAssetPath.substringAfterLast('/')}：区域无效")
-                    return MatchResult(false, 0.0, 0.0, 0.0, 0.0, 0.0)
+                    return DoubleArray(0)
                 }
                 val needed = regionWidth * regionHeight
                 val screenPixels = screenPixelsCache
@@ -1353,64 +1517,119 @@ class FloatingWindowService : Service() {
                     regionWidth,
                     regionHeight
                 )
-                val found = ScriptVision.find(
-                    template.pixels,
-                    template.bitmap.width,
-                    template.bitmap.height,
-                    screenPixels,
-                    regionWidth,
-                    regionHeight,
-                    0,
-                    0,
-                    regionWidth,
-                    regionHeight
-                )
-                if (found == null) {
+                val found = if (findAll) {
+                    ScriptVision.findAll(
+                        template.pixels,
+                        template.bitmap.width,
+                        template.bitmap.height,
+                        screenPixels,
+                        regionWidth,
+                        regionHeight,
+                        0,
+                        0,
+                        regionWidth,
+                        regionHeight,
+                        threshold
+                    )
+                } else {
+                    ScriptVision.find(
+                        template.pixels,
+                        template.bitmap.width,
+                        template.bitmap.height,
+                        screenPixels,
+                        regionWidth,
+                        regionHeight,
+                        0,
+                        0,
+                        regionWidth,
+                        regionHeight,
+                        threshold
+                    )
+                }
+                if (found == null || found.isEmpty()) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastMatchLogAt >= 500) {
-                        postStatus("识别 ${imageAssetPath.substringAfterLast('/')}：区域无效")
+                        postStatus("识别 ${imageAssetPath.substringAfterLast('/')}：未命中")
                         lastMatchLogAt = now
                     }
-                    MatchResult(false, 0.0, 0.0, 0.0, 0.0, 0.0)
+                    DoubleArray(0)
                 } else {
-                    val score = found[4]
-                    val accepted = score >= MATCH_THRESHOLD
-                    val now = SystemClock.elapsedRealtime()
-                    if (accepted || now - lastMatchLogAt >= 500) {
-                        postStatus(
-                            String.format(
-                                Locale.US,
-                                "识别 %s：屏幕 %dx%d，区域 [%d,%d]-[%d,%d]，score=%.3f %s",
-                                imageAssetPath.substringAfterLast('/'),
-                                screenWidth,
-                                screenHeight,
-                                regionLeft,
-                                regionTop,
-                                regionRight,
-                                regionBottom,
-                                score,
-                                if (accepted) "命中" else "未命中"
-                            )
-                        )
-                        lastMatchLogAt = now
+                    val normalized = DoubleArray(found.size)
+                    var offset = 0
+                    while (offset < found.size) {
+                        normalized[offset] = (regionLeft + found[offset]) / screenWidth
+                        normalized[offset + 1] =
+                            (regionTop + found[offset + 1]) / screenHeight
+                        normalized[offset + 2] = found[offset + 2] / screenWidth
+                        normalized[offset + 3] = found[offset + 3] / screenHeight
+                        normalized[offset + 4] = found[offset + 4]
+                        offset += 5
                     }
-                    if (!accepted) {
-                        MatchResult(false, 0.0, 0.0, 0.0, 0.0, 0.0)
-                    } else {
-                        MatchResult(
-                            true,
-                            (regionLeft + found[0]) / screenWidth,
-                            (regionTop + found[1]) / screenHeight,
-                            found[2] / screenWidth,
-                            found[3] / screenHeight,
-                            score
+                    val count = found.size / 5
+                    val bestScore = found[4]
+                    postStatus(
+                        String.format(
+                            Locale.US,
+                            "识别 %s：命中 %d 个，最高 score=%.3f",
+                            imageAssetPath.substringAfterLast('/'),
+                            count,
+                            bestScore
                         )
-                    }
+                    )
+                    lastMatchLogAt = SystemClock.elapsedRealtime()
+                    normalized
                 }
             } finally {
                 screenshot.recycle()
             }
         }
+
+        override fun match(
+            imageAssetPath: String,
+            left: Double,
+            top: Double,
+            right: Double,
+            bottom: Double,
+            threshold: Double
+        ): MatchResult {
+            val values = findMatches(
+                imageAssetPath,
+                left,
+                top,
+                right,
+                bottom,
+                threshold,
+                false
+            )
+            if (values.size < 5) {
+                return MatchResult(false, 0.0, 0.0, 0.0, 0.0, 0.0)
+            }
+            return MatchResult(
+                true,
+                values[0],
+                values[1],
+                values[2],
+                values[3],
+                values[4]
+            )
+        }
+
+        override fun matchAll(
+            imageAssetPath: String,
+            left: Double,
+            top: Double,
+            right: Double,
+            bottom: Double,
+            threshold: Double
+        ): DoubleArray = findMatches(
+            imageAssetPath,
+            left,
+            top,
+            right,
+            bottom,
+            threshold,
+            true
+        )
     }
 
     /**
@@ -1582,51 +1801,17 @@ class FloatingWindowService : Service() {
         cornerRadius = dp(radiusDp).toFloat()
     }
 
-    /**
-     * @brief 限制最大高度的脚本列表滚动视图。
-     */
-    private class MaxHeightScrollView(
-        context: Context,
-        private val maxHeight: Int
-    ) : ScrollView(context) {
-
-        /**
-         * @brief 测量可拖动视图并保持期望尺寸。
-         * @param widthMeasureSpec 宽度测量规格。
-         * @param heightMeasureSpec 高度测量规格。
-         */
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val mode = View.MeasureSpec.getMode(heightMeasureSpec)
-            val size = View.MeasureSpec.getSize(heightMeasureSpec)
-            val capped = if (mode == View.MeasureSpec.UNSPECIFIED) {
-                maxHeight
-            } else {
-                minOf(size, maxHeight)
-            }
-            val cappedMode = if (mode == View.MeasureSpec.EXACTLY) {
-                View.MeasureSpec.EXACTLY
-            } else {
-                View.MeasureSpec.AT_MOST
-            }
-            super.onMeasure(
-                widthMeasureSpec,
-                View.MeasureSpec.makeMeasureSpec(capped, cappedMode)
-            )
-        }
-    }
-
     companion object {
         private const val SETTINGS_PREFS = "settings"
         private const val SPEED_PREF_KEY = "overlay_game_speed"
         private const val DEFAULT_GAME_SPEED = 1.0f
         private const val MIN_INPUT_GAME_SPEED = 0.05f
         private const val MAX_INPUT_GAME_SPEED = 10.0f
-        private const val MIN_SLIDER_GAME_SPEED = 0.25f
-        private const val MAX_SLIDER_GAME_SPEED = 3.0f
         private const val GAME_SPEED_STEP = 0.05f
         private const val CHANNEL_ID = "pcp_floating"
         private const val NOTIFICATION_ID = 41
-        private const val MATCH_THRESHOLD = 0.82
+        // Android caps accessibility screenshots at one request per 333 ms.
+        private const val SCREENSHOT_MIN_INTERVAL_MS = 350L
         private const val ACTION_STOP_SCRIPT = "com.pcptoolkit.app.STOP_SCRIPT"
         private const val ACTION_CLOSE = "com.pcptoolkit.app.CLOSE_FLOATING"
 

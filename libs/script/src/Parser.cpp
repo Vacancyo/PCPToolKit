@@ -63,8 +63,9 @@ StatementPtr ScriptParser::parseStatement() {
         expectNewline();
         return std::make_unique<WaitStatement>(line, std::move(expression));
     }
-    if (matchKeyword("exist")) return parseVision(false);
-    if (matchKeyword("match")) return parseVision(true);
+    if (matchKeyword("exist")) return parseVision(false, false);
+    if (matchKeyword("match")) return parseVision(true, false);
+    if (matchKeyword("find_all")) return parseVision(false, true);
     if (matchKeyword("tap")) {
         const int line = previous().line;
         auto x = parseArgument();
@@ -115,7 +116,7 @@ StatementPtr ScriptParser::parseStatement() {
     error("Expected a statement");
 }
 
-StatementPtr ScriptParser::parseVision(bool waitForMatch) {
+StatementPtr ScriptParser::parseVision(bool waitForMatch, bool findAll) {
     const int line = previous().line;
     const Token& modeToken = expect(TokenKind::Identifier, "Expected 'rect' or 'coord'");
     VisionRegionMode mode;
@@ -133,13 +134,17 @@ StatementPtr ScriptParser::parseVision(bool waitForMatch) {
     for (int i = 0; i < 4; ++i) values.push_back(parseArgument());
     ExprPtr timeout;
     if (waitForMatch) timeout = parseArgument();
+    ExprPtr threshold;
+    if (!check(TokenKind::Newline)) threshold = parseArgument();
     expectNewline();
     return std::make_unique<VisionStatement>(
         line,
         std::move(image),
         mode,
         std::move(values),
-        std::move(timeout)
+        std::move(timeout),
+        std::move(threshold),
+        findAll
     );
 }
 
@@ -283,7 +288,22 @@ ExprPtr ScriptParser::parseUnary() {
         const Token& op = previous();
         return std::make_unique<UnaryExpr>(op.line, op.text, parseUnary());
     }
-    return parsePrimary();
+    return parsePostfix();
+}
+
+ExprPtr ScriptParser::parsePostfix() {
+    auto expression = parsePrimary();
+    while (match(TokenKind::LeftBracket)) {
+        const int line = previous().line;
+        auto index = parseExpression();
+        expect(TokenKind::RightBracket, "Expected ']'");
+        expression = std::make_unique<IndexExpr>(
+            line,
+            std::move(expression),
+            std::move(index)
+        );
+    }
+    return expression;
 }
 
 ExprPtr ScriptParser::parseArgument() {

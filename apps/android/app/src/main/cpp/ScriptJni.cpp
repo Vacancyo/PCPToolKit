@@ -30,6 +30,44 @@
 namespace {
 
 /**
+ * @brief 读取并清除当前 Java 异常。
+ * @param env JNI 环境指针。
+ * @param fallback 无法读取异常文本时使用的备用说明。
+ * @return Java 异常文本或备用说明。
+ */
+std::string takeJavaException(JNIEnv* env, const std::string& fallback) {
+    if (!env->ExceptionCheck()) return fallback;
+    jthrowable throwable = env->ExceptionOccurred();
+    env->ExceptionClear();
+    if (!throwable) return fallback;
+
+    std::string message = fallback;
+    jclass throwableClass = env->FindClass("java/lang/Throwable");
+    if (throwableClass) {
+        jmethodID getMessage = env->GetMethodID(
+            throwableClass,
+            "getMessage",
+            "()Ljava/lang/String;"
+        );
+        if (getMessage) {
+            jstring value = static_cast<jstring>(
+                env->CallObjectMethod(throwable, getMessage)
+            );
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            } else if (value) {
+                const std::string text = jni::toUtf8(env, value);
+                if (!text.empty()) message = text;
+                env->DeleteLocalRef(value);
+            }
+        }
+        env->DeleteLocalRef(throwableClass);
+    }
+    env->DeleteLocalRef(throwable);
+    return message;
+}
+
+/**
  * @brief Java 回调抛出异常时用于中断脚本执行的内部异常。
  */
 class JavaCallbackException final : public std::runtime_error {
@@ -38,7 +76,8 @@ public:
     /**
      * @brief 构造 Java 回调异常。
      */
-    JavaCallbackException() : std::runtime_error("Java callback failed") {}
+    explicit JavaCallbackException(const std::string& message)
+        : std::runtime_error(message) {}
 };
 
 /**
@@ -72,7 +111,12 @@ public:
         matchMethod_ = env_->GetMethodID(
             cls_,
             "match",
-            "(Ljava/lang/String;DDDD)Lcom/pcptoolkit/app/feature/script/MatchResult;"
+            "(Ljava/lang/String;DDDDD)Lcom/pcptoolkit/app/feature/script/MatchResult;"
+        );
+        matchAllMethod_ = env_->GetMethodID(
+            cls_,
+            "matchAll",
+            "(Ljava/lang/String;DDDDD)[D"
         );
         jclass resultClass = env_->FindClass("com/pcptoolkit/app/feature/script/MatchResult");
         if (!resultClass) {
@@ -89,7 +133,7 @@ public:
         valid_ = cancelledMethod_ && nowMethod_ && logMethod_ && sleepMethod_ &&
                  tapMethod_ && swipeMethod_ && matchMethod_ && foundMethod_ &&
                  leftMethod_ && topMethod_ && widthMethod_ && heightMethod_ &&
-                 scoreMethod_;
+                 scoreMethod_ && matchAllMethod_;
     }
 
     /**
@@ -177,7 +221,8 @@ public:
      */
     pcp::script::MatchResult match(
         std::string_view assetPath,
-        const pcp::script::NormalizedRect& region
+        const pcp::script::NormalizedRect& region,
+        double threshold
     ) override {
         jstring path = jni::toJString(env_, std::string(assetPath));
         jobject result = env_->CallObjectMethod(
@@ -187,11 +232,12 @@ public:
             static_cast<jdouble>(region.left),
             static_cast<jdouble>(region.top),
             static_cast<jdouble>(region.right),
-            static_cast<jdouble>(region.bottom)
+            static_cast<jdouble>(region.bottom),
+            static_cast<jdouble>(threshold)
         );
         env_->DeleteLocalRef(path);
         check();
-        if (!result) throw JavaCallbackException();
+        if (!result) throw JavaCallbackException("Java match returned no result");
 
         pcp::script::MatchResult value;
         value.found = env_->CallBooleanMethod(result, foundMethod_) == JNI_TRUE;
@@ -205,13 +251,65 @@ public:
         return value;
     }
 
+    /**
+     * @brief 请求 Java 宿主执行全部模板匹配。
+     */
+    std::vector<pcp::script::MatchResult> matchAll(
+        std::string_view assetPath,
+        const pcp::script::NormalizedRect& region,
+        double threshold
+    ) override {
+        jstring path = jni::toJString(env_, std::string(assetPath));
+        jdoubleArray result = static_cast<jdoubleArray>(env_->CallObjectMethod(
+            host_,
+            matchAllMethod_,
+            path,
+            static_cast<jdouble>(region.left),
+            static_cast<jdouble>(region.top),
+            static_cast<jdouble>(region.right),
+            static_cast<jdouble>(region.bottom),
+            static_cast<jdouble>(threshold)
+        ));
+        env_->DeleteLocalRef(path);
+        check();
+        if (!result) return {};
+
+        const jsize length = env_->GetArrayLength(result);
+        if (length <= 0 || length % 5 != 0) {
+            env_->DeleteLocalRef(result);
+            return {};
+        }
+        std::vector<jdouble> values(static_cast<size_t>(length));
+        env_->GetDoubleArrayRegion(result, 0, length, values.data());
+        env_->DeleteLocalRef(result);
+        check();
+
+        std::vector<pcp::script::MatchResult> matches;
+        matches.reserve(static_cast<size_t>(length) / 5);
+        for (size_t offset = 0; offset < values.size(); offset += 5) {
+            matches.push_back(pcp::script::MatchResult{
+                true,
+                values[offset],
+                values[offset + 1],
+                values[offset + 2],
+                values[offset + 3],
+                values[offset + 4]
+            });
+        }
+        return matches;
+    }
+
 private:
 
     /**
      * @brief 检查 Java 回调是否产生异常。
      */
     void check() const {
-        if (env_->ExceptionCheck()) throw JavaCallbackException();
+        if (env_->ExceptionCheck()) {
+            throw JavaCallbackException(
+                takeJavaException(env_, "Java callback failed")
+            );
+        }
     }
 
     JNIEnv* env_;
@@ -226,6 +324,7 @@ private:
     jmethodID tapMethod_ = nullptr;
     jmethodID swipeMethod_ = nullptr;
     jmethodID matchMethod_ = nullptr;
+    jmethodID matchAllMethod_ = nullptr;
     jclass resultClass_ = nullptr;
     jmethodID foundMethod_ = nullptr;
     jmethodID leftMethod_ = nullptr;
@@ -259,15 +358,33 @@ Java_com_pcptoolkit_app_feature_script_ScriptEngine_executeNative(
     }
     try {
         JniHost jniHost(env, host);
-        if (!jniHost.valid()) return nullptr;
+        if (!jniHost.valid()) {
+            if (env->ExceptionCheck()) {
+                return jni::toJString(
+                    env,
+                    takeJavaException(env, "Unable to initialize script host")
+                );
+            }
+            return jni::toJString(env, "Unable to initialize script host");
+        }
         const auto program = pcp::script::parseScript(jni::toUtf8(env, source));
         pcp::script::ScriptRuntime(jniHost).execute(program);
         return nullptr;
     } catch (const std::exception& error) {
-        if (env->ExceptionCheck()) return nullptr;
+        if (env->ExceptionCheck()) {
+            return jni::toJString(
+                env,
+                takeJavaException(env, "Java callback failed")
+            );
+        }
         return jni::toJString(env, error.what());
     } catch (...) {
-        if (env->ExceptionCheck()) return nullptr;
+        if (env->ExceptionCheck()) {
+            return jni::toJString(
+                env,
+                takeJavaException(env, "Java callback failed")
+            );
+        }
         return jni::toJString(env, "Unknown script error");
     }
 }

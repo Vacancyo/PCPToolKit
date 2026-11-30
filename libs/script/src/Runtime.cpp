@@ -35,6 +35,8 @@ namespace {
 
 const std::unordered_set<std::string> kBuiltIns{
     "FOUND",
+    "MATCH_COUNT",
+    "MATCHES",
     "MATCH_X",
     "MATCH_Y",
     "MATCH_CX",
@@ -195,16 +197,32 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
     rect.right = std::min(rect.right, 1.0);
     rect.bottom = std::min(rect.bottom, 1.0);
 
+    constexpr double kDefaultThreshold = 0.82;
+    const double threshold = statement.threshold
+        ? number(evaluate(*statement.threshold), statement.threshold->line)
+        : kDefaultThreshold;
+    if (!std::isfinite(threshold) || threshold < 0.0 || threshold > 1.0) {
+        throw ScriptRuntimeError(
+            "Match threshold must be between 0 and 1",
+            statement.threshold ? statement.threshold->line : statement.line
+        );
+    }
+
+    if (statement.findAll) {
+        applyMatches(host_.matchAll(image.assetPath(), rect, threshold));
+        return;
+    }
+
     MatchResult result;
     if (!statement.timeout) {
-        result = host_.match(image.assetPath(), rect);
+        result = host_.match(image.assetPath(), rect, threshold);
     } else {
         const int64_t timeout = duration(
             number(evaluate(*statement.timeout), statement.timeout->line),
             statement.timeout->line,
             "match timeout"
         );
-        result = matchWithTimeout(image.assetPath(), rect, timeout);
+        result = matchWithTimeout(image.assetPath(), rect, timeout, threshold);
     }
     applyMatch(result);
 }
@@ -212,21 +230,32 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
 MatchResult ScriptRuntime::matchWithTimeout(
     std::string_view imagePath,
     const NormalizedRect& rect,
-    int64_t timeout
+    int64_t timeout,
+    double threshold
 ) {
     const int64_t deadline = host_.nowMillis() + timeout;
-    MatchResult result = host_.match(imagePath, rect);
+    MatchResult result = host_.match(imagePath, rect, threshold);
     while (!result.found) {
         checkCancelled();
         const int64_t remaining = deadline - host_.nowMillis();
         if (remaining <= 0) break;
         host_.sleep(std::min<int64_t>(100, remaining));
-        result = host_.match(imagePath, rect);
+        result = host_.match(imagePath, rect, threshold);
     }
     return result;
 }
 
 void ScriptRuntime::applyMatch(const MatchResult& result) {
+    applyMatches(
+        result.found
+            ? std::vector<MatchResult>{result}
+            : std::vector<MatchResult>{}
+    );
+}
+
+void ScriptRuntime::applyMatches(std::vector<MatchResult> matches) {
+    matches_ = std::move(matches);
+    const MatchResult result = matches_.empty() ? MatchResult{} : matches_.front();
     found_ = result.found;
     if (result.found) {
         matchLeft_ = result.left;
@@ -312,6 +341,21 @@ Value ScriptRuntime::evaluate(const Expr& expression) {
             return evaluateUnary(static_cast<const UnaryExpr&>(expression));
         case ExprKind::Binary:
             return evaluateBinary(static_cast<const BinaryExpr&>(expression));
+        case ExprKind::Index: {
+            const auto& index = static_cast<const IndexExpr&>(expression);
+            const Value target = evaluate(*index.target);
+            if (target.kind() != Value::Kind::Array) {
+                throw ScriptRuntimeError("Index target must be an array", index.line);
+            }
+            const long long position = static_cast<long long>(
+                number(evaluate(*index.index), index.index->line)
+            );
+            if (position < 0 ||
+                static_cast<size_t>(position) >= target.items().size()) {
+                throw ScriptRuntimeError("Array index out of range", index.line);
+            }
+            return target.items()[static_cast<size_t>(position)];
+        }
     }
     throw ScriptRuntimeError("Unknown expression", expression.line);
 }
@@ -327,6 +371,23 @@ Value ScriptRuntime::readVariable(const VariableExpr& expression) {
 
 std::optional<Value> ScriptRuntime::builtIn(const std::string& name) const {
     if (name == "FOUND") return Value::boolean(found_);
+    if (name == "MATCH_COUNT") {
+        return Value::number(static_cast<double>(matches_.size()));
+    }
+    if (name == "MATCHES") {
+        std::vector<Value> values;
+        values.reserve(matches_.size());
+        for (const auto& match : matches_) {
+            values.push_back(Value::array({
+                Value::number(match.left),
+                Value::number(match.top),
+                Value::number(match.width),
+                Value::number(match.height),
+                Value::number(match.score)
+            }));
+        }
+        return Value::array(std::move(values));
+    }
     if (name == "MATCH_X") return Value::number(matchLeft_);
     if (name == "MATCH_Y") return Value::number(matchTop_);
     if (name == "MATCH_CX") return Value::number(matchLeft_ + matchWidth_ / 2.0);

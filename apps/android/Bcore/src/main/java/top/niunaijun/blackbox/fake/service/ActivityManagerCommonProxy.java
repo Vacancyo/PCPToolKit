@@ -23,6 +23,8 @@ import top.niunaijun.blackbox.core.env.SamsungHealthCompat;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
 import top.niunaijun.blackbox.fake.hook.ProxyMethod;
 import top.niunaijun.blackbox.fake.provider.FileProviderHandler;
+import top.niunaijun.blackbox.proxy.record.ExternalActivityResultRecord;
+import top.niunaijun.blackbox.proxy.record.ProxyActivityRecord;
 import top.niunaijun.blackbox.utils.ComponentUtils;
 import top.niunaijun.blackbox.utils.MethodParameterUtils;
 import top.niunaijun.blackbox.utils.Slog;
@@ -64,6 +66,10 @@ public class ActivityManagerCommonProxy {
     public static class StartActivity extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (ExternalActivityResultRecord.consumeDirectLaunch()) {
+                MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            }
             MethodParameterUtils.replaceFirstAppPkg(args);
             Intent intent = getIntent(args);
             Slog.d(TAG, "Hook in : " + intent);
@@ -176,6 +182,10 @@ public class ActivityManagerCommonProxy {
                         return getStartIntentNotResolvedCode();
                     }
 
+                    if (launchExternalActivityForResult(intent, args)) {
+                        return method.invoke(who, args);
+                    }
+
                     // Do NOT hard-block SamsungAccount WebSdk requests here. Returning
                     // START_INTENT_NOT_RESOLVED causes Samsung Health's AuthenticatorActivity to
                     // crash (ActivityNotFoundException), and BlackBox's crash recovery can leave
@@ -193,8 +203,10 @@ public class ActivityManagerCommonProxy {
 
             intent.setExtrasClassLoader(who.getClass().getClassLoader());
             intent.setComponent(new ComponentName(resolveInfo.activityInfo.packageName, resolveInfo.activityInfo.name));
+            Intent targetForManager = ProxyActivityRecord.prepareTargetForIpc(intent);
+            replaceIntentArg(args, intent, targetForManager);
             BlackBoxCore.getBActivityManager().startActivityAms(BActivityThread.getUserId(),
-                    StartActivityCompat.getIntent(args),
+                    targetForManager,
                     StartActivityCompat.getResolvedType(args),
                     StartActivityCompat.getResultTo(args),
                     StartActivityCompat.getResultWho(args),
@@ -220,6 +232,41 @@ public class ActivityManagerCommonProxy {
                 }
             }
             return null;
+        }
+
+        private boolean launchExternalActivityForResult(Intent target, Object[] args) {
+            if (target == null || args == null) {
+                return false;
+            }
+            int requestCode = StartActivityCompat.getRequestCode(args);
+            IBinder resultTo = StartActivityCompat.getResultTo(args);
+            if (requestCode < 0 || resultTo == null) {
+                return false;
+            }
+            ResolveInfo hostResolve = BlackBoxCore.getContext().getPackageManager()
+                    .resolveActivity(target, GET_META_DATA);
+            if (hostResolve == null || hostResolve.activityInfo == null) {
+                return false;
+            }
+            String hostPackage = hostResolve.activityInfo.packageName;
+            if (hostPackage == null
+                    || hostPackage.equals(BlackBoxCore.getHostPkg())
+                    || AppSystemEnv.isOpenPackage(hostPackage)) {
+                return false;
+            }
+            Intent bridge = ExternalActivityResultRecord.createBridgeIntent(
+                    target,
+                    resultTo,
+                    StartActivityCompat.getResultWho(args),
+                    requestCode
+            );
+            if (bridge == null) {
+                return false;
+            }
+            replaceIntentArg(args, target, bridge);
+            stripActivityResultArgs(args, bridge);
+            Slog.d(TAG, "Launching external Activity through result bridge: " + hostPackage);
+            return true;
         }
 
         private void launchOpenHostActivityInOwnTaskIfNeeded(Intent intent, Object[] args) {

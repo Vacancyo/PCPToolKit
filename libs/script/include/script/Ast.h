@@ -37,7 +37,8 @@ enum class ExprKind {
     Variable,
     Array,
     Unary,
-    Binary
+    Binary,
+    Index
 };
 
 /**
@@ -147,6 +148,22 @@ struct BinaryExpr final : Expr {
     std::string op;
     ExprPtr left;
     ExprPtr right;
+};
+
+/**
+ * @brief 数组下标表达式节点。
+ */
+struct IndexExpr final : Expr {
+
+    /**
+     * @brief 构造数组下标表达式。
+     */
+    IndexExpr(int line, ExprPtr target, ExprPtr index)
+        : Expr(line, ExprKind::Index),
+          target(std::move(target)),
+          index(std::move(index)) {}
+    ExprPtr target;
+    ExprPtr index;
 };
 
 /**
@@ -263,23 +280,31 @@ struct VisionStatement final : Statement {
      * @param mode 区域坐标模式。
      * @param values 区域坐标表达式。
      * @param timeout 可选超时表达式。
+     * @param threshold 可选命中阈值表达式。
+     * @param findAll 是否查找全部匹配。
      */
     VisionStatement(
         int line,
         ExprPtr image,
         VisionRegionMode mode,
         std::vector<ExprPtr> values,
-        ExprPtr timeout
+        ExprPtr timeout,
+        ExprPtr threshold,
+        bool findAll
     )
         : Statement(line, StatementKind::Vision),
           image(std::move(image)),
           mode(mode),
           values(std::move(values)),
-          timeout(std::move(timeout)) {}
+          timeout(std::move(timeout)),
+          threshold(std::move(threshold)),
+          findAll(findAll) {}
     ExprPtr image;
     VisionRegionMode mode;
     std::vector<ExprPtr> values;
     ExprPtr timeout;
+    ExprPtr threshold;
+    bool findAll;
 };
 
 /**

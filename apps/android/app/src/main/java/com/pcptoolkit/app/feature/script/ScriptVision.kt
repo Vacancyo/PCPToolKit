@@ -41,6 +41,7 @@ object ScriptVision {
      * @param top 搜索区域顶部坐标。
      * @param width 搜索区域宽度。
      * @param height 搜索区域高度。
+     * @param threshold 命中最低评分。
      * @return 匹配成功返回结果数组，否则返回空。
      */
     external fun find(
@@ -53,6 +54,25 @@ object ScriptVision {
         left: Int,
         top: Int,
         width: Int,
-        height: Int
+        height: Int,
+        threshold: Double
+    ): DoubleArray?
+
+    /**
+     * @brief 查找区域内所有非重叠匹配。
+     * @return 每项五个数值组成的扁平数组，否则返回空。
+     */
+    external fun findAll(
+        templatePixels: IntArray,
+        templateWidth: Int,
+        templateHeight: Int,
+        screenPixels: IntArray,
+        screenWidth: Int,
+        screenHeight: Int,
+        left: Int,
+        top: Int,
+        width: Int,
+        height: Int,
+        threshold: Double
     ): DoubleArray?
 }

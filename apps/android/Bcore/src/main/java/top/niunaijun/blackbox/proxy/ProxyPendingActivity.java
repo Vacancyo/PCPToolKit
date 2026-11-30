@@ -24,9 +24,11 @@ public class ProxyPendingActivity extends Activity {
         Slog.d(TAG, "ProxyPendingActivity: " + pendingActivityRecord);
         if (pendingActivityRecord.mTarget == null)
             return;
+        ClassLoader classLoader = BlackBoxCore.getApplication().getClassLoader();
+        pendingActivityRecord.restoreTargetExtras(classLoader);
         pendingActivityRecord.mTarget.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        pendingActivityRecord.mTarget.setExtrasClassLoader(BlackBoxCore.getApplication().getClassLoader());
-        IntentSanitizer.restoreSanitizedClassExtras(pendingActivityRecord.mTarget, BActivityThread.getApplication().getClassLoader());
+        pendingActivityRecord.mTarget.setExtrasClassLoader(classLoader);
+        IntentSanitizer.restoreSanitizedClassExtras(pendingActivityRecord.mTarget, classLoader);
         startActivity(pendingActivityRecord.mTarget);
     }
 

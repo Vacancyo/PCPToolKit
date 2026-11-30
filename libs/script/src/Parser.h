@@ -58,9 +58,10 @@ private:
     /**
      * @brief 解析普通视觉查找或等待视觉命中的语句。
      * @param waitForMatch 是否解析为等待命中语句。
+     * @param findAll 是否解析为全部匹配语句。
      * @return 视觉语句节点。
      */
-    StatementPtr parseVision(bool waitForMatch);
+    StatementPtr parseVision(bool waitForMatch, bool findAll);
 
     /**
      * @brief 解析条件分支语句。
@@ -127,6 +128,12 @@ private:
      * @return 表达式节点。
      */
     ExprPtr parseUnary();
+
+    /**
+     * @brief 解析数组下标后缀表达式。
+     * @return 表达式节点。
+     */
+    ExprPtr parsePostfix();
 
     /**
      * @brief 解析视觉查找参数。

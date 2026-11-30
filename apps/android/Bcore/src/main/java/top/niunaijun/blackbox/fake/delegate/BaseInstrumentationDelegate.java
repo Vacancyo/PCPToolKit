@@ -25,6 +25,7 @@ import android.view.MotionEvent;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback;
+import top.niunaijun.blackbox.proxy.record.ExternalActivityResultRecord;
 import top.niunaijun.blackbox.utils.Reflector;
 
 public class BaseInstrumentationDelegate extends Instrumentation {
@@ -439,7 +440,9 @@ public class BaseInstrumentationDelegate extends Instrumentation {
     }
 
     private void resolveVirtualActivityIntent(Context context, Intent intent) {
-        if (intent == null || intent.getComponent() != null) {
+        if (intent == null
+                || intent.getComponent() != null
+                || ExternalActivityResultRecord.isDirectLaunch()) {
             return;
         }
 

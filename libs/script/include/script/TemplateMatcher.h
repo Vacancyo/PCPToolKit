@@ -175,7 +175,58 @@ public:
         double threshold = 0.82
     ) const;
 
+    /**
+     * @brief 查找区域内所有达到阈值的非重叠匹配。
+     * @param screen 待搜索的屏幕图像。
+     * @param image 预处理后的模板图像。
+     * @param region 可选的像素区域限制。
+     * @param threshold 命中所需的最低评分。
+     * @param maxResults 最多返回的匹配数量。
+     * @return 按评分从高到低排列的匹配结果。
+     */
+    std::vector<PixelMatch> findAll(
+        const RgbaImage& screen,
+        const Template& image,
+        const PixelRect* region = nullptr,
+        double threshold = 0.82,
+        size_t maxResults = 64
+    ) const;
+
 private:
+
+    /**
+     * @brief 单次模板搜索共用的灰度图和候选网格。
+     */
+    struct SearchData {
+        int left;
+        int top;
+        int width;
+        int height;
+        int positionsX;
+        int positionsY;
+        int coarseStep;
+        std::vector<int> gray;
+    };
+
+    /**
+     * @brief 准备搜索区域、灰度图和粗搜索步长。
+     */
+    std::optional<SearchData> prepareSearch(
+        const RgbaImage& screen,
+        const Template& image,
+        const PixelRect* region
+    ) const;
+
+    /**
+     * @brief 在粗候选位置附近进行局部细化。
+     */
+    PixelMatch refineMatch(
+        const SearchData& search,
+        const Template& image,
+        int candidateX,
+        int candidateY,
+        double initialScore
+    ) const;
 
     /**
      * @brief 计算模板在指定屏幕位置的归一化匹配评分。

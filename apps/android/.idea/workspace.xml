@@ -4,7 +4,41 @@
     <option name="autoReloadType" value="NONE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="7dd309f2-e862-420c-abf6-1803e4d0c772" name="Changes" comment="" />
+    <list default="true" id="7dd309f2-e862-420c-abf6-1803e4d0c772" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/../../$null" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/build.gradle" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/build.gradle" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/app/BActivityThread.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/app/BActivityThread.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/delegate/BaseInstrumentationDelegate.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/delegate/BaseInstrumentationDelegate.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/ActivityManagerCommonProxy.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/ActivityManagerCommonProxy.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/HCallbackProxy.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/HCallbackProxy.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/ProxyActivity.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/ProxyActivity.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/ProxyPendingActivity.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/ProxyPendingActivity.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/record/ProxyActivityRecord.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/record/ProxyActivityRecord.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/record/ProxyPendingRecord.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/proxy/record/ProxyPendingRecord.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/build.gradle.kts" beforeDir="false" afterPath="$PROJECT_DIR$/app/build.gradle.kts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/assets/lang/en_US.json" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/assets/lang/en_US.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/assets/lang/zh_CN.json" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/assets/lang/zh_CN.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/cpp/ScriptJni.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/cpp/ScriptJni.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/cpp/VisionJni.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/cpp/VisionJni.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxPage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxPage.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxRepository.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxRepository.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptEngine.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptEngine.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptVision.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptVision.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/platform/overlay/FloatingWindowService.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/platform/overlay/FloatingWindowService.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/ui/PcpShell.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/ui/PcpShell.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/gradle/libs.versions.toml" beforeDir="false" afterPath="$PROJECT_DIR$/gradle/libs.versions.toml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../docs/script-language.md" beforeDir="false" afterPath="$PROJECT_DIR$/../../docs/script-language.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/Ast.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/Ast.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/Runtime.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/Runtime.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/TemplateMatcher.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/TemplateMatcher.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/src/Parser.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/Parser.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/src/Parser.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/Parser.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/src/Runtime.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/Runtime.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/src/TemplateMatcher.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/TemplateMatcher.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/tests/ScriptTests.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/tests/ScriptTests.cpp" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -13,7 +47,7 @@
   <component name="ClangdSettings">
     <option name="formatViaClangd" value="false" />
   </component>
-  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[PhysicalDevice::serial=AJFF026910006870]" />
+  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[]" />
   <component name="ExternalProjectsData">
     <projectState path="$PROJECT_DIR$">
       <ProjectState />
@@ -63,7 +97,7 @@
     &quot;git-widget-placeholder&quot;: &quot;main&quot;,
     &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
     &quot;recommended.upgrade.last.time.stamp&quot;: &quot;1795785426573&quot;,
-    &quot;settings.editor.selected.configurable&quot;: &quot;Errors&quot;
+    &quot;settings.editor.selected.configurable&quot;: &quot;AndroidSdkUpdater&quot;
   }
 }</component>
   <component name="RunManager" selected="Android App.main">

@@ -128,9 +128,27 @@ public:
      * @param assetPath 模板图像路径。
      * @return 预设的匹配结果。
      */
-    MatchResult match(std::string_view assetPath, const NormalizedRect&) override {
+    MatchResult match(
+        std::string_view assetPath,
+        const NormalizedRect&,
+        double threshold
+    ) override {
         matchedPaths.emplace_back(assetPath);
+        thresholds.push_back(threshold);
         return result_;
+    }
+
+    /**
+     * @brief 返回预设的全部匹配结果。
+     */
+    std::vector<MatchResult> matchAll(
+        std::string_view assetPath,
+        const NormalizedRect&,
+        double threshold
+    ) override {
+        matchedPaths.emplace_back(assetPath);
+        thresholds.push_back(threshold);
+        return allResults;
     }
 
     /**
@@ -152,6 +170,8 @@ public:
     std::vector<std::pair<double, double>> taps;
     std::vector<Swipe> swipes;
     std::vector<std::string> matchedPaths;
+    std::vector<double> thresholds;
+    std::vector<MatchResult> allResults;
 };
 
 /**
@@ -256,6 +276,33 @@ void testMatchTimeout() {
     CHECK(host.sleeps[1] == 100);
     CHECK(host.sleeps[2] == 50);
     CHECK(host.logs.size() == 1 && host.logs[0] == "false");
+}
+
+/**
+ * @brief 测试单次阈值和全部匹配结果。
+ */
+void testThresholdAndFindAll() {
+    FakeHost host(MatchResult{true, 0.1, 0.2, 0.05, 0.06, 0.91});
+    host.allResults = {
+        MatchResult{true, 0.1, 0.2, 0.05, 0.06, 0.95},
+        MatchResult{true, 0.6, 0.7, 0.05, 0.06, 0.90}
+    };
+    pcp::script::ScriptRuntime(host).execute(
+        pcp::script::parseScript(
+            "exist rect &MAIN.DAILY 0 0 1 1 0.9\n"
+            "find_all rect &MAIN.DAILY 0 0 1 1 0.88\n"
+            "print $MATCH_COUNT\n"
+            "print $MATCHES[1][0]\n"
+            "print $MATCHES[1][4]\n"
+        )
+    );
+    CHECK(host.thresholds.size() == 2);
+    CHECK_NEAR(host.thresholds[0], 0.9, 1e-9);
+    CHECK_NEAR(host.thresholds[1], 0.88, 1e-9);
+    CHECK(host.logs.size() == 3);
+    CHECK(host.logs[0] == "2");
+    CHECK(host.logs[1] == "0.6");
+    CHECK(host.logs[2] == "0.9");
 }
 
 /**
@@ -410,6 +457,20 @@ void testTemplateMatcher() {
     );
     const pcp::script::RgbaImage blank(screenWidth, screenHeight, std::move(blankPixels));
     CHECK(!matcher.find(blank, prepared).has_value());
+
+    std::vector<std::uint32_t> multiplePixels(
+        static_cast<size_t>(screenWidth) * screenHeight,
+        0xFF303840u
+    );
+    drawOver(multiplePixels, screenWidth, 20, 30, daily);
+    drawOver(multiplePixels, screenWidth, 200, 30, daily);
+    const pcp::script::RgbaImage multiple(
+        screenWidth,
+        screenHeight,
+        std::move(multiplePixels)
+    );
+    const auto all = matcher.findAll(multiple, prepared, nullptr, 0.9);
+    CHECK(all.size() == 2);
 }
 
 }  // namespace
@@ -423,6 +484,7 @@ int main() {
         testParser();
         testRuntime();
         testMatchTimeout();
+        testThresholdAndFindAll();
         testVisionBoundary();
         testLogicalOperators();
         testTemplateMatcher();

@@ -54,6 +54,78 @@ std::vector<std::uint32_t> toPixels(
     return pixels;
 }
 
+/**
+ * @brief 构造模板和屏幕图像并执行一次或多次匹配。
+ */
+std::vector<pcp::script::PixelMatch> findMatches(
+    JNIEnv* env,
+    jintArray templatePixels,
+    int templateWidth,
+    int templateHeight,
+    jintArray screenPixels,
+    int screenWidth,
+    int screenHeight,
+    int left,
+    int top,
+    int width,
+    int height,
+    double threshold,
+    bool findAll
+) {
+    auto templateData = toPixels(env, templatePixels, templateWidth, templateHeight);
+    auto screenData = toPixels(env, screenPixels, screenWidth, screenHeight);
+    if (templateData.empty() || screenData.empty()) return {};
+
+    pcp::script::RgbaImage templateImage(
+        templateWidth,
+        templateHeight,
+        std::move(templateData)
+    );
+    pcp::script::RgbaImage screen(
+        screenWidth,
+        screenHeight,
+        std::move(screenData)
+    );
+    pcp::script::TemplateMatcher matcher;
+    const auto prepared = matcher.prepare(templateImage);
+    const pcp::script::PixelRect region{left, top, width, height};
+    if (findAll) {
+        return matcher.findAll(screen, prepared, &region, threshold);
+    }
+    const auto match = matcher.find(screen, prepared, &region, threshold);
+    return match
+        ? std::vector<pcp::script::PixelMatch>{*match}
+        : std::vector<pcp::script::PixelMatch>{};
+}
+
+/**
+ * @brief 把匹配结果转换为每项五个数值的 Java 数组。
+ */
+jdoubleArray toDoubleArray(
+    JNIEnv* env,
+    const std::vector<pcp::script::PixelMatch>& matches
+) {
+    if (matches.empty()) return nullptr;
+    std::vector<jdouble> values;
+    values.reserve(matches.size() * 5);
+    for (const auto& match : matches) {
+        values.push_back(static_cast<jdouble>(match.left));
+        values.push_back(static_cast<jdouble>(match.top));
+        values.push_back(static_cast<jdouble>(match.width));
+        values.push_back(static_cast<jdouble>(match.height));
+        values.push_back(static_cast<jdouble>(match.score));
+    }
+    jdoubleArray result = env->NewDoubleArray(static_cast<jsize>(values.size()));
+    if (!result) return nullptr;
+    env->SetDoubleArrayRegion(
+        result,
+        0,
+        static_cast<jsize>(values.size()),
+        values.data()
+    );
+    return result;
+}
+
 }  // namespace
 
 extern "C" {
@@ -73,6 +145,7 @@ JNIEXPORT jdoubleArray JNICALL
  * @param top 搜索区域顶部坐标。
  * @param width 搜索区域宽度。
  * @param height 搜索区域高度。
+ * @param threshold 命中最低评分。
  * @return 匹配成功返回五个数值组成的数组，否则返回空。
  */
 Java_com_pcptoolkit_app_feature_script_ScriptVision_find(
@@ -87,40 +160,73 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_find(
     jint left,
     jint top,
     jint width,
-    jint height
+    jint height,
+    jdouble threshold
 ) {
     try {
-        auto templateData = toPixels(env, templatePixels, templateWidth, templateHeight);
-        auto screenData = toPixels(env, screenPixels, screenWidth, screenHeight);
-        if (templateData.empty() || screenData.empty()) return nullptr;
-
-        pcp::script::RgbaImage templateImage(
-            templateWidth,
-            templateHeight,
-            std::move(templateData)
+        return toDoubleArray(
+            env,
+            findMatches(
+                env,
+                templatePixels,
+                templateWidth,
+                templateHeight,
+                screenPixels,
+                screenWidth,
+                screenHeight,
+                left,
+                top,
+                width,
+                height,
+                threshold,
+                false
+            )
         );
-        pcp::script::RgbaImage screen(
-            screenWidth,
-            screenHeight,
-            std::move(screenData)
-        );
-        pcp::script::TemplateMatcher matcher;
-        const auto prepared = matcher.prepare(templateImage);
-        const pcp::script::PixelRect region{left, top, width, height};
-        const auto match = matcher.find(screen, prepared, &region, -2.0);
-        if (!match) return nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
 
-        jdouble values[5] = {
-            static_cast<jdouble>(match->left),
-            static_cast<jdouble>(match->top),
-            static_cast<jdouble>(match->width),
-            static_cast<jdouble>(match->height),
-            static_cast<jdouble>(match->score)
-        };
-        jdoubleArray result = env->NewDoubleArray(5);
-        if (!result) return nullptr;
-        env->SetDoubleArrayRegion(result, 0, 5, values);
-        return result;
+JNIEXPORT jdoubleArray JNICALL
+
+/**
+ * @brief 执行 Kotlin 请求的全部模板匹配。
+ * @return 每项五个数值组成的扁平数组，否则返回空。
+ */
+Java_com_pcptoolkit_app_feature_script_ScriptVision_findAll(
+    JNIEnv* env,
+    jobject,
+    jintArray templatePixels,
+    jint templateWidth,
+    jint templateHeight,
+    jintArray screenPixels,
+    jint screenWidth,
+    jint screenHeight,
+    jint left,
+    jint top,
+    jint width,
+    jint height,
+    jdouble threshold
+) {
+    try {
+        return toDoubleArray(
+            env,
+            findMatches(
+                env,
+                templatePixels,
+                templateWidth,
+                templateHeight,
+                screenPixels,
+                screenWidth,
+                screenHeight,
+                left,
+                top,
+                width,
+                height,
+                threshold,
+                true
+            )
+        );
     } catch (...) {
         return nullptr;
     }
