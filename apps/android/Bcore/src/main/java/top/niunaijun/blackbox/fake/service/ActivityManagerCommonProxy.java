@@ -18,7 +18,6 @@ import java.lang.reflect.Method;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.core.env.AppSystemEnv;
-import top.niunaijun.blackbox.core.env.ExternalActivityGuard;
 import top.niunaijun.blackbox.core.env.SamsungHealthCompat;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
 import top.niunaijun.blackbox.fake.hook.ProxyMethod;
@@ -328,10 +327,6 @@ public class ActivityManagerCommonProxy {
             // Clear any "for result" linkage (resultTo/resultWho/requestCode). Index ordering can
             // vary across framework versions, so prefer a best-effort scan after the Intent.
             stripActivityResultArgs(args, intent);
-            ExternalActivityGuard.markOpenHostActivityLaunch(
-                    BActivityThread.getAppPackageName(),
-                    BActivityThread.getUserId(),
-                    hostResolve.activityInfo.packageName);
             Slog.d(TAG, "Launching open host activity in separate task: " + intent.getComponent());
         }
 

@@ -23,6 +23,7 @@ package com.pcptoolkit.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,6 +106,7 @@ import com.pcptoolkit.app.feature.sandbox.SandboxApp
 import com.pcptoolkit.app.feature.sandbox.SandboxPage
 import com.pcptoolkit.app.feature.script.ScriptsPage
 import com.pcptoolkit.app.platform.overlay.FloatingWindowService
+import com.pcptoolkit.app.platform.diagnostics.WebViewLogExporter
 import com.pcptoolkit.app.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -674,6 +676,7 @@ private fun SettingsPage(
                         lang = lang,
                         onClick = onLanguageClick
                     )
+                    WebViewLogExportRow()
                     OpenSourceRow()
                 }
                 Spacer(Modifier.height(18.dp))
@@ -863,6 +866,55 @@ private fun LanguageRow(lang: String, onClick: () -> Unit) {
             )
             Text(
                 text = LANGS.firstOrNull { it.first == lang }?.second ?: lang,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun WebViewLogExportRow() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(enabled = !exporting) {
+                exporting = true
+                scope.launch {
+                    runCatching {
+                        WebViewLogExporter.export(context)
+                    }.onSuccess { fileName ->
+                        Toast.makeText(
+                            context,
+                            "${t("settings.export_webview_log_success")}: $fileName",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }.onFailure { error ->
+                        Toast.makeText(
+                            context,
+                            t("settings.export_webview_log_failed") + ": " +
+                                (error.message ?: error.javaClass.simpleName),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    exporting = false
+                }
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = t("settings.export_webview_log"),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp)
+            )
+            Text(
+                text = t("settings.export_webview_log_hint"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium
             )

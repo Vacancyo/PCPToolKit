@@ -64,25 +64,56 @@ public final class Pvz2WebViewCompat {
                 WebView.setWebContentsDebuggingEnabled(true);
             }
 
-            Method loadUrl = WebView.class.getDeclaredMethod("loadUrl", String.class);
-            Method loadUrlWithHeaders = WebView.class.getDeclaredMethod(
-                    "loadUrl", String.class, Map.class);
-            Method loadData = WebView.class.getDeclaredMethod(
+            boolean loadUrlInstalled = installHook(
+                    "loadUrl",
+                    findMethod(WebView.class, "loadUrl", String.class),
+                    new NavigationHook()
+            );
+            boolean loadUrlWithHeadersInstalled = installHook(
+                    "loadUrlWithHeaders",
+                    findMethod(WebView.class, "loadUrl", String.class, Map.class),
+                    new NavigationHook()
+            );
+            boolean loadDataInstalled = installHook(
                     "loadDataWithBaseURL",
-                    String.class,
-                    String.class,
-                    String.class,
-                    String.class,
-                    String.class);
-
-            loadUrlHook = Pine.hook(loadUrl, new NavigationHook());
-            loadUrlWithHeadersHook = Pine.hook(loadUrlWithHeaders, new NavigationHook());
-            loadDataHook = Pine.hook(loadData, new DataNavigationHook());
-            installed = true;
-            Slog.i(TAG, "Installed PvZ2 WebView compatibility on API "
-                    + Build.VERSION.SDK_INT);
+                    findMethod(
+                            WebView.class,
+                            "loadDataWithBaseURL",
+                            String.class,
+                            String.class,
+                            String.class,
+                            String.class,
+                            String.class),
+                    new DataNavigationHook()
+            );
+            installed = loadUrlInstalled || loadUrlWithHeadersInstalled || loadDataInstalled;
+            Slog.i(TAG, "PvZ2 WebView compatibility on API " + Build.VERSION.SDK_INT
+                    + ": loadUrl=" + loadUrlInstalled
+                    + ", headers=" + loadUrlWithHeadersInstalled
+                    + ", data=" + loadDataInstalled);
         } catch (Throwable t) {
             Slog.e(TAG, "Failed to install PvZ2 WebView compatibility", t);
+        }
+    }
+
+    private static boolean installHook(String name, Method method, MethodHook hook) {
+        if (method == null) {
+            Slog.w(TAG, "WebView." + name + " is unavailable");
+            return false;
+        }
+        try {
+            MethodHook.Unhook unhook = Pine.hook(method, hook);
+            if ("loadUrl".equals(name)) {
+                loadUrlHook = unhook;
+            } else if ("loadUrlWithHeaders".equals(name)) {
+                loadUrlWithHeadersHook = unhook;
+            } else if ("loadDataWithBaseURL".equals(name)) {
+                loadDataHook = unhook;
+            }
+            return true;
+        } catch (Throwable error) {
+            Slog.e(TAG, "Failed to hook WebView." + name, error);
+            return false;
         }
     }
 
@@ -113,12 +144,51 @@ public final class Pvz2WebViewCompat {
             return;
         }
 
+        try {
+            settings.setBlockNetworkLoads(false);
+            return;
+        } catch (Throwable error) {
+            Slog.d(TAG, "WebView rejected public network setting, clearing cached state", error);
+        }
+
         // Chromium caches the INTERNET permission during WebView initialization. In a
         // virtualized process that result can be stale even though the UID is granted.
         Object awSettings = settings.getClass().getField("a").get(settings);
         Field permissionField = awSettings.getClass().getField("g");
-        permissionField.setBoolean(awSettings, true);
+        forceSetBoolean(permissionField, awSettings, true);
         settings.setBlockNetworkLoads(false);
+    }
+
+    private static void forceSetBoolean(Field field, Object target, boolean value) throws Exception {
+        try {
+            field.setAccessible(true);
+            field.setBoolean(target, value);
+            return;
+        } catch (Throwable directError) {
+            try {
+                Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
+                Field unsafeField = unsafeClass.getDeclaredField("theUnsafe");
+                unsafeField.setAccessible(true);
+                Object unsafe = unsafeField.get(null);
+                Method offsetMethod = unsafeClass.getMethod("objectFieldOffset", Field.class);
+                long offset = (long) offsetMethod.invoke(unsafe, field);
+                Method putBoolean = unsafeClass.getMethod(
+                        "putBoolean",
+                        Object.class,
+                        long.class,
+                        boolean.class
+                );
+                putBoolean.invoke(unsafe, target, offset, value);
+                Slog.d(TAG, "Updated cached WebView network permission");
+                return;
+            } catch (Throwable unsafeError) {
+                directError.addSuppressed(unsafeError);
+                if (directError instanceof Exception) {
+                    throw (Exception) directError;
+                }
+                throw new IllegalStateException(directError);
+            }
+        }
     }
 
     private static void applySetting(String name, SettingAction action) {
@@ -203,7 +273,8 @@ public final class Pvz2WebViewCompat {
             }
             Object baseUrl = args[0];
             Object data = args[1];
-            return "www.mi.com".equals(baseUrl)
+            return baseUrl instanceof String
+                    && ((String) baseUrl).contains("mi.com")
                     && data instanceof String
                     && ((String) data).contains("account.xiaomi.com/oauth2/authorize");
         }

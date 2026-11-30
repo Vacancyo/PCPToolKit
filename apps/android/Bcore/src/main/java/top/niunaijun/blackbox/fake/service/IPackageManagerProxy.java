@@ -750,6 +750,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 Slog.d(TAG, "SimpleAudioPermissionHook: Granting notification/Xiaomi permission: " + permission + " to " + packageName);
                 return PackageManager.PERMISSION_GRANTED;
             }
+
+            if (android.Manifest.permission.INTERNET.equals(permission)) {
+                return PackageManager.PERMISSION_GRANTED;
+            }
             
             
             return method.invoke(who, args);
@@ -778,6 +782,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             
             if (isNotificationOrXiaomiPermission(permission)) {
                 Slog.d(TAG, "CheckSelfPermission: Granting notification/Xiaomi permission: " + permission + " to " + packageName);
+                return PackageManager.PERMISSION_GRANTED;
+            }
+
+            if (android.Manifest.permission.INTERNET.equals(permission)) {
                 return PackageManager.PERMISSION_GRANTED;
             }
             
