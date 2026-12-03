@@ -22,7 +22,7 @@
 | 布尔值 | `true`、`false` |
 | 变量 | `$var` |
 | 数组 | `["A", "B"]` |
-| 图像对象 | `&MAIN.DAILY` |
+| 图像对象 | `&daily_img` |
 
 数字统一按浮点数计算，输出时省略无意义的小数位。
 
@@ -38,6 +38,32 @@ and  or  not
 ```
 
 `+` 在任一操作数是字符串时执行拼接；两个数组相加时执行数组合并。
+
+### 函数
+
+```text
+range(<end>)
+range(<start>, <end>)
+range(<start>, <end>, <step>)
+len(<数组或字符串>)
+```
+
+`range` 与 Python 一致，`range(5)` 得到 `[0, 1, 2, 3, 4]`，`step` 可以为负数（`range(5, 0, -2)` → `[5, 3, 1]`）。
+
+`len` 返回数组元素个数或字符串长度，适合配合 `for` 按下标遍历：
+
+```text
+for $i in range(len($MATCHES)):
+    print $MATCHES[$i][4]
+```
+
+### 连写比较与 in
+
+```text
+0.26 < $x < 0.36        # 等价于 0.26 < $x and $x < 0.36
+$i in [1, 2, 3]         # 判断元素是否在数组里
+"bc" in "abcd"          # 右侧是字符串时判断子串
+```
 
 数组从 `0` 开始编号，可以用方括号读取元素：
 
@@ -78,28 +104,82 @@ if $a<5:
 
 ```text
 # 注释
+define <图像对象名> = "<编码文本>"
 let $name = <expr>
 print <expr>
 wait <ms>
 ```
 
-`let` 同时用于创建和更新变量。内置变量只读。
+`define` 创建图像对象。`let` 用于创建变量，已存在的变量可以直接赋值，不必再写 `let`；数组元素也可以按下标赋值：
+
+```text
+$count = $count + 1
+$list[0] = true
+```
+
+内置变量只读，且不能用作 `define` 的名字。
+
+## 字符串
+
+单行字符串用双引号，需要换行时用三个单引号把整段包起来，内部的换行和缩进原样保留：
+
+```text
+let $str = '''test1
+test2
+  test3'''
+```
+
+三引号字符串里不做转义处理。
+
+## 变速
+
+```text
+speed <倍速>
+```
+
+设置沙箱内应用的速度，效果与悬浮窗里的变速一致（范围 0.05 至 10，超出会被夹到边界）。负数非法，直接报错。
+
+```text
+speed 2
+let $slow = 0.5
+speed $slow
+```
+
+## 文件与目录操作
+
+```text
+create file <path> <text>
+create folder <path>
+delete file <path>
+delete folder <path>
+```
+
+- 路径必须以 `/` 开头，且只能位于 `/data/app`、`/data/user/0`、`/storage/emulated/0` 之下（即文件管理界面的三个初始目录），不支持 `..`。
+- `create file` 以 UTF-8 写入，父目录不存在会自动创建；同名文件直接覆盖，不提示。
+- `create folder` 会一并创建父目录，已存在则跳过。
+- `delete folder` 递归删除整个目录。
+
+```text
+let $text = '''hello
+world'''
+create file "/data/app/a.json" $text
+delete file "/data/app/a.json"
+```
 
 ## 图像识别
 
 ```text
-exist rect <obj> <x> <y> <w> <h> [threshold]
-exist coord <obj> <x0> <y0> <x1> <y1> [threshold]
-match rect <obj> <x> <y> <w> <h> <timeout> [threshold]
-match coord <obj> <x0> <y0> <x1> <y1> <timeout> [threshold]
-find_all rect <obj> <x> <y> <w> <h> [threshold]
-find_all coord <obj> <x0> <y0> <x1> <y1> [threshold]
+
+match <grey/color> rect <obj> <x> <y> <w> <h> <timeout> [threshold]
+match <grey/color> coord <obj> <x0> <y0> <x1> <y1> <timeout> [threshold]
+match_all <grey/color> rect <obj> <x> <y> <w> <h> <timeout> [threshold]
+match_all <grey/color> coord <obj> <x0> <y0> <x1> <y1> <timeout> [threshold]
 ```
 
-- `exist` 立即识别一次。
+- `grey` 只比较灰度，`color` 比较颜色（红绿蓝三通道）。
 - `match` 在超时时间内重复识别，每次识别都会检查脚本停止状态。
 - Android 无障碍截图受系统频率限制，实际截图请求至少间隔 350 ms。
-- `find_all` 只识别一次并返回所有非重叠命中。
+- `match_all` 在超时时间内轮询，返回所有非重叠命中，其余与 `match` 相同。
 - `threshold` 可选，默认 `0.82`，范围为 `[0, 1]`。
 - `rect` 的后四个参数是 `x y w h`，其中 `w`、`h` 是相对宽高。
 - `coord` 的后四个参数是 `x y right bottom`，适合直接写矩形两个角。
@@ -124,10 +204,10 @@ find_all coord <obj> <x0> <y0> <x1> <y1> [threshold]
 
 未命中时，坐标和相似度均重置为 `0`。
 
-`find_all` 示例：
+`match_all` 示例：
 
 ```text
-find_all rect &MAIN.DAILY 0 0 1 1 0.88
+match_all grey rect &daily_img 0 0 1 1 1000 0.88
 print "count=" + $MATCH_COUNT
 for $item in $MATCHES:
     let $centerX = $item[0] + $item[2] / 2
@@ -167,22 +247,28 @@ while <expr>:
 
 ## 图像对象
 
-图像对象名由图片目录和文件名决定。点号分隔路径，名称不区分大小写。
+图像对象用 `define` 定义，值是模板图片的编码文本（在 PC 端用调试工具从截图生成，形如一段 81 进制字符）：
 
 ```text
-&MAIN.DAILY
+define daily_img = "NW~e9zpjwdZ^QD9^oneV@bGB9WGRtaO:QNcXo.AzN~._k_BgDn"
 ```
 
-对应资源路径：
+之后用 `&名称` 引用这个对象：
 
 ```text
-images/main/daily.png
+match grey rect &daily_img 0 0 1 1 1000 0.81
 ```
+
+名称由字母、数字、下划线组成，建议全大写或加前缀避免和其他变量混淆。解码后按原图尺寸还原成模板，再与截图做归一化相关匹配。
+
+内置模板不再随 APK 打包，需要时把文本直接写进脚本即可。
 
 ## 示例
 
 ```text
-exist rect &MAIN.DAILY 0 0 1 1
+define daily_img = "NW~e9zpjwdZ^QD9^oneV@bGB9WGRtaO:QNcXo.AzN~._k_BgDn"
+
+match grey rect &daily_img 0 0 1 1 1000
 if $FOUND:
     print "daily found, score=" + $MATCH_SCORE
     tap $MATCH_CX $MATCH_CY
@@ -195,11 +281,11 @@ else:
 - 词法分析、语法分析、解释执行和模板匹配核心均由 C++17 实现，位于 `libs/script/`。
 - Android 通过 JNI 门面 `com.pcptoolkit.app.feature.script.ScriptEngine` 调用 C++ 核心。
 - 模板匹配通过 `com.pcptoolkit.app.feature.script.ScriptVision` 的 JNI 门面调用。
-- 已接入 `&MAIN.DAILY` 资源路径规则和 `daily.png` 原生单元测试。
+- `define` / `&图像对象` 的解析、求值与模板文本解码均有原生单元测试覆盖。
 - 已接入悬浮窗、系统文件夹脚本读取、无障碍截屏、点击和滑动手势。
 - 单个脚本最多执行 1,000,000 个语句，防止无限循环卡死。
 - 当前模板匹配不自动多尺度搜索；模板和游戏画面的显示缩放需一致。
-- 当前图像对象仍来自 APK 内置资源，暂不支持用户导入识别图片。
+- 图像对象由脚本内的编码文本定义，APK 不再内置 PNG 模板；编码文本需在 PC 端用 `temp/pcpimg` 生成。
 
 ## Android 运行链路
 

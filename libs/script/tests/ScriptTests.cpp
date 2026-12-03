@@ -125,15 +125,16 @@ public:
 
     /**
      * @brief 记录模板匹配请求并返回预设结果。
-     * @param assetPath 模板图像路径。
+     * @param templateText 模板文本。
      * @return 预设的匹配结果。
      */
     MatchResult match(
-        std::string_view assetPath,
+        std::string_view templateText,
+        bool color,
         const NormalizedRect&,
         double threshold
     ) override {
-        matchedPaths.emplace_back(assetPath);
+        matchedPaths.emplace_back(templateText);
         thresholds.push_back(threshold);
         return result_;
     }
@@ -142,13 +143,28 @@ public:
      * @brief 返回预设的全部匹配结果。
      */
     std::vector<MatchResult> matchAll(
-        std::string_view assetPath,
+        std::string_view templateText,
+        bool color,
         const NormalizedRect&,
         double threshold
     ) override {
-        matchedPaths.emplace_back(assetPath);
+        matchedPaths.emplace_back(templateText);
         thresholds.push_back(threshold);
         return allResults;
+    }
+
+    void setSpeed(double speed) override { speeds.push_back(speed); }
+
+    void writeTextFile(std::string_view path, std::string_view text) override {
+        writtenFiles.emplace_back(std::string(path), std::string(text));
+    }
+
+    void makeFolder(std::string_view path) override {
+        createdFolders.emplace_back(path);
+    }
+
+    void removePath(std::string_view path, bool folder) override {
+        deletedPaths.emplace_back(std::string(path), folder);
     }
 
     /**
@@ -170,15 +186,25 @@ public:
     std::vector<std::pair<double, double>> taps;
     std::vector<Swipe> swipes;
     std::vector<std::string> matchedPaths;
+    std::vector<std::pair<std::string, std::string>> writtenFiles;
+    std::vector<std::string> createdFolders;
+    std::vector<std::pair<std::string, bool>> deletedPaths;
+    std::vector<double> speeds;
     std::vector<double> thresholds;
     std::vector<MatchResult> allResults;
 };
+
+/**
+ * @brief 测试用模板文本。
+ */
+const std::string kDailyTemplate = "TESTTEMPLATE";
 
 /**
  * @brief 测试脚本解析器的语句和表达式生成。
  */
 void testParser() {
     const std::string source = R"(
+define MAIN_DAILY = "TESTTEMPLATE"
 let $count = 0
 let $items = ["A", "B"]
 for $item in $items:
@@ -191,24 +217,25 @@ for $item in $items:
         break
 while $count < 3:
     let $count = $count + 1
-exist rect &MAIN.DAILY 0 0 1 1
+match grey rect &MAIN_DAILY 0 0 1 1 300
 if $FOUND:
     tap $MATCH_CX $MATCH_CY
-match coord &MAIN.DAILY 0 0 1 1 500
+match grey coord &MAIN_DAILY 0 0 1 1 500
 swipe 0.1 0.2 0.3 0.4 300
 wait 100
 stop
 )";
     const auto program = pcp::script::parseScript(source);
-    CHECK(program.statements.size() == 10);
-    CHECK(program.statements[2]->kind() == pcp::script::StatementKind::For);
-    CHECK(program.statements[3]->kind() == pcp::script::StatementKind::While);
-    CHECK(program.statements[4]->kind() == pcp::script::StatementKind::Vision);
-    CHECK(program.statements[5]->kind() == pcp::script::StatementKind::If);
-    CHECK(program.statements[6]->kind() == pcp::script::StatementKind::Vision);
-    CHECK(program.statements[7]->kind() == pcp::script::StatementKind::Swipe);
-    CHECK(program.statements[8]->kind() == pcp::script::StatementKind::Wait);
-    CHECK(program.statements[9]->kind() == pcp::script::StatementKind::Stop);
+    CHECK(program.statements.size() == 11);
+    CHECK(program.statements[0]->kind() == pcp::script::StatementKind::Define);
+    CHECK(program.statements[3]->kind() == pcp::script::StatementKind::For);
+    CHECK(program.statements[4]->kind() == pcp::script::StatementKind::While);
+    CHECK(program.statements[5]->kind() == pcp::script::StatementKind::Vision);
+    CHECK(program.statements[6]->kind() == pcp::script::StatementKind::If);
+    CHECK(program.statements[7]->kind() == pcp::script::StatementKind::Vision);
+    CHECK(program.statements[8]->kind() == pcp::script::StatementKind::Swipe);
+    CHECK(program.statements[9]->kind() == pcp::script::StatementKind::Wait);
+    CHECK(program.statements[10]->kind() == pcp::script::StatementKind::Stop);
 
     bool failed = false;
     try {
@@ -225,6 +252,7 @@ stop
 void testRuntime() {
     FakeHost host(MatchResult{true, 0.25, 0.5, 0.1, 0.05, 0.94});
     const std::string source = R"(
+define MAIN_DAILY = "TESTTEMPLATE"
 let $count = 0
 let $items = ["A", "B"]
 for $item in $items:
@@ -235,10 +263,10 @@ for $item in $items:
         continue
 while $count < 3:
     let $count = $count + 1
-exist rect &MAIN.DAILY 0 0 1 1
+match grey rect &MAIN_DAILY 0 0 1 1 300
 if $FOUND:
     tap $MATCH_CX $MATCH_CY
-match coord &MAIN.DAILY 0 0 1 1 200
+match grey coord &MAIN_DAILY 0 0 1 1 200
 swipe 0.1 0.2 0.3 0.4 250
 wait 50
 print "score=" + $MATCH_SCORE
@@ -257,7 +285,7 @@ print "after stop"
     CHECK(host.swipes[0].duration == 250);
     CHECK(host.sleeps.size() == 1 && host.sleeps[0] == 50);
     CHECK(host.matchedPaths.size() == 2);
-    CHECK(host.matchedPaths[0] == "images/main/daily.png");
+    CHECK(host.matchedPaths[0] == kDailyTemplate);
 }
 
 /**
@@ -267,7 +295,8 @@ void testMatchTimeout() {
     FakeHost host(MatchResult{false});
     pcp::script::ScriptRuntime(host).execute(
         pcp::script::parseScript(
-            "match rect &MAIN.DAILY 0 0 1 1 250\n"
+            "define MAIN_DAILY = \"TESTTEMPLATE\"\n"
+            "match grey rect &MAIN_DAILY 0 0 1 1 250\n"
             "print $FOUND\n"
         )
     );
@@ -289,8 +318,9 @@ void testThresholdAndFindAll() {
     };
     pcp::script::ScriptRuntime(host).execute(
         pcp::script::parseScript(
-            "exist rect &MAIN.DAILY 0 0 1 1 0.9\n"
-            "find_all rect &MAIN.DAILY 0 0 1 1 0.88\n"
+            "define MAIN_DAILY = \"TESTTEMPLATE\"\n"
+            "match grey rect &MAIN_DAILY 0 0 1 1 250 0.9\n"
+            "match_all grey rect &MAIN_DAILY 0 0 1 1 250 0.88\n"
             "print $MATCH_COUNT\n"
             "print $MATCHES[1][0]\n"
             "print $MATCHES[1][4]\n"
@@ -312,8 +342,9 @@ void testVisionBoundary() {
     FakeHost host(MatchResult{true});
     pcp::script::ScriptRuntime(host).execute(
         pcp::script::parseScript(
-            "exist rect &MAIN.DAILY 0.5 0.81 0.18 0.19\n"
-            "exist coord &MAIN.DAILY 0.5 0.81 0.68 1.0\n"
+            "define MAIN_DAILY = \"TESTTEMPLATE\"\n"
+            "match grey rect &MAIN_DAILY 0.5 0.81 0.18 0.19 300\n"
+            "match grey coord &MAIN_DAILY 0.5 0.81 0.68 1.0 300\n"
         )
     );
     CHECK(host.matchedPaths.size() == 2);
@@ -323,7 +354,8 @@ void testVisionBoundary() {
         FakeHost invalid(MatchResult{true});
         pcp::script::ScriptRuntime(invalid).execute(
             pcp::script::parseScript(
-                "exist rect &MAIN.DAILY 0.5 0.81 0.68 1.0\n"
+                "define MAIN_DAILY = \"TESTTEMPLATE\"\n"
+                "match grey rect &MAIN_DAILY 0.5 0.81 0.68 1.0 300\n"
             )
         );
     } catch (const pcp::script::ScriptRuntimeError& error) {
@@ -479,6 +511,119 @@ void testTemplateMatcher() {
  * @brief 运行全部脚本模块测试。
  * @return 测试失败返回非零值。
  */
+/**
+ * @brief 测试 range、len、连写比较、in、赋值与下标赋值。
+ */
+void testBuiltinsAndAssignment() {
+    FakeHost host(MatchResult{true, 0.1, 0.2, 0.05, 0.06, 0.91});
+    host.allResults = {
+        MatchResult{true, 0.1, 0.2, 0.05, 0.06, 0.95},
+        MatchResult{true, 0.6, 0.7, 0.05, 0.06, 0.90},
+        MatchResult{true, 0.3, 0.4, 0.05, 0.06, 0.88}
+    };
+    const std::string source = R"(
+define MAIN_DAILY = "TESTTEMPLATE"
+let $sum = 0
+for $i in range(5):
+    $sum = $sum + $i
+let $desc = range(5, 0, -2)
+let $steps = range(0, 10, 3)
+let $picked = range(2, 4)
+match_all grey rect &MAIN_DAILY 0 0 1 1 250 0.85
+let $count = len($MATCHES)
+let $first = $MATCHES[0][0]
+let $list = [1, 2]
+$list[0] = true
+let $inside = 0.26 < 0.3 < 0.36
+let $outside = 0.5 < 0.3 < 0.36
+let $member = 2 in [1, 2, 3]
+let $notMember = 5 in [1, 2, 3]
+let $text = "bc" in "abcd"
+print "sum=" + $sum
+print "desc=" + $desc[0] + "," + $desc[1] + "," + $desc[2]
+print "steps=" + $steps[0] + "," + $steps[1] + "," + $steps[2] + "," + $steps[3]
+print "picked=" + $picked[0] + "," + $picked[1]
+print "count=" + $count
+print "first=" + $first
+print "flag=" + $list[0]
+print "inside=" + $inside
+print "outside=" + $outside
+print "member=" + $member
+print "notMember=" + $notMember
+print "text=" + $text
+)";
+    pcp::script::ScriptRuntime(host).execute(pcp::script::parseScript(source));
+
+    CHECK(host.logs.size() == 12);
+    CHECK(host.logs[0] == "sum=10");
+    CHECK(host.logs[1] == "desc=5,3,1");
+    CHECK(host.logs[2] == "steps=0,3,6,9");
+    CHECK(host.logs[3] == "picked=2,3");
+    CHECK(host.logs[4] == "count=3");
+    CHECK(host.logs[5] == "first=0.1");
+    CHECK(host.logs[6] == "flag=true");
+    CHECK(host.logs[7] == "inside=true");
+    CHECK(host.logs[8] == "outside=false");
+    CHECK(host.logs[9] == "member=true");
+    CHECK(host.logs[10] == "notMember=false");
+    CHECK(host.logs[11] == "text=true");
+}
+
+/**
+ * @brief 测试多行字符串与文件、目录操作。
+ */
+void testFilesAndMultilineStrings() {
+    FakeHost host(MatchResult{});
+    const std::string source =
+        "let $str = '''test1\n"
+        "test2\n"
+        "  test3'''\n"
+        "let $path = \"/data/app/a.json\"\n"
+        "create file $path $str\n"
+        "create folder \"/data/app/test\"\n"
+        "delete file \"/data/app/a.json\"\n"
+        "delete folder \"/storage/emulated/0/cache\"\n"
+        "print len($str)\n";
+    pcp::script::ScriptRuntime(host).execute(pcp::script::parseScript(source));
+
+    CHECK(host.writtenFiles.size() == 1);
+    CHECK(host.writtenFiles[0].first == "/data/app/a.json");
+    CHECK(host.writtenFiles[0].second == "test1\ntest2\n  test3");
+    CHECK(host.createdFolders.size() == 1 && host.createdFolders[0] == "/data/app/test");
+    CHECK(host.deletedPaths.size() == 2);
+    CHECK(host.deletedPaths[0].first == "/data/app/a.json" && !host.deletedPaths[0].second);
+    CHECK(host.deletedPaths[1].first == "/storage/emulated/0/cache" && host.deletedPaths[1].second);
+    CHECK(host.logs.size() == 1 && host.logs[0] == "19");
+
+    FakeHost speedHost(MatchResult{});
+    pcp::script::ScriptRuntime(speedHost).execute(
+        pcp::script::parseScript("let $s = 2.5\nspeed $s\n")
+    );
+    CHECK(speedHost.speeds.size() == 1 && std::abs(speedHost.speeds[0] - 2.5) < 1e-9);
+
+    bool speedRejected = false;
+    try {
+        FakeHost invalidSpeed(MatchResult{});
+        pcp::script::ScriptRuntime(invalidSpeed).execute(
+            pcp::script::parseScript("speed -1\n")
+        );
+    } catch (const pcp::script::ScriptRuntimeError& error) {
+        speedRejected = std::string(error.what()).find("negative") != std::string::npos;
+    }
+    CHECK(speedRejected);
+
+    bool rejected = false;
+    try {
+        FakeHost invalid(MatchResult{});
+        pcp::script::ScriptRuntime(invalid).execute(
+            pcp::script::parseScript("create folder \"relative/path\"\n")
+        );
+    } catch (const pcp::script::ScriptRuntimeError& error) {
+        rejected = std::string(error.what()).find("must start with") != std::string::npos;
+    }
+    CHECK(rejected);
+}
+
 int main() {
     try {
         testParser();
@@ -488,6 +633,8 @@ int main() {
         testVisionBoundary();
         testLogicalOperators();
         testTemplateMatcher();
+        testBuiltinsAndAssignment();
+        testFilesAndMultilineStrings();
     } catch (const std::exception& error) {
         std::cerr << "uncaught exception: " << error.what() << "\n";
         return 2;

@@ -20,10 +20,17 @@
  */
 package com.pcptoolkit.app.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.widget.EditText
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,9 +42,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -71,6 +80,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -82,18 +93,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import com.pcptoolkit.app.BuildConfig
@@ -104,14 +120,13 @@ import com.pcptoolkit.app.feature.editor.TextEditorPage
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.feature.sandbox.SandboxApp
 import com.pcptoolkit.app.feature.sandbox.SandboxPage
+import com.pcptoolkit.app.feature.script.ImageEncodePage
 import com.pcptoolkit.app.feature.script.ScriptsPage
+import com.pcptoolkit.app.platform.diagnostics.DebugLogExporter
 import com.pcptoolkit.app.platform.overlay.FloatingWindowService
-import com.pcptoolkit.app.platform.diagnostics.WebViewLogExporter
 import com.pcptoolkit.app.t
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -124,7 +139,9 @@ private val SettingsHeadingColor = Color(0xFF187BDE)
 private enum class PcpPage(val titleKey: String) {
     HOME("nav.home"),
     RTON("nav.rton"),
-    SCRIPTS("nav.scripts")
+    HOT_UPDATE("nav.hotupdate"),
+    SCRIPTS("nav.scripts"),
+    ENCODE("nav.encode")
 }
 
 /**
@@ -136,13 +153,18 @@ private enum class PcpPage(val titleKey: String) {
 fun PcpShell(
     lang: String,
     overlayEnabled: Boolean,
+    rtonKey: String,
+    onRtonKeyChange: (String) -> Unit,
     onOverlayPreferenceChange: (Boolean) -> Unit,
     onLanguageChange: (String) -> Unit,
-    rtonContent: @Composable () -> Unit
+    rtonContent: @Composable () -> Unit,
+    hotUpdateContent: @Composable () -> Unit
 ) {
     var page by remember { mutableStateOf(PcpPage.HOME) }
     var menuOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var aboutOpen by remember { mutableStateOf(false) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
     var languageOpen by remember { mutableStateOf(false) }
     var restartNoticeOpen by remember { mutableStateOf(false) }
     var sandboxFileApp by remember { mutableStateOf<SandboxApp?>(null) }
@@ -204,8 +226,10 @@ fun PcpShell(
 
     fun navigateBack() {
         when {
+            moreMenuOpen -> moreMenuOpen = false
             restartNoticeOpen -> restartNoticeOpen = false
             languageOpen -> languageOpen = false
+            aboutOpen -> aboutOpen = false
             settingsOpen -> settingsOpen = false
             menuOpen -> menuOpen = false
             sandboxFileApp != null -> sandboxFileApp = null
@@ -213,8 +237,8 @@ fun PcpShell(
         }
     }
     val canNavigateBack =
-        restartNoticeOpen || settingsOpen || languageOpen || menuOpen ||
-            sandboxFileApp != null || page != PcpPage.HOME
+        moreMenuOpen || restartNoticeOpen || settingsOpen || languageOpen ||
+            aboutOpen || menuOpen || sandboxFileApp != null || page != PcpPage.HOME
 
     BackHandler(enabled = canNavigateBack, onBack = ::navigateBack)
 
@@ -246,9 +270,11 @@ fun PcpShell(
                             if (fileManagerOpen) {
                                 sandboxFileApp = null
                             } else {
+                                moreMenuOpen = false
                                 menuOpen = !menuOpen
                             }
-                        }
+                        },
+                        onMoreClick = { moreMenuOpen = !moreMenuOpen }
                     )
                     Box(Modifier.weight(1f)) {
                         when (page) {
@@ -260,12 +286,45 @@ fun PcpShell(
                                 onToast = showToast
                             )
                             PcpPage.RTON -> rtonContent()
+                            PcpPage.HOT_UPDATE -> hotUpdateContent()
+                            PcpPage.ENCODE -> ImageEncodePage()
                             PcpPage.SCRIPTS -> ScriptsPage(
                                 onEditText = ::openEditor,
                                 onToast = showToast
                             )
                         }
                     }
+                }
+                AnimatedVisibility(
+                    visible = moreMenuOpen,
+                    enter = fadeIn(tween(110)) + scaleIn(
+                        initialScale = 0.86f,
+                        transformOrigin = TransformOrigin(1f, 0f),
+                        animationSpec = tween(170, easing = FastOutSlowInEasing)
+                    ),
+                    exit = fadeOut(tween(140)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 70.dp, end = 10.dp)
+                ) {
+                    TopBarMenu(
+                        onSettings = {
+                            moreMenuOpen = false
+                            languageOpen = false
+                            aboutOpen = false
+                            settingsOpen = true
+                        },
+                        onAbout = {
+                            moreMenuOpen = false
+                            settingsOpen = false
+                            aboutOpen = true
+                        },
+                        onQuit = {
+                            moreMenuOpen = false
+                            context.findActivity()?.finishAffinity()
+                        }
+                    )
                 }
                 if (menuProgress > 0.001f) {
                     Box(
@@ -318,6 +377,8 @@ fun PcpShell(
                 SettingsPage(
                     lang = lang,
                     overlayEnabled = overlayEnabled,
+                    rtonKey = rtonKey,
+                    onRtonKeyChange = onRtonKeyChange,
                     languageOpen = languageOpen,
                     onBack = { settingsOpen = false },
                     onOverlayEnabledChange = { enabled ->
@@ -331,8 +392,26 @@ fun PcpShell(
                             onLanguageChange(code)
                             restartNoticeOpen = true
                         }
-                    }
+                    },
+                    onToast = showToast
                 )
+            }
+
+            AnimatedVisibility(
+                visible = aboutOpen,
+                enter = slideInHorizontally(
+                    animationSpec = tween(320, easing = FastOutSlowInEasing),
+                    initialOffsetX = { it }
+                ),
+                exit = slideOutHorizontally(
+                    animationSpec = tween(280, easing = FastOutSlowInEasing),
+                    targetOffsetX = { it }
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(2f)
+            ) {
+                AboutPage(onBack = { aboutOpen = false })
             }
 
             if (restartNoticeOpen) {
@@ -390,7 +469,8 @@ private fun PcpTopBar(
     title: String,
     showBack: Boolean,
     showHomeActions: Boolean,
-    onMenuClick: () -> Unit
+    onMenuClick: () -> Unit,
+    onMoreClick: () -> Unit
 ) {
     Surface(color = colorResource(R.color.pcp_top_bar)) {
         Box(
@@ -430,10 +510,10 @@ private fun PcpTopBar(
                         .align(Alignment.CenterEnd)
                         .padding(end = 4.dp)
                 ) {
-                    HomeActionButton(t("nav.announcement")) {
+                    HomeActionButton(t("nav.announcement"), {}) {
                         AnnouncementIcon()
                     }
-                    HomeActionButton(t("nav.more")) {
+                    HomeActionButton(t("nav.more"), onMoreClick) {
                         MoreIcon()
                     }
                 }
@@ -450,15 +530,77 @@ private fun PcpTopBar(
 @Composable
 private fun HomeActionButton(
     contentDescription: String,
+    onClick: () -> Unit,
     icon: @Composable () -> Unit
 ) {
     IconButton(
-        onClick = {},
+        onClick = onClick,
         modifier = Modifier.semantics {
             this.contentDescription = contentDescription
         }
     ) {
         icon()
+    }
+}
+
+/**
+ * @brief 显示顶栏三个点按钮展开的弹出菜单。
+ * @param onSettings 设置回调。
+ * @param onAbout 关于回调。
+ * @param onQuit 退出回调。
+ */
+@Composable
+private fun TopBarMenu(
+    onSettings: () -> Unit,
+    onAbout: () -> Unit,
+    onQuit: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.width(172.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp
+    ) {
+        Column(
+            Modifier.padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            MenuActionRow(t("settings.title"), onSettings) { GearIcon() }
+            MenuActionRow(t("nav.about"), onAbout) { AboutIcon() }
+            MenuActionRow(t("nav.quit"), onQuit) { QuitIcon() }
+        }
+    }
+}
+
+/**
+ * @brief 显示弹出菜单中的一个带图标的条目。
+ * @param label 条目文本。
+ * @param onClick 点击回调。
+ * @param icon 左侧图标。
+ */
+@Composable
+private fun MenuActionRow(
+    label: String,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(11.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 
@@ -536,7 +678,7 @@ private fun SideMenu(
                 HorizontalDivider()
                 MenuSection(
                     title = t("menu.script_tasks"),
-                    pages = listOf(PcpPage.SCRIPTS),
+                    pages = listOf(PcpPage.SCRIPTS, PcpPage.ENCODE),
                     selected = selected,
                     onPageClick = onPageClick
                 )
@@ -545,7 +687,7 @@ private fun SideMenu(
                 HorizontalDivider()
                 MenuSection(
                     title = t("menu.dev_tools"),
-                    pages = listOf(PcpPage.RTON),
+                    pages = listOf(PcpPage.RTON, PcpPage.HOT_UPDATE),
                     selected = selected,
                     onPageClick = onPageClick
                 )
@@ -643,12 +785,15 @@ private fun MenuSection(
 private fun SettingsPage(
     lang: String,
     overlayEnabled: Boolean,
+    rtonKey: String,
+    onRtonKeyChange: (String) -> Unit,
     languageOpen: Boolean,
     onBack: () -> Unit,
     onOverlayEnabledChange: (Boolean) -> Unit,
     onLanguageClick: () -> Unit,
     onLanguageDismiss: () -> Unit,
-    onLanguageChange: (String) -> Unit
+    onLanguageChange: (String) -> Unit,
+    onToast: (String, Boolean) -> Unit
 ) {
     Box(
         Modifier
@@ -656,7 +801,7 @@ private fun SettingsPage(
             .background(MaterialTheme.colorScheme.background)
     ) {
         Column(Modifier.fillMaxSize()) {
-            SettingsTopBar(onBack)
+            PageTopBar(t("settings.title"), onBack)
             Column(
                 Modifier
                     .weight(1f)
@@ -664,11 +809,15 @@ private fun SettingsPage(
                     .navigationBarsPadding()
             ) {
                 Spacer(Modifier.height(14.dp))
-                SettingsSection(t("settings.game")) {
+                SettingsSection(t("settings.sandbox")) {
                     OverlaySettingRow(
                         overlayEnabled = overlayEnabled,
                         onEnabledChange = onOverlayEnabledChange
                     )
+                }
+                HorizontalDivider()
+                SettingsSection(t("settings.dev_tools")) {
+                    RtonKeyRow(value = rtonKey, onChange = onRtonKeyChange)
                 }
                 HorizontalDivider()
                 SettingsSection(t("settings.other")) {
@@ -676,7 +825,7 @@ private fun SettingsPage(
                         lang = lang,
                         onClick = onLanguageClick
                     )
-                    WebViewLogExportRow()
+                    DebugLogRow(onToast = onToast)
                     OpenSourceRow()
                 }
                 Spacer(Modifier.height(18.dp))
@@ -696,6 +845,23 @@ private fun SettingsPage(
                 onDismiss = onLanguageDismiss,
                 onLanguageChange = onLanguageChange
             )
+        }
+    }
+}
+
+/**
+ * @brief 显示关于页面，内容暂留空。
+ * @param onBack 返回回调。
+ */
+@Composable
+private fun AboutPage(onBack: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            PageTopBar(t("nav.about"), onBack)
         }
     }
 }
@@ -759,7 +925,7 @@ private fun OverlaySettingRow(
                 Text(
                     text = t("settings.floating_window_desc"),
                     color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -773,18 +939,19 @@ private fun OverlaySettingRow(
                 text = t("settings.floating_window_permission_denied"),
                 modifier = Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
             )
         }
     }
 }
 
 /**
- * @brief 显示设置页面顶部栏。
+ * @brief 显示二级页面顶部栏。
+ * @param title 页面标题。
  * @param onBack 返回回调。
  */
 @Composable
-private fun SettingsTopBar(onBack: () -> Unit) {
+private fun PageTopBar(title: String, onBack: () -> Unit) {
     Surface(color = colorResource(R.color.pcp_top_bar)) {
         Box(
             Modifier
@@ -793,7 +960,7 @@ private fun SettingsTopBar(onBack: () -> Unit) {
                 .height(64.dp)
         ) {
             Text(
-                text = t("settings.title"),
+                text = title,
                 modifier = Modifier.align(Alignment.Center),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
@@ -867,42 +1034,45 @@ private fun LanguageRow(lang: String, onClick: () -> Unit) {
             Text(
                 text = LANGS.firstOrNull { it.first == lang }?.second ?: lang,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
             )
         }
     }
 }
 
+/**
+ * @brief 收集并分享诊断日志。
+ * @param onToast 操作反馈。
+ */
 @Composable
-private fun WebViewLogExportRow() {
+private fun DebugLogRow(onToast: (String, Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var exporting by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
+    var busy by remember { mutableStateOf(false) }
+
     Row(
-        Modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .clickable(enabled = !exporting) {
-                exporting = true
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = !busy) {
+                busy = true
                 scope.launch {
-                    runCatching {
-                        WebViewLogExporter.export(context)
-                    }.onSuccess { fileName ->
-                        Toast.makeText(
-                            context,
-                            "${t("settings.export_webview_log_success")}: $fileName",
-                            Toast.LENGTH_LONG
-                        ).show()
+                    val result = runCatching { DebugLogExporter.export(context) }
+                    busy = false
+                    result.onSuccess { exported ->
+                        onToast(
+                            t("settings.debug_log_saved") + ": " + exported.file.name,
+                            false
+                        )
+                        runCatching { DebugLogExporter.share(context, exported.file) }
+                            .onFailure { onToast(t("settings.debug_log_share_failed"), true) }
                     }.onFailure { error ->
-                        Toast.makeText(
-                            context,
-                            t("settings.export_webview_log_failed") + ": " +
+                        onToast(
+                            t("settings.debug_log_failed") + ": " +
                                 (error.message ?: error.javaClass.simpleName),
-                            Toast.LENGTH_LONG
-                        ).show()
+                            true
+                        )
                     }
-                    exporting = false
                 }
             }
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -910,14 +1080,54 @@ private fun WebViewLogExportRow() {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                text = t("settings.export_webview_log"),
+                text = if (busy) t("settings.debug_log_working") else t("settings.debug_log"),
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp)
             )
             Text(
-                text = t("settings.export_webview_log_hint"),
+                text = t("settings.debug_log_hint"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
             )
+        }
+    }
+}
+
+/**
+ * @brief 显示 RTONKey 全局配置输入框。
+ */
+@Composable
+private fun RtonKeyRow(value: String, onChange: (String) -> Unit) {
+    Column(
+        Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = t("settings.rton_key"),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp)
+            )
+            Text(
+                text = t("settings.rton_key_hint"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PcpTextField(
+                value = value,
+                onValueChange = onChange,
+                underline = true,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { onChange("") },
+                enabled = value.isNotEmpty(),
+                modifier = Modifier.semantics {
+                    contentDescription = t("app.clear")
+                }
+            ) {
+                Text("×", style = MaterialTheme.typography.titleLarge)
+            }
         }
     }
 }
@@ -954,7 +1164,7 @@ private fun OpenSourceRow() {
             Text(
                 text = t("settings.open_source_value"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
             )
         }
     }
@@ -1231,6 +1441,73 @@ private fun BackIcon() {
             StrokeCap.Round
         )
     }
+}
+
+/**
+ * @brief 绘制关于图标。
+ */
+@Composable
+private fun AboutIcon() {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(24.dp)) {
+        val stroke = 1.8.dp.toPx()
+        val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+        drawCircle(color, radius = 9.dp.toPx(), center = center, style = Stroke(stroke))
+        drawCircle(color, radius = 1.3.dp.toPx(), center = androidx.compose.ui.geometry.Offset(center.x, center.y - 4.2.dp.toPx()))
+        drawLine(
+            color = color,
+            start = androidx.compose.ui.geometry.Offset(center.x, center.y - 1.2.dp.toPx()),
+            end = androidx.compose.ui.geometry.Offset(center.x, center.y + 4.4.dp.toPx()),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/**
+ * @brief 绘制退出图标。
+ */
+@Composable
+private fun QuitIcon() {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(24.dp)) {
+        val stroke = 1.8.dp.toPx()
+        drawArc(
+            color = color,
+            startAngle = -55f,
+            sweepAngle = 290f,
+            useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(
+                size.width * 0.18f,
+                size.height * 0.22f
+            ),
+            size = androidx.compose.ui.geometry.Size(
+                size.width * 0.64f,
+                size.height * 0.64f
+            ),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = color,
+            start = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.16f),
+            end = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.48f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/**
+ * @brief 从上下文链中取出宿主 Activity。
+ * @return 找到的 Activity，不存在时为 null。
+ */
+private fun Context.findActivity(): Activity? {
+    var current = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
 
 /**

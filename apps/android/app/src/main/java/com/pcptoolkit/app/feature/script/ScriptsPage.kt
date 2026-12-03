@@ -50,7 +50,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,6 +82,7 @@ import androidx.compose.ui.window.Dialog
 import com.pcptoolkit.app.feature.editor.ScriptTextEditorTarget
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.t
+import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
 import com.pcptoolkit.app.ui.PcpCategoryTabs
 import com.pcptoolkit.app.ui.PcpSelectableFileRow
@@ -669,7 +669,7 @@ private fun PresetRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(72.dp)
-            .padding(start = 10.dp, end = 4.dp),
+            .padding(horizontal = 26.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ScriptEntryIcon()
@@ -1098,14 +1098,13 @@ private fun RenameScriptDialog(
                     fontWeight = FontWeight.SemiBold
                 )
                 HorizontalDivider()
-                OutlinedTextField(
+                PcpTextField(
                     value = name,
                     onValueChange = onNameChange,
+                    hint = t("scripts.name"),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    singleLine = true,
-                    label = { Text(t("scripts.name")) }
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 )
                 HorizontalDivider()
                 Row(

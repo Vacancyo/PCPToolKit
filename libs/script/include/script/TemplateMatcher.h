@@ -20,6 +20,7 @@
  */
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -89,6 +90,9 @@ private:
         int x;
         int y;
         double gray;
+        double red;
+        double green;
+        double blue;
     };
 
 public:
@@ -126,20 +130,23 @@ public:
             int width,
             int height,
             std::vector<Sample> samples,
-            double sum,
-            double sumSquares
+            int channels,
+            std::array<double, 3> sums,
+            std::array<double, 3> sumSquares
         )
             : width_(width),
               height_(height),
               samples_(std::move(samples)),
-              sum_(sum),
+              channels_(channels),
+              sums_(sums),
               sumSquares_(sumSquares) {}
 
         int width_;
         int height_;
         std::vector<Sample> samples_;
-        double sum_;
-        double sumSquares_;
+        int channels_ = 1;
+        std::array<double, 3> sums_{};
+        std::array<double, 3> sumSquares_{};
     };
 
     /**
@@ -161,6 +168,14 @@ public:
     Template prepare(const RgbaImage& image) const;
 
     /**
+     * @brief 校验模板图像并按灰度或彩色生成采样数据。
+     * @param image 模板图像。
+     * @param color 是否保留颜色。
+     * @return 可供匹配使用的预处理模板。
+     */
+    Template prepare(const RgbaImage& image, bool color) const;
+
+    /**
      * @brief 在屏幕图像中查找模板。
      * @param screen 待搜索的屏幕图像。
      * @param image 预处理后的模板图像。
@@ -172,7 +187,8 @@ public:
         const RgbaImage& screen,
         const Template& image,
         const PixelRect* region = nullptr,
-        double threshold = 0.82
+        double threshold = 0.82,
+        bool color = false
     ) const;
 
     /**
@@ -189,7 +205,8 @@ public:
         const Template& image,
         const PixelRect* region = nullptr,
         double threshold = 0.82,
-        size_t maxResults = 64
+        size_t maxResults = 64,
+        bool color = false
     ) const;
 
 private:
@@ -206,6 +223,7 @@ private:
         int positionsY;
         int coarseStep;
         std::vector<int> gray;
+        std::vector<int> color;  ///< 彩色模式下按 ARGB 平面展开的 3 通道数据
     };
 
     /**
@@ -214,7 +232,8 @@ private:
     std::optional<SearchData> prepareSearch(
         const RgbaImage& screen,
         const Template& image,
-        const PixelRect* region
+        const PixelRect* region,
+        bool color
     ) const;
 
     /**
@@ -238,8 +257,7 @@ private:
      * @return 匹配评分。
      */
     double scoreAt(
-        const std::vector<int>& screenGray,
-        int grayWidth,
+        const SearchData& search,
         const Template& image,
         int left,
         int top

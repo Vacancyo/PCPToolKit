@@ -1,0 +1,2 @@
+C:\msys64\ucrt64\bin\ar.exe qc libscript_core.a CMakeFiles/script_core.dir/src/Value.cpp.obj CMakeFiles/script_core.dir/src/Lexer.cpp.obj CMakeFiles/script_core.dir/src/Parser.cpp.obj CMakeFiles/script_core.dir/src/Runtime.cpp.obj CMakeFiles/script_core.dir/src/TemplateMatcher.cpp.obj CMakeFiles/script_core.dir/src/TemplateCodec.cpp.obj
+C:\msys64\ucrt64\bin\ranlib.exe libscript_core.a

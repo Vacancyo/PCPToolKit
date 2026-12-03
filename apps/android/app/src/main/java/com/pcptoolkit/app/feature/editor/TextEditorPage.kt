@@ -16,8 +16,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,8 +78,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +87,7 @@ import com.pcptoolkit.app.feature.sandbox.SandboxFileRepository
 import com.pcptoolkit.app.feature.script.ScriptEntry
 import com.pcptoolkit.app.feature.script.ScriptStore
 import com.pcptoolkit.app.t
+import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpToastState
 import com.pcptoolkit.app.R
 import java.io.IOException
@@ -188,7 +185,6 @@ fun TextEditorPage(
     var wholeWord by remember { mutableStateOf(false) }
     var activeMatch by remember { mutableIntStateOf(-1) }
     var scrollSelectionRequest by remember { mutableIntStateOf(0) }
-    val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val modified = value.text != savedText
@@ -202,7 +198,6 @@ fun TextEditorPage(
 
     LaunchedEffect(searchVisible) {
         if (searchVisible) {
-            searchFocusRequester.requestFocus()
             keyboardController?.show()
         } else {
             keyboardController?.hide()
@@ -361,7 +356,6 @@ fun TextEditorPage(
                 onNext = { selectMatch(if (activeMatch < 0) 0 else activeMatch + 1) },
                 onReplace = ::replaceCurrentMatch,
                 onReplaceAll = ::replaceAllMatches,
-                searchFocusRequester = searchFocusRequester,
                 onClose = {
                     searchVisible = false
                     activeMatch = -1
@@ -495,7 +489,6 @@ private fun EditorSearchPanel(
     onNext: () -> Unit,
     onReplace: () -> Unit,
     onReplaceAll: () -> Unit,
-    searchFocusRequester: FocusRequester,
     onClose: () -> Unit
 ) {
     val blue = Color(0xFF2563EB)
@@ -560,7 +553,7 @@ private fun EditorSearchPanel(
                 label = t("editor.find"),
                 value = query,
                 onValueChange = onQueryChange,
-                focusRequester = searchFocusRequester
+                autoFocus = true
             )
             SearchInputRow(
                 label = t("editor.replace"),
@@ -638,10 +631,8 @@ private fun SearchInputRow(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
-    focusRequester: FocusRequester? = null
+    autoFocus: Boolean = false
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -654,40 +645,13 @@ private fun SearchInputRow(
             modifier = Modifier.width(42.dp),
             style = MaterialTheme.typography.bodyMedium
         )
-        Column(modifier = Modifier.weight(1f)) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .then(
-                        if (focusRequester != null) {
-                            Modifier.focusRequester(focusRequester)
-                        } else {
-                            Modifier
-                        }
-                    ),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                interactionSource = interactionSource
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (focused) 2.dp else 1.dp)
-                    .background(
-                        if (focused) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    )
-            )
-        }
+        PcpTextField(
+            value = value,
+            onValueChange = onValueChange,
+            underline = true,
+            autoFocus = autoFocus,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

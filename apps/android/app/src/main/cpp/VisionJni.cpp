@@ -18,11 +18,76 @@
  *
  * 该代码文件把 Kotlin 像素数组转换为模板匹配所需图像，并返回匹配位置和评分。
  */
+#include "script/TemplateCodec.h"
 #include "script/TemplateMatcher.h"
+
+#include "JniUtils.h"
 
 #include <jni.h>
 #include <cstdint>
 #include <vector>
+
+namespace {
+
+/**
+ * @brief 把 Java 整型像素数组复制为像素容器（实现在下方匿名命名空间中）。
+ */
+std::vector<std::uint32_t> toPixels(JNIEnv* env, jintArray array, int width, int height);
+
+}  // namespace
+
+extern "C" {
+
+/**
+ * @brief 把像素数组编码成模板文本。对应 Kotlin：`ScriptVision.encodeTemplate(...)`
+ * @param env JNI 环境指针。
+ * @param pixels ARGB 像素数组。
+ * @param width 图像宽度。
+ * @param height 图像高度。
+ * @param color 是否保留颜色。
+ * @return 模板文本，编码失败时返回 null。
+ */
+JNIEXPORT jstring JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_encodeTemplate(
+        JNIEnv* env, jclass, jintArray pixels, jint width, jint height, jboolean color) {
+    try {
+        const auto data = toPixels(env, pixels, width, height);
+        if (data.empty()) return nullptr;
+        const pcp::script::RgbaImage image(width, height, data);
+        return jni::toJString(
+            env, pcp::script::encodeTemplateImage(image, 0.82, color == JNI_TRUE));
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+/**
+ * @brief 把模板文本解码成像素数组。对应 Kotlin：`ScriptVision.decodeTemplate(text): IntArray?`
+ * @param env JNI 环境指针。
+ * @param text 模板文本。
+ * @return [宽，高，像素...]，文本非法时返回 null。
+ */
+JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_decodeTemplate(
+        JNIEnv* env, jclass, jstring text) {
+    try {
+        const pcp::script::RgbaImage image =
+            pcp::script::decodeTemplateImage(jni::toUtf8(env, text));
+        const size_t count = image.pixels.size();
+        std::vector<jint> values(count + 2);
+        values[0] = image.width;
+        values[1] = image.height;
+        for (size_t i = 0; i < count; i++) {
+            values[i + 2] = static_cast<jint>(image.pixels[i]);
+        }
+        jintArray out = env->NewIntArray(static_cast<jsize>(values.size()));
+        if (!out) return nullptr;
+        env->SetIntArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
+        return out;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+}  // extern "C"
 
 namespace {
 
@@ -70,6 +135,7 @@ std::vector<pcp::script::PixelMatch> findMatches(
     int width,
     int height,
     double threshold,
+    bool color,
     bool findAll
 ) {
     auto templateData = toPixels(env, templatePixels, templateWidth, templateHeight);
@@ -87,12 +153,12 @@ std::vector<pcp::script::PixelMatch> findMatches(
         std::move(screenData)
     );
     pcp::script::TemplateMatcher matcher;
-    const auto prepared = matcher.prepare(templateImage);
+    const auto prepared = matcher.prepare(templateImage, color);
     const pcp::script::PixelRect region{left, top, width, height};
     if (findAll) {
-        return matcher.findAll(screen, prepared, &region, threshold);
+        return matcher.findAll(screen, prepared, &region, threshold, 64, color);
     }
-    const auto match = matcher.find(screen, prepared, &region, threshold);
+    const auto match = matcher.find(screen, prepared, &region, threshold, color);
     return match
         ? std::vector<pcp::script::PixelMatch>{*match}
         : std::vector<pcp::script::PixelMatch>{};
@@ -146,6 +212,7 @@ JNIEXPORT jdoubleArray JNICALL
  * @param width 搜索区域宽度。
  * @param height 搜索区域高度。
  * @param threshold 命中最低评分。
+ * @param color 是否比较颜色。
  * @return 匹配成功返回五个数值组成的数组，否则返回空。
  */
 Java_com_pcptoolkit_app_feature_script_ScriptVision_find(
@@ -161,7 +228,8 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_find(
     jint top,
     jint width,
     jint height,
-    jdouble threshold
+    jdouble threshold,
+    jboolean color
 ) {
     try {
         return toDoubleArray(
@@ -179,6 +247,7 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_find(
                 width,
                 height,
                 threshold,
+                color == JNI_TRUE,
                 false
             )
         );
@@ -206,7 +275,8 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_findAll(
     jint top,
     jint width,
     jint height,
-    jdouble threshold
+    jdouble threshold,
+    jboolean color
 ) {
     try {
         return toDoubleArray(
@@ -224,6 +294,7 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_findAll(
                 width,
                 height,
                 threshold,
+                color == JNI_TRUE,
                 true
             )
         );

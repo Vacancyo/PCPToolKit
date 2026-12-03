@@ -323,6 +323,12 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Intent intent = (Intent) args[1];
             String resolvedType = (String) args[2];
+            String targetPackage = intent.getComponent() != null
+                    ? intent.getComponent().getPackageName() : intent.getPackage();
+            if (AppSystemEnv.isHostXiaomiGameService(targetPackage)) {
+                MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            }
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, 0, resolvedType, BActivityThread.getUserId());
             if (resolveInfo == null) {
                 return method.invoke(who, args);
@@ -456,7 +462,26 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             int userId = intent.getIntExtra("_B_|_UserId", -1);
             userId = userId == -1 ? BActivityThread.getUserId() : userId;
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, 0, resolvedType, userId);
-            if (resolveInfo != null || AppSystemEnv.isOpenPackage(intent.getComponent())) {
+            ComponentName component = intent.getComponent();
+            String targetPackage = component != null ? component.getPackageName() : intent.getPackage();
+            if (AppSystemEnv.isHostXiaomiGameService(targetPackage)) {
+                Object previousCallingPackage = callingPackageIndex < args.length
+                        ? args[callingPackageIndex] : null;
+                args[callingPackageIndex] = BlackBoxCore.getHostPkg();
+                Log.i("PcpGameService", "bindService 宿主路由: target=" + targetPackage
+                        + ", component=" + component
+                        + ", callingPackage " + previousCallingPackage + " -> "
+                        + BlackBoxCore.getHostPkg());
+                try {
+                    Object result = method.invoke(who, args);
+                    Log.i("PcpGameService", "bindService 宿主路由返回: " + result);
+                    return result;
+                } catch (Throwable error) {
+                    Log.e("PcpGameService", "bindService 宿主路由失败", error);
+                    throw error;
+                }
+            }
+            if (resolveInfo != null || AppSystemEnv.isOpenPackage(component)) {
                 Intent proxyIntent = BlackBoxCore.getBActivityManager().bindService(intent,
                         connection == null ? null : connection.asBinder(),
                         resolvedType,

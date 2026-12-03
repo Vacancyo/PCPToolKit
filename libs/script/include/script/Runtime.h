@@ -101,14 +101,42 @@ public:
     virtual void swipe(double x1, double y1, double x2, double y2, int64_t durationMillis) = 0;
 
     /**
+     * @brief 修改沙箱内应用的运行速度。
+     * @param speed 倍速，必须为非负数。
+     */
+    virtual void setSpeed(double speed) = 0;
+
+    /**
+     * @brief 在沙箱目录下写入 UTF-8 文本文件，已存在则覆盖。
+     * @param path 以斜杠开头的沙箱路径。
+     * @param text 文件内容。
+     */
+    virtual void writeTextFile(std::string_view path, std::string_view text) = 0;
+
+    /**
+     * @brief 在沙箱目录下创建文件夹，父目录一并创建，已存在则跳过。
+     * @param path 以斜杠开头的沙箱路径。
+     */
+    virtual void makeFolder(std::string_view path) = 0;
+
+    /**
+     * @brief 删除沙箱目录下的文件或文件夹。
+     * @param path 以斜杠开头的沙箱路径。
+     * @param folder true 递归删除文件夹，false 只删文件。
+     */
+    virtual void removePath(std::string_view path, bool folder) = 0;
+
+    /**
      * @brief 在指定屏幕区域内查找模板图像。
-     * @param assetPath 模板图像资源路径。
+     * @param templateText 编码后的模板文本。
+     * @param color 是否比较颜色。
      * @param region 归一化匹配区域。
      * @param threshold 命中最低评分。
      * @return 模板匹配结果。
      */
     virtual MatchResult match(
-        std::string_view assetPath,
+        std::string_view templateText,
+        bool color,
         const NormalizedRect& region,
         double threshold
     ) = 0;
@@ -118,7 +146,8 @@ public:
      * @param threshold 命中最低评分。
      */
     virtual std::vector<MatchResult> matchAll(
-        std::string_view assetPath,
+        std::string_view templateText,
+        bool color,
         const NormalizedRect& region,
         double threshold
     ) = 0;
@@ -203,15 +232,32 @@ private:
     void executeVision(const VisionStatement& statement);
 
     /**
+     * @brief 在超时时间内轮询全部匹配，出现结果即返回。
+     * @param templateText 编码后的模板文本。
+     * @param rect 归一化匹配区域。
+     * @param timeout 最长等待毫秒数。
+     * @param threshold 命中最低评分。
+     * @return 匹配结果列表。
+     */
+    std::vector<MatchResult> matchAllWithTimeout(
+        std::string_view templateText,
+        bool color,
+        const NormalizedRect& rect,
+        int64_t timeout,
+        double threshold
+    );
+
+    /**
      * @brief 在超时时间内重复执行模板匹配。
-     * @param imagePath 模板图像路径。
+     * @param templateText 编码后的模板文本。
      * @param rect 归一化匹配区域。
      * @param timeout 最长等待毫秒数。
      * @param threshold 命中最低评分。
      * @return 匹配结果。
      */
     MatchResult matchWithTimeout(
-        std::string_view imagePath,
+        std::string_view templateText,
+        bool color,
         const NormalizedRect& rect,
         int64_t timeout,
         double threshold
@@ -236,6 +282,34 @@ private:
     Value evaluate(const Expr& expression);
 
     /**
+     * @brief 执行文件与目录操作。
+     * @param statement 文件操作语句。
+     */
+    void executeFile(const FileStatement& statement);
+
+    /**
+     * @brief 校验并返回合法的沙箱路径。
+     * @param path 脚本给出的路径。
+     * @param line 行号。
+     * @return 校验通过的路径。
+     */
+    std::string sandboxPath(const std::string& path, int line) const;
+
+    /**
+     * @brief 计算连写比较表达式。
+     * @param expression 连写比较表达式节点。
+     * @return 表达式结果。
+     */
+    Value evaluateChain(const ChainExpr& expression);
+
+    /**
+     * @brief 执行内置函数调用。
+     * @param expression 调用表达式节点。
+     * @return 调用结果。
+     */
+    Value evaluateCall(const CallExpr& expression);
+
+    /**
      * @brief 计算一元表达式。
      * @param expression 一元表达式节点。
      * @return 表达式结果。
@@ -248,6 +322,13 @@ private:
      * @return 表达式结果。
      */
     Value evaluateBinary(const BinaryExpr& expression);
+
+    /**
+     * @brief 执行赋值语句。
+     * @param target 赋值目标。
+     * @param value 赋的值。
+     */
+    void assignValue(const Expr& target, const Value& value);
 
     /**
      * @brief 读取变量值。

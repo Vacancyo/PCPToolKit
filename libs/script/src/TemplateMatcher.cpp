@@ -21,6 +21,7 @@
 #include "script/TemplateMatcher.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -32,6 +33,10 @@ constexpr int kAlphaThreshold = 32;
 }  // namespace
 
 TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image) const {
+    return prepare(image, false);
+}
+
+TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image, bool color) const {
     if (image.width <= 0 || image.height <= 0 ||
         image.pixels.size() < static_cast<size_t>(image.width) * image.height) {
         throw std::invalid_argument("Invalid template image");
@@ -48,30 +53,42 @@ TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image) const
         1,
         static_cast<int>(std::ceil(std::sqrt(static_cast<double>(opaque) / limit)))
     );
+    const int channels = color ? 3 : 1;
     std::vector<Sample> samples;
     samples.reserve(std::min(opaque, limit));
     for (int y = 0; y < image.height; y += step) {
         for (int x = 0; x < image.width; x += step) {
             const std::uint32_t pixel = image.at(x, y);
-            if (((pixel >> 24) & 0xFFu) >= kAlphaThreshold) {
-                samples.push_back(Sample{x, y, static_cast<double>(gray(pixel))});
-            }
+            if (((pixel >> 24) & 0xFFu) < kAlphaThreshold) continue;
+            Sample sample;
+            sample.x = x;
+            sample.y = y;
+            sample.gray = static_cast<double>(gray(pixel));
+            sample.red = static_cast<double>((pixel >> 16) & 0xFFu);
+            sample.green = static_cast<double>((pixel >> 8) & 0xFFu);
+            sample.blue = static_cast<double>(pixel & 0xFFu);
+            samples.push_back(sample);
         }
     }
 
-    double sum = 0.0;
-    double sumSquares = 0.0;
+    std::array<double, 3> sums{};
+    std::array<double, 3> sumSquares{};
     for (const Sample& sample : samples) {
-        sum += sample.gray;
-        sumSquares += sample.gray * sample.gray;
+        const double values[3] = {sample.gray, sample.red, sample.green};
+        for (int c = 0; c < channels; c++) {
+            const double value = color ? values[c + 1] : values[0];
+            sums[static_cast<size_t>(c)] += value;
+            sumSquares[static_cast<size_t>(c)] += value * value;
+        }
     }
-    return Template(image.width, image.height, std::move(samples), sum, sumSquares);
+    return Template(image.width, image.height, std::move(samples), channels, sums, sumSquares);
 }
 
 std::optional<TemplateMatcher::SearchData> TemplateMatcher::prepareSearch(
     const RgbaImage& screen,
     const Template& image,
-    const PixelRect* region
+    const PixelRect* region,
+    bool color
 ) const {
     const PixelRect area = region ? *region : PixelRect{0, 0, screen.width, screen.height};
     const int left = std::clamp(area.left, 0, screen.width);
@@ -96,6 +113,23 @@ std::optional<TemplateMatcher::SearchData> TemplateMatcher::prepareSearch(
         }
     }
 
+    std::vector<int> colorPlanes;
+    if (color) {
+        colorPlanes.resize(screenGray.size() * 3);
+        for (int y = 0; y < availableHeight; ++y) {
+            const size_t sourceOffset = static_cast<size_t>(top + y) * screen.width + left;
+            const size_t targetOffset = static_cast<size_t>(y) * availableWidth;
+            for (int x = 0; x < availableWidth; ++x) {
+                const std::uint32_t pixel = screen.pixels[sourceOffset + x];
+                colorPlanes[targetOffset + x] = static_cast<int>((pixel >> 16) & 0xFFu);
+                colorPlanes[screenGray.size() + targetOffset + x] =
+                    static_cast<int>((pixel >> 8) & 0xFFu);
+                colorPlanes[screenGray.size() * 2 + targetOffset + x] =
+                    static_cast<int>(pixel & 0xFFu);
+            }
+        }
+    }
+
     const int positionsX = availableWidth - image.width() + 1;
     const int positionsY = availableHeight - image.height() + 1;
     const double candidates = static_cast<double>(positionsX) * positionsY;
@@ -112,7 +146,8 @@ std::optional<TemplateMatcher::SearchData> TemplateMatcher::prepareSearch(
         positionsX,
         positionsY,
         coarseStep,
-        std::move(screenGray)
+        std::move(screenGray),
+        std::move(colorPlanes)
     };
 }
 
@@ -139,7 +174,7 @@ PixelMatch TemplateMatcher::refineMatch(
         );
         for (int y = refineTop; y <= refineBottom; ++y) {
             for (int x = refineLeft; x <= refineRight; ++x) {
-                const double score = scoreAt(search.gray, search.width, image, x, y);
+                const double score = scoreAt(search, image, x, y);
                 if (score > bestScore) {
                     bestScore = score;
                     bestX = x;
@@ -161,9 +196,10 @@ std::optional<PixelMatch> TemplateMatcher::find(
     const RgbaImage& screen,
     const Template& image,
     const PixelRect* region,
-    double threshold
+    double threshold,
+    bool color
 ) const {
-    const auto prepared = prepareSearch(screen, image, region);
+    const auto prepared = prepareSearch(screen, image, region, color);
     if (!prepared) return std::nullopt;
     const SearchData& search = *prepared;
 
@@ -172,7 +208,7 @@ std::optional<PixelMatch> TemplateMatcher::find(
     double bestScore = -1.0;
     for (int y = 0; y < search.positionsY; y += search.coarseStep) {
         for (int x = 0; x < search.positionsX; x += search.coarseStep) {
-            const double score = scoreAt(search.gray, search.width, image, x, y);
+            const double score = scoreAt(search, image, x, y);
             if (score > bestScore) {
                 bestScore = score;
                 bestX = x;
@@ -191,10 +227,11 @@ std::vector<PixelMatch> TemplateMatcher::findAll(
     const Template& image,
     const PixelRect* region,
     double threshold,
-    size_t maxResults
+    size_t maxResults,
+    bool color
 ) const {
     if (maxResults == 0) return {};
-    const auto prepared = prepareSearch(screen, image, region);
+    const auto prepared = prepareSearch(screen, image, region, color);
     if (!prepared) return {};
     const SearchData& search = *prepared;
 
@@ -207,7 +244,7 @@ std::vector<PixelMatch> TemplateMatcher::findAll(
     const double coarseFloor = std::max(0.0, threshold - 0.08);
     for (int y = 0; y < search.positionsY; y += search.coarseStep) {
         for (int x = 0; x < search.positionsX; x += search.coarseStep) {
-            const double score = scoreAt(search.gray, search.width, image, x, y);
+            const double score = scoreAt(search, image, x, y);
             if (score >= coarseFloor) candidates.push_back(Candidate{x, y, score});
         }
     }
@@ -265,30 +302,57 @@ std::vector<PixelMatch> TemplateMatcher::findAll(
 }
 
 double TemplateMatcher::scoreAt(
-    const std::vector<int>& screenGray,
-    int grayWidth,
+    const SearchData& search,
     const Template& image,
     int left,
     int top
 ) const {
-    double sum = 0.0;
-    double sumSquares = 0.0;
-    double cross = 0.0;
-    for (const Sample& sample : image.samples_) {
-        const double value = screenGray[
-            static_cast<size_t>(top + sample.y) * grayWidth + left + sample.x
-        ];
-        sum += value;
-        sumSquares += value * value;
-        cross += value * sample.gray;
-    }
     const double count = static_cast<double>(image.samples_.size());
-    const double numerator = count * cross - sum * image.sum_;
-    const double denominator = std::sqrt(
-        (count * sumSquares - sum * sum) *
-        (count * image.sumSquares_ - image.sum_ * image.sum_)
-    );
-    return denominator < 1e-9 ? 0.0 : numerator / denominator;
+    double n = 0.0;
+    std::array<double, 3> sum{};
+    std::array<double, 3> sumSquares{};
+    std::array<double, 3> cross{};
+    const bool color = image.channels_ > 1;
+    const size_t planeSize = search.gray.size();
+    for (const Sample& sample : image.samples_) {
+        const size_t offset =
+            static_cast<size_t>(top + sample.y) * search.width + left + sample.x;
+        if (!color) {
+            const double value = search.gray[offset];
+            n += 1.0;
+            sum[0] += value;
+            sumSquares[0] += value * value;
+            cross[0] += value * sample.gray;
+            continue;
+        }
+        const int screenValues[3] = {
+            search.color[offset],
+            search.color[planeSize + offset],
+            search.color[planeSize * 2 + offset]
+        };
+        const double templateValues[3] = {sample.red, sample.green, sample.blue};
+        for (int c = 0; c < 3; c++) {
+            const double value = screenValues[c];
+            n += 1.0;
+            sum[static_cast<size_t>(c)] += value;
+            sumSquares[static_cast<size_t>(c)] += value * value;
+            cross[static_cast<size_t>(c)] += value * templateValues[c];
+        }
+    }
+
+    double numerator = 0.0;
+    double denominator = 0.0;
+    const int channels = color ? 3 : 1;
+    for (int c = 0; c < channels; c++) {
+        const size_t index = static_cast<size_t>(c);
+        numerator += n * cross[index] - sum[index] * image.sums_[index];
+        denominator +=
+            (n * sumSquares[index] - sum[index] * sum[index]) *
+            (n * image.sumSquares_[index] - image.sums_[index] * image.sums_[index]);
+    }
+    (void)count;
+    const double root = std::sqrt(std::max(0.0, denominator));
+    return root < 1e-9 ? 0.0 : numerator / root;
 }
 
 int TemplateMatcher::gray(std::uint32_t pixel) {

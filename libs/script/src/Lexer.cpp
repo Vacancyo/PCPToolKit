@@ -64,6 +64,22 @@ bool isImagePart(char c) {
     return isIdentifierPart(c);
 }
 
+/**
+ * @brief 统计文本中三引号出现的次数。
+ * @param text 文本。
+ * @return 出现次数。
+ */
+size_t countTripleQuote(const std::string& text) {
+    size_t count = 0;
+    for (size_t i = 0; i + 2 < text.size(); ++i) {
+        if (text[i] == '\'' && text[i + 1] == '\'' && text[i + 2] == '\'') {
+            ++count;
+            i += 2;
+        }
+    }
+    return count;
+}
+
 }  // namespace
 
 std::vector<Token> Lexer::tokenize() {
@@ -81,7 +97,36 @@ std::vector<Token> Lexer::tokenize() {
             indent += raw[offset] == '\t' ? 4 : 1;
             ++offset;
         }
-        const std::string content = raw.substr(offset);
+        std::string content = raw.substr(offset);
+        bool advancedPastBlock = false;
+        // 三引号字符串可以跨行：把后续行原样拼进来，直到出现结束的三引号
+        if (countTripleQuote(content) % 2 == 1) {
+            if (newline == std::string::npos) {
+                throw ScriptParseError("Unterminated multi-line string", lineNumber, 1);
+            }
+            position = newline + 1;   // 移到下一行行首
+            ++lineNumber;
+            for (;;) {
+                const size_t lineEnd = source_.find('\n', position);
+                std::string next = source_.substr(
+                    position,
+                    lineEnd == std::string::npos ? std::string::npos : lineEnd - position
+                );
+                if (!next.empty() && next.back() == '\r') next.pop_back();
+                content += "\n";
+                content += next;
+                if (lineEnd == std::string::npos) {
+                    position = source_.size();
+                    ++lineNumber;
+                    if (countTripleQuote(next) % 2 == 1) break;
+                    throw ScriptParseError("Unterminated multi-line string", lineNumber, 1);
+                }
+                position = lineEnd + 1;
+                ++lineNumber;
+                if (countTripleQuote(next) % 2 == 1) break;
+            }
+            advancedPastBlock = true;
+        }
         if (!content.empty() && content[0] != '#') {
             if (indent > indents_.back()) {
                 indents_.push_back(indent);
@@ -99,9 +144,14 @@ std::vector<Token> Lexer::tokenize() {
             add(TokenKind::Newline, "\n", lineNumber, static_cast<int>(raw.size()) + 1);
         }
 
-        if (newline == std::string::npos) break;
-        position = newline + 1;
-        ++lineNumber;
+        if (!advancedPastBlock) {
+            if (newline == std::string::npos) break;
+            position = newline + 1;
+            ++lineNumber;
+        } else if (position >= source_.size()) {
+            break;
+        }
+
     }
 
     while (indents_.size() > 1) {
@@ -144,6 +194,24 @@ size_t Lexer::scanString(
     int lineNumber,
     int columnOffset
 ) {
+    // 三引号：多行字符串，内容不转义，原样保留（含换行和缩进）
+    if (start + 2 < line.size() && line[start + 1] == '\'' && line[start + 2] == '\'') {
+        std::string value;
+        size_t index = start + 3;
+        while (index < line.size()) {
+            if (line[index] == '\'' && index + 2 < line.size() &&
+                line[index + 1] == '\'' && line[index + 2] == '\'') {
+                add(TokenKind::String, std::move(value), lineNumber,
+                    columnOffset + static_cast<int>(start));
+                return index + 3;
+            }
+            value += line[index];
+            ++index;
+        }
+        throw ScriptParseError("Unterminated multi-line string", lineNumber,
+                               columnOffset + static_cast<int>(start));
+    }
+
     const char quote = line[start];
     std::string value;
     size_t index = start + 1;

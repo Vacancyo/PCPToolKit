@@ -23,6 +23,7 @@
 #include "Lexer.h"
 #include "script/Ast.h"
 
+#include <algorithm>
 #include <string>
 
 namespace pcp::script {
@@ -57,11 +58,10 @@ private:
 
     /**
      * @brief 解析普通视觉查找或等待视觉命中的语句。
-     * @param waitForMatch 是否解析为等待命中语句。
      * @param findAll 是否解析为全部匹配语句。
      * @return 视觉语句节点。
      */
-    StatementPtr parseVision(bool waitForMatch, bool findAll);
+    StatementPtr parseVision(bool findAll);
 
     /**
      * @brief 解析条件分支语句。
@@ -199,6 +199,12 @@ private:
      * @return 前进前位于当前位置的词法单元。
      */
     const Token& advance();
+
+    /**
+     * @brief 查看下一个词法单元。
+     * @return 下一个词法单元。
+     */
+    const Token& peekNext() const { return tokens_[std::min(current_ + 1, tokens_.size() - 1)]; }
 
     /**
      * @brief 查看当前词法单元。

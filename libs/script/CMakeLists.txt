@@ -4,6 +4,7 @@ add_library(script_core STATIC
   src/Parser.cpp
   src/Runtime.cpp
   src/TemplateMatcher.cpp
+  src/TemplateCodec.cpp
 )
 
 target_include_directories(script_core PUBLIC include)

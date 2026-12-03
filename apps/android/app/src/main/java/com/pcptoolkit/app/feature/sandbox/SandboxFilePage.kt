@@ -53,7 +53,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -93,9 +92,13 @@ import com.pcptoolkit.app.feature.editor.SandboxTextEditorTarget
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
+import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpCategoryTabs
+import com.pcptoolkit.app.ui.PcpFileIcon
+import com.pcptoolkit.app.ui.PcpFileKind
 import com.pcptoolkit.app.ui.PcpSelectableFileRow
 import com.pcptoolkit.app.ui.PcpSelectionToolBar
+import com.pcptoolkit.app.ui.pcpFileKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1453,16 +1456,13 @@ private fun CreateTransferFolderDialog(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                OutlinedTextField(
+                PcpTextField(
                     value = name,
                     onValueChange = onNameChange,
+                    hint = t("sandbox.files.name_placeholder"),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    singleLine = true,
-                    placeholder = {
-                        Text(t("sandbox.files.name_placeholder"))
-                    }
+                        .padding(horizontal = 20.dp)
                 )
                 Row(
                     modifier = Modifier
@@ -2264,12 +2264,11 @@ private fun CreateEntryDialog(
                 )
                 HorizontalDivider()
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                    OutlinedTextField(
+                    PcpTextField(
                         value = name,
                         onValueChange = onNameChange,
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(t("sandbox.files.name")) }
+                        hint = t("sandbox.files.name"),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(
@@ -2329,14 +2328,13 @@ private fun RenameEntryDialog(
                     fontWeight = FontWeight.SemiBold
                 )
                 HorizontalDivider()
-                OutlinedTextField(
+                PcpTextField(
                     value = name,
                     onValueChange = onNameChange,
+                    hint = t("sandbox.files.name"),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    singleLine = true,
-                    label = { Text(t("sandbox.files.name")) }
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
                 )
                 HorizontalDivider()
                 Row(
@@ -2536,14 +2534,7 @@ private fun SandboxParentRow(
             .padding(horizontal = 26.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(Color(0xFFFFE2A8), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            FolderGlyph(Color(0xFF8A5A00))
-        }
+        PcpFileIcon(kind = PcpFileKind.FOLDER)
         Spacer(Modifier.width(12.dp))
         Text(
             text = "..",
@@ -2590,7 +2581,7 @@ private fun FileEntryInfo(entry: SandboxFileEntry, modifier: Modifier = Modifier
 @Composable
 private fun FileEntryIcon(entry: SandboxFileEntry, apkIcon: Bitmap?) {
     val kind = entry.kind()
-    if (kind == FileEntryKind.APK && apkIcon != null) {
+    if (kind == PcpFileKind.APK && apkIcon != null) {
         Box(
             modifier = Modifier
                 .size(44.dp)
@@ -2605,87 +2596,7 @@ private fun FileEntryIcon(entry: SandboxFileEntry, apkIcon: Bitmap?) {
         }
         return
     }
-
-    val background = when (kind) {
-        FileEntryKind.FOLDER -> Color(0xFFFFE2A8)
-        FileEntryKind.TEXT -> Color(0xFFDCEBFF)
-        FileEntryKind.APK -> MaterialTheme.colorScheme.primaryContainer
-        FileEntryKind.GENERIC -> Color(0xFFE8EAED)
-    }
-    val foreground = when (kind) {
-        FileEntryKind.FOLDER -> Color(0xFF8A5A00)
-        FileEntryKind.TEXT -> Color(0xFF2563EB)
-        FileEntryKind.APK -> MaterialTheme.colorScheme.onPrimaryContainer
-        FileEntryKind.GENERIC -> Color(0xFF626872)
-    }
-
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .background(background, RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        when (kind) {
-            FileEntryKind.FOLDER -> FolderGlyph(foreground)
-            FileEntryKind.TEXT -> FileGlyph(foreground, showTextLines = true)
-            FileEntryKind.GENERIC -> FileGlyph(foreground, showTextLines = false)
-            FileEntryKind.APK -> Text(
-                text = "APK",
-                color = foreground,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-private fun FolderGlyph(color: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val path = Path().apply {
-            moveTo(size.width * 0.12f, size.height * 0.3f)
-            lineTo(size.width * 0.4f, size.height * 0.3f)
-            lineTo(size.width * 0.5f, size.height * 0.42f)
-            lineTo(size.width * 0.88f, size.height * 0.42f)
-            lineTo(size.width * 0.88f, size.height * 0.82f)
-            lineTo(size.width * 0.12f, size.height * 0.82f)
-            close()
-        }
-        drawPath(path = path, color = color)
-    }
-}
-
-@Composable
-private fun FileGlyph(color: Color, showTextLines: Boolean) {
-    Canvas(Modifier.size(22.dp)) {
-        val stroke = 1.8.dp.toPx()
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(size.width * 0.22f, size.height * 0.1f),
-            size = Size(size.width * 0.56f, size.height * 0.8f),
-            cornerRadius = CornerRadius(2.dp.toPx()),
-            style = Stroke(stroke)
-        )
-        if (showTextLines) {
-            repeat(3) { index ->
-                val y = size.height * (0.36f + index * 0.16f)
-                drawLine(
-                    color = color,
-                    start = Offset(size.width * 0.34f, y),
-                    end = Offset(size.width * 0.66f, y),
-                    strokeWidth = stroke * 0.75f,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-    }
-}
-
-private enum class FileEntryKind {
-    FOLDER,
-    APK,
-    TEXT,
-    GENERIC
+    PcpFileIcon(kind)
 }
 
 private data class PendingSandboxImport(
@@ -2711,12 +2622,8 @@ private data class FileTransferRequest(
         get() = entries.first()
 }
 
-private fun SandboxFileEntry.kind(): FileEntryKind = when {
-    isDirectory -> FileEntryKind.FOLDER
-    name.substringAfterLast('.', "").equals("apk", ignoreCase = true) -> FileEntryKind.APK
-    isEditableText -> FileEntryKind.TEXT
-    else -> FileEntryKind.GENERIC
-}
+private fun SandboxFileEntry.kind(): PcpFileKind =
+    pcpFileKind(name = name, isDirectory = isDirectory, isEditableText = isEditableText)
 
 private enum class FileToolIcon {
     BACK,

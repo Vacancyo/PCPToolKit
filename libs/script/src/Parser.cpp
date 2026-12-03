@@ -43,6 +43,25 @@ Program ScriptParser::parse() {
 }
 
 StatementPtr ScriptParser::parseStatement() {
+    if (check(TokenKind::Variable)) {
+        // 目标先按后缀表达式解析（允许 `$list[0]`），后面跟等号即为赋值
+        auto target = parsePostfix();
+        if (match(TokenKind::Equal)) {
+            const int line = target->line;
+            auto value = parseExpression();
+            expectNewline();
+            return std::make_unique<AssignStatement>(line, std::move(target), std::move(value));
+        }
+        error("Expected '=' after the assignment target");
+    }
+    if (matchKeyword("define")) {
+        const int line = previous().line;
+        const Token& name = expect(TokenKind::Identifier, "Expected an image object name after 'define'");
+        expect(TokenKind::Equal, "Expected '=' after the image object name");
+        const Token& text = expect(TokenKind::String, "Expected a quoted template text");
+        expectNewline();
+        return std::make_unique<DefineStatement>(line, name.text, text.text);
+    }
     if (matchKeyword("let")) {
         const int line = previous().line;
         const Token& variable = expect(TokenKind::Variable, "Expected a variable after 'let'");
@@ -50,6 +69,49 @@ StatementPtr ScriptParser::parseStatement() {
         auto expression = parseExpression();
         expectNewline();
         return std::make_unique<LetStatement>(line, variable.text, std::move(expression));
+    }
+    if (matchKeyword("create")) {
+        const int line = previous().line;
+        if (matchKeyword("file")) {
+            auto path = parseArgument();
+            auto text = parseArgument();
+            expectNewline();
+            return std::make_unique<FileStatement>(
+                line, FileAction::CreateFile, std::move(path), std::move(text)
+            );
+        }
+        if (matchKeyword("folder")) {
+            auto path = parseArgument();
+            expectNewline();
+            return std::make_unique<FileStatement>(
+                line, FileAction::CreateFolder, std::move(path)
+            );
+        }
+        error("Expected 'file' or 'folder' after 'create'");
+    }
+    if (matchKeyword("delete")) {
+        const int line = previous().line;
+        if (matchKeyword("file")) {
+            auto path = parseArgument();
+            expectNewline();
+            return std::make_unique<FileStatement>(
+                line, FileAction::DeleteFile, std::move(path)
+            );
+        }
+        if (matchKeyword("folder")) {
+            auto path = parseArgument();
+            expectNewline();
+            return std::make_unique<FileStatement>(
+                line, FileAction::DeleteFolder, std::move(path)
+            );
+        }
+        error("Expected 'file' or 'folder' after 'delete'");
+    }
+    if (matchKeyword("speed")) {
+        const int line = previous().line;
+        auto value = parseArgument();
+        expectNewline();
+        return std::make_unique<SpeedStatement>(line, std::move(value));
     }
     if (matchKeyword("print")) {
         const int line = previous().line;
@@ -63,9 +125,8 @@ StatementPtr ScriptParser::parseStatement() {
         expectNewline();
         return std::make_unique<WaitStatement>(line, std::move(expression));
     }
-    if (matchKeyword("exist")) return parseVision(false, false);
-    if (matchKeyword("match")) return parseVision(true, false);
-    if (matchKeyword("find_all")) return parseVision(false, true);
+    if (matchKeyword("match")) return parseVision(false);
+    if (matchKeyword("match_all")) return parseVision(true);
     if (matchKeyword("tap")) {
         const int line = previous().line;
         auto x = parseArgument();
@@ -116,8 +177,15 @@ StatementPtr ScriptParser::parseStatement() {
     error("Expected a statement");
 }
 
-StatementPtr ScriptParser::parseVision(bool waitForMatch, bool findAll) {
+StatementPtr ScriptParser::parseVision(bool findAll) {
     const int line = previous().line;
+    const Token& compareToken = expect(TokenKind::Identifier, "Expected 'grey' or 'color'");
+    bool color = false;
+    if (compareToken.text == "color") {
+        color = true;
+    } else if (compareToken.text != "grey") {
+        throw ScriptParseError("Expected 'grey' or 'color'", compareToken.line, compareToken.column);
+    }
     const Token& modeToken = expect(TokenKind::Identifier, "Expected 'rect' or 'coord'");
     VisionRegionMode mode;
     if (modeToken.text == "rect") {
@@ -132,8 +200,7 @@ StatementPtr ScriptParser::parseVision(bool waitForMatch, bool findAll) {
     std::vector<ExprPtr> values;
     values.reserve(4);
     for (int i = 0; i < 4; ++i) values.push_back(parseArgument());
-    ExprPtr timeout;
-    if (waitForMatch) timeout = parseArgument();
+    ExprPtr timeout = parseArgument();
     ExprPtr threshold;
     if (!check(TokenKind::Newline)) threshold = parseArgument();
     expectNewline();
@@ -144,6 +211,7 @@ StatementPtr ScriptParser::parseVision(bool waitForMatch, bool findAll) {
         std::move(values),
         std::move(timeout),
         std::move(threshold),
+        color,
         findAll
     );
 }
@@ -234,25 +302,25 @@ ExprPtr ScriptParser::parseNot() {
 }
 
 ExprPtr ScriptParser::parseComparison() {
-    auto left = parseAdditive();
-    std::string op;
-    if (match(TokenKind::EqualEqual)) op = "==";
-    else if (match(TokenKind::BangEqual)) op = "!=";
-    else if (match(TokenKind::Less)) op = "<";
-    else if (match(TokenKind::LessEqual)) op = "<=";
-    else if (match(TokenKind::Greater)) op = ">";
-    else if (match(TokenKind::GreaterEqual)) op = ">=";
-    else return left;
-
-    const int line = previous().line;
-    auto right = parseAdditive();
-    if (checkComparison()) error("Comparisons cannot be chained");
-    return std::make_unique<BinaryExpr>(
-        line,
-        op,
-        std::move(left),
-        std::move(right)
-    );
+    auto first = parseAdditive();
+    std::vector<std::string> ops;
+    std::vector<ExprPtr> operands;
+    for (;;) {
+        std::string op;
+        if (match(TokenKind::EqualEqual)) op = "==";
+        else if (match(TokenKind::BangEqual)) op = "!=";
+        else if (match(TokenKind::Less)) op = "<";
+        else if (match(TokenKind::LessEqual)) op = "<=";
+        else if (match(TokenKind::Greater)) op = ">";
+        else if (match(TokenKind::GreaterEqual)) op = ">=";
+        else if (matchKeyword("in")) op = "in";
+        else break;
+        ops.push_back(op);
+        operands.push_back(parseAdditive());
+    }
+    if (ops.empty()) return first;
+    const int line = first->line;
+    return std::make_unique<ChainExpr>(line, std::move(first), std::move(ops), std::move(operands));
 }
 
 ExprPtr ScriptParser::parseAdditive() {
@@ -315,6 +383,18 @@ ExprPtr ScriptParser::parseArgument() {
 }
 
 ExprPtr ScriptParser::parsePrimary() {
+    if (check(TokenKind::Identifier) && peekNext().kind == TokenKind::LeftParen) {
+        const Token name = advance();
+        advance();
+        std::vector<ExprPtr> args;
+        if (!check(TokenKind::RightParen)) {
+            do {
+                args.push_back(parseExpression());
+            } while (match(TokenKind::Comma));
+        }
+        expect(TokenKind::RightParen, "Expected ')' after arguments");
+        return std::make_unique<CallExpr>(name.line, name.text, std::move(args));
+    }
     if (match(TokenKind::Number)) {
         const Token& token = previous();
         return std::make_unique<LiteralExpr>(
@@ -339,11 +419,7 @@ ExprPtr ScriptParser::parsePrimary() {
     }
     if (match(TokenKind::Image)) {
         const Token& token = previous();
-        try {
-            return std::make_unique<LiteralExpr>(token.line, imageValue(token.text));
-        } catch (const std::invalid_argument&) {
-            throw ScriptParseError("Invalid image object: &" + token.text, token.line, token.column);
-        }
+        return std::make_unique<ImageExpr>(token.line, token.text);
     }
     if (match(TokenKind::LeftBracket)) return parseArray(previous());
     if (match(TokenKind::LeftParen)) {
@@ -364,14 +440,6 @@ ExprPtr ScriptParser::parseArray(const Token& open) {
     return std::make_unique<ArrayExpr>(open.line, std::move(items));
 }
 
-bool ScriptParser::checkComparison() const {
-    return check(TokenKind::EqualEqual) ||
-           check(TokenKind::BangEqual) ||
-           check(TokenKind::Less) ||
-           check(TokenKind::LessEqual) ||
-           check(TokenKind::Greater) ||
-           check(TokenKind::GreaterEqual);
-}
 
 bool ScriptParser::match(TokenKind kind) {
     if (!check(kind)) return false;

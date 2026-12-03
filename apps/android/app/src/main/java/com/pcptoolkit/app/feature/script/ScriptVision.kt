@@ -42,8 +42,26 @@ object ScriptVision {
      * @param width 搜索区域宽度。
      * @param height 搜索区域高度。
      * @param threshold 命中最低评分。
+     * @param color 是否比较颜色。
      * @return 匹配成功返回结果数组，否则返回空。
      */
+    /**
+     * @brief 把像素数组编码成模板文本。
+     * @param pixels ARGB 像素数组。
+     * @param width 图像宽度。
+     * @param height 图像高度。
+     * @param color 是否保留颜色。
+     * @return 编码文本，失败时返回 null。
+     */
+    external fun encodeTemplate(pixels: IntArray, width: Int, height: Int, color: Boolean): String?
+
+    /**
+     * @brief 把模板文本解码成像素数组，返回 [宽，高，像素...]。
+     * @param text 模板文本。
+     * @return 解码结果，文本非法时返回 null。
+     */
+    external fun decodeTemplate(text: String): IntArray?
+
     external fun find(
         templatePixels: IntArray,
         templateWidth: Int,
@@ -55,7 +73,8 @@ object ScriptVision {
         top: Int,
         width: Int,
         height: Int,
-        threshold: Double
+        threshold: Double,
+        color: Boolean
     ): DoubleArray?
 
     /**
@@ -73,6 +92,7 @@ object ScriptVision {
         top: Int,
         width: Int,
         height: Int,
-        threshold: Double
+        threshold: Double,
+        color: Boolean
     ): DoubleArray?
 }

@@ -10,11 +10,14 @@ set(TOOLKIT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../..)
 add_subdirectory(${TOOLKIT_ROOT}/libs/common ${CMAKE_BINARY_DIR}/common)
 add_subdirectory(${TOOLKIT_ROOT}/libs/script ${CMAKE_BINARY_DIR}/script)
 add_subdirectory(${TOOLKIT_ROOT}/libs/rton ${CMAKE_BINARY_DIR}/rton)
+add_subdirectory(${TOOLKIT_ROOT}/libs/hotupdate ${CMAKE_BINARY_DIR}/hotupdate)
 
 add_library(pcpjni SHARED
   JniUtils.cpp
+  I18nJni.cpp
   RtonJni.cpp
+  HotUpdateJni.cpp
   ScriptJni.cpp
   VisionJni.cpp
 )
-target_link_libraries(pcpjni PRIVATE rton_core script_core)
+target_link_libraries(pcpjni PRIVATE rton_core hotupdate_core script_core)

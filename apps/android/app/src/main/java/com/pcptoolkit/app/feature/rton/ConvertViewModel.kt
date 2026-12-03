@@ -22,6 +22,7 @@ package com.pcptoolkit.app.feature.rton
 
 import android.app.Application
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -35,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import com.pcptoolkit.app.core.native.NativeBridge
+import com.pcptoolkit.app.core.native.ProgressListener
 import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
@@ -75,11 +77,18 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
     var scanning by mutableStateOf(false)
     var scanFailed by mutableStateOf(false)
     var outTree by mutableStateOf<Uri?>(null)   ///< 用户选的输出文件夹
-    var mode by mutableIntStateOf(0)               ///< 0 自动 / 1 RTON->JSON / 2 JSON->RTON
-    var key by mutableStateOf("")               ///< RTONKey，空 = 不加密
+    var hotUpdate by mutableStateOf(false)   ///< true 时走热更新 JSON 转换
     var stage by mutableStateOf(Stage.IDLE)
     var done by mutableIntStateOf(0)
     var total by mutableIntStateOf(0)
+
+    /** 本轮失败的文件数。 */
+    val failed: Int
+        get() = results.count { !it.ok }
+
+    /** 本轮第一条失败原因，没有失败时为 null。 */
+    val firstFailureMessage: String?
+        get() = results.firstOrNull { !it.ok }?.message
 
     val running: Boolean
         get() = stage == Stage.COPYING || stage == Stage.CONVERTING || stage == Stage.EXPORTING
@@ -136,6 +145,18 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun useDirectory() {
         if (!running) inputSource = InputSource.DIRECTORY
+    }
+
+    /**
+     * @brief 取消已选择的输入目录。
+     */
+    fun clearInputDirectory() {
+        if (running) return
+        scanVersion++
+        scanning = false
+        scanFailed = false
+        inputTree = null
+        directoryFiles.clear()
     }
 
     /**
@@ -288,7 +309,7 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun cancel() {
         cancelled = true
-        NativeBridge.cancel()
+        if (hotUpdate) NativeBridge.cancelHotUpdate() else NativeBridge.cancel()
     }
 
     /**
@@ -302,8 +323,12 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
             InputSource.DIRECTORY -> directoryFiles.toList()
         }
         val fromDirectory = inputSource == InputSource.DIRECTORY
-        val keyText = key
-        val modeValue = mode
+        // 转换方向固定为自动识别扩展名；RTONKey 取自设置界面里的全局配置。
+        val keyText = getApplication<Application>()
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getString("rton_key", "")
+            .orEmpty()
+        val modeValue = 0
         cancelled = false
         results.clear()
         done = 0
@@ -348,9 +373,8 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (!cancelled && hasCopiedFiles) {
                     ui { stage = Stage.CONVERTING }
-                    NativeBridge.convert(
-                        inputs, outDir.absolutePath, fromDirectory, modeValue, keyText
-                    ) { d, t, ok, enc, input, output, msg ->
+                    val listener = ProgressListener { d: Int, t: Int, ok: Boolean, enc: Boolean,
+                                                      input: String, output: String, msg: String ->
                         val inputFile = File(input)
                         val outputFile = File(output)
                         val inputName = if (fromDirectory) {
@@ -365,6 +389,15 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         val line = ResultLine(ok, inputName, outputName, enc, msg)
                         ui { done = d; total = t; results.add(line) }
+                    }
+                    if (hotUpdate) {
+                        NativeBridge.convertHotUpdate(
+                            inputs, outDir.absolutePath, fromDirectory, 0, keyText, listener
+                        )
+                    } else {
+                        NativeBridge.convert(
+                            inputs, outDir.absolutePath, fromDirectory, modeValue, keyText, listener
+                        )
                     }
                 }
 

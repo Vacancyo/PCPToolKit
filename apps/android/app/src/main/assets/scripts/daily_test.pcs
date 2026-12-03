@@ -1,5 +1,7 @@
 # 主界面“日常”按钮识别测试
-exist rect &MAIN.DAILY 0 0 1 1
+define MAIN_DAILY = "NW~e9zpjwdZ^QD9^oneV@bGB9WGRtaO:QNcXo.AzN~._k_BgDn/*a>~q!fXaHgaYYUfQLM^G>vOVf_Y/WNy5@!qdq_ke>ILZ$MFH6Y&-z@!He1UK6-H-<*iW2cK=770=_1C|I19dkbbji^^:Kh3QKjGSKu+c02?I@.Aod7!Z"
+
+match grey rect &MAIN_DAILY 0 0 1 1 1000
 if $FOUND:
     print "daily found, score=" + $MATCH_SCORE
     tap $MATCH_CX $MATCH_CY

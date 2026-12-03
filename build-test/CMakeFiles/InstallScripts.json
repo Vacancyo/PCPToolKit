@@ -1,0 +1,11 @@
+{
+	"InstallScripts" : 
+	[
+		"D:/Files/PCPToolKit/build-test/cmake_install.cmake",
+		"D:/Files/PCPToolKit/build-test/libs/common/cmake_install.cmake",
+		"D:/Files/PCPToolKit/build-test/libs/script/cmake_install.cmake",
+		"D:/Files/PCPToolKit/build-test/libs/rton/cmake_install.cmake",
+		"D:/Files/PCPToolKit/build-test/libs/script/tests/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -1,5 +1,7 @@
 # 在右下角区域识别“日常”按钮，找到后等待并点击其中心
-exist coord &MAIN.DAILY 0.5 0.81 0.68 1.0
+define MAIN_DAILY = "NW~e9zpjwdZ^QD9^oneV@bGB9WGRtaO:QNcXo.AzN~._k_BgDn/*a>~q!fXaHgaYYUfQLM^G>vOVf_Y/WNy5@!qdq_ke>ILZ$MFH6Y&-z@!He1UK6-H-<*iW2cK=770=_1C|I19dkbbji^^:Kh3QKjGSKu+c02?I@.Aod7!Z"
+
+match grey coord &MAIN_DAILY 0.5 0.81 0.68 1.0 1000
 if $FOUND:
     wait 500
     tap $MATCH_CX $MATCH_CY

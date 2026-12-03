@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModelProvider
 import com.pcptoolkit.app.core.native.NativeBridge
 import com.pcptoolkit.app.feature.rton.ConvertViewModel
 import com.pcptoolkit.app.feature.rton.RtonPage
@@ -46,6 +47,10 @@ import com.pcptoolkit.app.ui.PcpShell
  */
 class MainActivity : ComponentActivity() {
     private val vm: ConvertViewModel by viewModels()
+
+    private val hotVm: ConvertViewModel by lazy {
+        ViewModelProvider(this)["hotupdate", ConvertViewModel::class.java]
+    }
 
     /**
      * @brief 初始化应用主界面和转换状态。
@@ -66,7 +71,8 @@ class MainActivity : ComponentActivity() {
         }
         NativeBridge.setLanguage(prefs.getString("lang", "zh_CN") ?: "zh_CN")
 
-        setContent { AppTheme { Screen(vm, prefs) } }
+        hotVm.hotUpdate = true
+        setContent { AppTheme { Screen(vm, hotVm, prefs) } }
     }
 
     override fun onResume() {
@@ -103,28 +109,42 @@ fun AppTheme(content: @Composable () -> Unit) {
 internal fun t(k: String) = NativeBridge.translate(k)
 
 /**
+ * @brief 获取带占位符参数的翻译文本。
+ * @param k 翻译键名。
+ * @param args 占位符参数。
+ * @return 翻译后的文本。
+ */
+internal fun t(k: String, vararg args: String) = NativeBridge.translate(k, *args)
+
+/**
  * @brief 组合应用主界面并连接转换状态。
  * @param vm RTON 转换状态管理对象。
  * @param prefs 应用设置存储。
  */
 @Composable
-fun Screen(vm: ConvertViewModel, prefs: SharedPreferences) {
+fun Screen(vm: ConvertViewModel, hotVm: ConvertViewModel, prefs: SharedPreferences) {
     var lang by remember { mutableStateOf(prefs.getString("lang", "zh_CN") ?: "zh_CN") }
     var overlayEnabled by remember {
         mutableStateOf(prefs.getBoolean("overlay_on_launch", false))
     }
+    var rtonKey by remember { mutableStateOf(prefs.getString("rton_key", "").orEmpty()) }
 
     PcpShell(
         lang = lang,
         overlayEnabled = overlayEnabled,
+        rtonKey = rtonKey,
+        onRtonKeyChange = { value ->
+            prefs.edit { putString("rton_key", value) }
+            rtonKey = value
+        },
         onOverlayPreferenceChange = { enabled ->
             prefs.edit { putBoolean("overlay_on_launch", enabled) }
             overlayEnabled = enabled
         },
         onLanguageChange = { code ->
             prefs.edit { putString("lang", code) }
-        }
-    ) {
-        RtonPage(vm)
-    }
+        },
+        rtonContent = { RtonPage(vm) },
+        hotUpdateContent = { RtonPage(hotVm) }
+    )
 }

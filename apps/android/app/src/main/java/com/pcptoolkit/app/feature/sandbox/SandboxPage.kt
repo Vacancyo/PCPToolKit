@@ -11,10 +11,12 @@
  */
 package com.pcptoolkit.app.feature.sandbox
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,7 +32,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -40,6 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,22 +62,26 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.pcptoolkit.app.BuildConfig
+import com.pcptoolkit.app.R
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.platform.overlay.FloatingWindowService
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -81,6 +90,18 @@ private val SANDBOX_APK_MIME_TYPES = arrayOf(
     "application/x-apk",
     "application/octet-stream"
 )
+
+/** 注意事项卡片填充色，与文件列表右滑书签的高亮完全一致。 */
+private val NoticeFill = Color(0xFFFFD54F).copy(alpha = 0.24f)
+
+/** 注意事项卡片描边色，沿用标记黄的色相但压深，1dp 已经足够醒目。 */
+private val NoticeBorder = Color(0xFFC89300)
+
+/** 注意事项卡片标题色，在浅黄底上对比度约 7:1。 */
+private val NoticeTitle = Color(0xFF6B4E00)
+
+/** 悬浮球与悬浮窗开关的品牌蓝，取自应用图标底色。 */
+private val OverlayBall = Color(0xFF4F86C6)
 
 /**
  * @brief 显示唯一沙箱游戏的主页仪表盘。
@@ -108,6 +129,7 @@ fun SandboxPage(
     var pendingUninstall by remember { mutableStateOf<SandboxApp?>(null) }
     var previewEmpty by remember { mutableStateOf(false) }
     var showTestDialog by remember { mutableStateOf(false) }
+    var overlayRunning by remember { mutableStateOf(FloatingWindowService.isRunning()) }
 
     fun loadInstalledApp() {
         if (!supported) {
@@ -205,15 +227,18 @@ fun SandboxPage(
     fun launchGame(target: SandboxApp) {
         statusMessage = null
         scope.launch {
-            var overlayMessage: String? = null
             if (overlayEnabled) {
                 if (!Settings.canDrawOverlays(context)) {
-                    overlayMessage = t("sandbox.overlay_permission_missing")
+                    onToast(t("sandbox.overlay_permission_missing"), true)
                 } else {
                     runCatching { FloatingWindowService.start(context) }
+                        .onSuccess { overlayRunning = true }
                         .onFailure { error ->
-                            overlayMessage = t("sandbox.overlay_start_failed") +
-                                ": " + (error.message ?: error.javaClass.simpleName)
+                            onToast(
+                                t("sandbox.overlay_start_failed") + ": " +
+                                    (error.message ?: error.javaClass.simpleName),
+                                true
+                            )
                         }
                 }
             }
@@ -223,7 +248,7 @@ fun SandboxPage(
             }
             statusIsError = result !is SandboxLaunchResult.Launched
             statusMessage = when (result) {
-                SandboxLaunchResult.Launched -> overlayMessage
+                SandboxLaunchResult.Launched -> null
                 SandboxLaunchResult.NoLaunchActivity ->
                     t("sandbox.no_launch_activity") + " " + target.packageName
                 SandboxLaunchResult.NotInstalled -> {
@@ -237,6 +262,51 @@ fun SandboxPage(
                         }
             }
         }
+    }
+
+    val startOverlay: () -> Unit = {
+        runCatching { FloatingWindowService.start(context) }
+            .onSuccess { overlayRunning = true }
+            .onFailure { error ->
+                overlayRunning = false
+                onToast(
+                    t("sandbox.overlay_start_failed") + ": " +
+                        (error.message ?: error.javaClass.simpleName),
+                    true
+                )
+            }
+    }
+
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (Settings.canDrawOverlays(context)) {
+            startOverlay()
+        } else {
+            onToast(t("sandbox.overlay_permission_missing"), true)
+        }
+    }
+
+    fun toggleOverlay() {
+        if (FloatingWindowService.isRunning()) {
+            FloatingWindowService.stop(context)
+            overlayRunning = false
+            return
+        }
+        if (!Settings.canDrawOverlays(context)) {
+            runCatching {
+                overlayPermissionLauncher.launch(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                )
+            }.onFailure {
+                onToast(t("sandbox.overlay_permission_missing"), true)
+            }
+            return
+        }
+        startOverlay()
     }
 
     val apkPicker = rememberLauncherForActivityResult(
@@ -254,6 +324,14 @@ fun SandboxPage(
 
     LaunchedEffect(supported) {
         loadInstalledApp()
+    }
+
+    // 同步悬浮窗服务的真实状态，避免用户从系统或浮球关闭后按键状态滞留。
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1200)
+            overlayRunning = FloatingWindowService.isRunning()
+        }
     }
 
     fileApp?.let { selected ->
@@ -369,7 +447,7 @@ fun SandboxPage(
             .navigationBarsPadding()
             .padding(horizontal = 18.dp)
     ) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
 
         when {
             !supported -> UnsupportedState()
@@ -404,6 +482,8 @@ fun SandboxPage(
                     shownApp?.let(onFileAppChange)
                 },
                 updating = updating,
+                overlayRunning = overlayRunning,
+                onToggleOverlay = ::toggleOverlay,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -456,6 +536,8 @@ private fun GameDashboard(
     onUninstall: () -> Unit,
     onFiles: () -> Unit,
     updating: Boolean,
+    overlayRunning: Boolean,
+    onToggleOverlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -463,7 +545,7 @@ private fun GameDashboard(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
     ) {
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -535,31 +617,38 @@ private fun GameDashboard(
             }
         }
 
-        Spacer(Modifier.height(26.dp))
-        Button(
-            onClick = if (app == null) onImport else onLaunch,
-            enabled = if (app == null) !importing else true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp),
-            shape = RoundedCornerShape(8.dp)
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (app == null && importing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-            } else {
-                Text(
-                    text = if (app == null) {
-                        t("sandbox.import_game")
-                    } else {
-                        t("sandbox.launch")
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+            Button(
+                onClick = if (app == null) onImport else onLaunch,
+                enabled = if (app == null) !importing else true,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(58.dp),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                if (app == null && importing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Text(
+                        text = if (app == null) {
+                            t("sandbox.import_apk")
+                        } else {
+                            t("sandbox.launch")
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
+            OverlayToggleButton(running = overlayRunning, onClick = onToggleOverlay)
         }
         Spacer(Modifier.height(10.dp))
         Row(
@@ -608,16 +697,117 @@ private fun GameDashboard(
             }
         }
 
-        Text(
-            text = t("sandbox.dashboard_notice"),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Start
+        Spacer(Modifier.height(26.dp))
+        NoticeCard(
+            items = listOf(
+                t("sandbox.dashboard_notice_1"),
+                t("sandbox.dashboard_notice_2"),
+                t("sandbox.dashboard_notice_3"),
+                t("sandbox.dashboard_notice_4")
+            )
         )
         Spacer(Modifier.height(18.dp))
+    }
+}
+
+/**
+ * @brief 显示启动键右侧的悬浮窗开关。
+ * @param running 悬浮窗当前是否开启。
+ * @param onClick 点击回调。
+ */
+@Composable
+private fun OverlayToggleButton(running: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Surface(
+        modifier = Modifier
+            .size(width = 58.dp, height = 58.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = if (running) {
+                    t("sandbox.overlay_close")
+                } else {
+                    t("sandbox.overlay_open")
+                }
+            },
+        shape = shape,
+        color = if (running) MaterialTheme.colorScheme.surface
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        border = BorderStroke(
+            1.dp,
+            if (running) OverlayBall else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (running) OverlayBall else OverlayBall.copy(alpha = 0.14f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.pcp_logo_dark),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(
+                        if (running) Color.White else OverlayBall
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * @brief 显示圆角卡片形式的注意事项列表。
+ * @param items 注意事项条目。
+ */
+@Composable
+private fun NoticeCard(items: List<String>) {
+    val shape = RoundedCornerShape(22.dp)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = NoticeFill,
+        border = BorderStroke(1.dp, NoticeBorder)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(18.dp)
+        ) {
+            Text(
+                text = t("sandbox.dashboard_notice_title"),
+                modifier = Modifier.fillMaxWidth(),
+                color = NoticeTitle,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Start
+            )
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEach { item ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "•",
+                            color = NoticeBorder,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = item,
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Start
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -629,7 +819,7 @@ private fun EmptyGameIcon(onClick: () -> Unit) {
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .semantics {
-                contentDescription = t("sandbox.import_game")
+                contentDescription = t("sandbox.import_apk")
             },
         contentAlignment = Alignment.Center
     ) {

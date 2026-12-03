@@ -146,8 +146,11 @@ void Encoder::writeNumber(const string& t) {
         double d = std::strtod(t.c_str(), nullptr);
         if (d == 0.0) { u8(0x23); return; }
         auto f = static_cast<float>(d);
-        if (std::isfinite(f) && std::strtod(fmtFloat(f).c_str(), nullptr) == d) { u8(0x22); std::uint32_t x; std::memcpy(&x, &f, 4); u32(x); }
-        else u8(0x42); std::uint64_t x; std::memcpy(&x, &d, 8); u64(x);
+        if (std::isfinite(f) && std::strtod(fmtFloat(f).c_str(), nullptr) == d) { u8(0x22); std::uint32_t x; std::memcpy(&x, &f, 4); u32(x); return; }
+        u8(0x42);
+        std::uint64_t x;
+        std::memcpy(&x, &d, 8);
+        u64(x);
         return;
     }
     errno = 0;

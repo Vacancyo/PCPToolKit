@@ -38,7 +38,10 @@ enum class ExprKind {
     Array,
     Unary,
     Binary,
-    Index
+    Index,
+    Image,
+    Call,
+    Chain
 };
 
 /**
@@ -167,10 +170,67 @@ struct IndexExpr final : Expr {
 };
 
 /**
+ * @brief 内置函数调用表达式节点。
+ */
+struct CallExpr final : Expr {
+
+    /**
+     * @brief 构造函数调用表达式。
+     * @param line 所在行号。
+     * @param name 函数名。
+     * @param args 实参。
+     */
+    CallExpr(int line, std::string name, std::vector<ExprPtr> args)
+        : Expr(line, ExprKind::Call), name(std::move(name)), args(std::move(args)) {}
+    std::string name;
+    std::vector<ExprPtr> args;
+};
+
+/**
+ * @brief 连写比较表达式节点，例如 `0.2 < $x < 0.4` 或 `$x in [1, 2]`。
+ */
+struct ChainExpr final : Expr {
+
+    /**
+     * @brief 构造连写比较表达式。
+     * @param line 所在行号。
+     * @param first 第一个操作数。
+     * @param ops 比较运算符列表。
+     * @param operands 后续操作数，数量与运算符相同。
+     */
+    ChainExpr(int line, ExprPtr first, std::vector<std::string> ops, std::vector<ExprPtr> operands)
+        : Expr(line, ExprKind::Chain),
+          first(std::move(first)),
+          ops(std::move(ops)),
+          operands(std::move(operands)) {}
+    ExprPtr first;
+    std::vector<std::string> ops;
+    std::vector<ExprPtr> operands;
+};
+
+/**
+ * @brief 图像对象引用表达式节点，运行时按名字在变量表里解析。
+ */
+struct ImageExpr final : Expr {
+
+    /**
+     * @brief 构造图像引用表达式。
+     * @param line 所在行号。
+     * @param name 图像对象名（`&` 之后的部分）。
+     */
+    ImageExpr(int line, std::string name) : Expr(line, ExprKind::Image), name(std::move(name)) {}
+    std::string name;
+};
+
+/**
  * @brief 语句语法树节点种类。
  */
 enum class StatementKind {
+    Define,
     Let,
+    Assign,
+    File,
+    Speed,
     Print,
     Wait,
     Vision,
@@ -210,6 +270,87 @@ private:
 
 using StatementPtr = std::unique_ptr<Statement>;
 using Block = std::vector<StatementPtr>;
+
+/**
+ * @brief 修改沙箱应用速度的语句节点。
+ */
+struct SpeedStatement final : Statement {
+
+    /**
+     * @brief 构造变速语句。
+     * @param line 所在行号。
+     * @param value 倍速表达式。
+     */
+    SpeedStatement(int line, ExprPtr value)
+        : Statement(line, StatementKind::Speed), value(std::move(value)) {}
+    ExprPtr value;
+};
+
+/**
+ * @brief 沙箱文件与目录操作种类。
+ */
+enum class FileAction {
+    CreateFile,
+    CreateFolder,
+    DeleteFile,
+    DeleteFolder
+};
+
+/**
+ * @brief 沙箱文件与目录操作语句节点。
+ */
+struct FileStatement final : Statement {
+
+    /**
+     * @brief 构造文件操作语句。
+     * @param line 所在行号。
+     * @param action 操作种类。
+     * @param path 目标路径表达式。
+     * @param text 写入内容表达式，仅创建文件时使用。
+     */
+    FileStatement(int line, FileAction action, ExprPtr path, ExprPtr text = nullptr)
+        : Statement(line, StatementKind::File),
+          action(action),
+          path(std::move(path)),
+          text(std::move(text)) {}
+    FileAction action;
+    ExprPtr path;
+    ExprPtr text;
+};
+
+/**
+ * @brief 变量或数组元素赋值语句节点（不带 `let`）。
+ */
+struct AssignStatement final : Statement {
+
+    /**
+     * @brief 构造赋值语句。
+     * @param line 所在行号。
+     * @param target 赋值目标（变量或数组下标）。
+     * @param value 赋值的值。
+     */
+    AssignStatement(int line, ExprPtr target, ExprPtr value)
+        : Statement(line, StatementKind::Assign), target(std::move(target)), value(std::move(value)) {}
+    ExprPtr target;
+    ExprPtr value;
+};
+
+/**
+ * @brief 图像对象定义语句节点。
+ */
+struct DefineStatement final : Statement {
+
+    /**
+     * @brief 构造图像对象定义语句。
+     * @param line 所在行号。
+     * @param name 图像对象名。
+     * @param text 编码后的模板文本。
+     */
+    DefineStatement(int line, std::string name, std::string text)
+        : Statement(line, StatementKind::Define), name(std::move(name)), text(std::move(text)) {}
+    std::string name;
+    std::string text;
+};
 
 /**
  * @brief 变量赋值语句节点。
@@ -281,6 +422,7 @@ struct VisionStatement final : Statement {
      * @param values 区域坐标表达式。
      * @param timeout 可选超时表达式。
      * @param threshold 可选命中阈值表达式。
+     * @param color 是否比较颜色。
      * @param findAll 是否查找全部匹配。
      */
     VisionStatement(
@@ -290,6 +432,7 @@ struct VisionStatement final : Statement {
         std::vector<ExprPtr> values,
         ExprPtr timeout,
         ExprPtr threshold,
+        bool color,
         bool findAll
     )
         : Statement(line, StatementKind::Vision),
@@ -304,6 +447,7 @@ struct VisionStatement final : Statement {
     std::vector<ExprPtr> values;
     ExprPtr timeout;
     ExprPtr threshold;
+    bool color = false;   ///< 是否比较颜色
     bool findAll;
 };
 

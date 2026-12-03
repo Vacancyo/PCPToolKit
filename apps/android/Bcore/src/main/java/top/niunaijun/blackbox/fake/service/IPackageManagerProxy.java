@@ -189,6 +189,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Intent intent = (Intent) args[0];
             String resolvedType = (String) args[1];
+            if (AppSystemEnv.isHostXiaomiGameService(intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage())) {
+                MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
+                return method.invoke(who, args);
+            }
             int flags = MethodParameterUtils.toInt(args[2]);
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, flags, resolvedType, BlackBoxCore.getUserId());
             if (resolveInfo != null) {
@@ -333,6 +337,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             String packageName = (String) args[0];
+            if (AppSystemEnv.isHostXiaomiGameService(packageName)) {
+                MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
+                return method.invoke(who, args);
+            }
             int flags = MethodParameterUtils.toInt(args[1]);
 
             // Samsung Health SaSDK should not detect the host Samsung Account package unless the
@@ -373,7 +381,16 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             }
             if (AppSystemEnv.isOpenPackage(packageName)) {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
-                return method.invoke(who, args);
+                PackageInfo hostInfo = (PackageInfo) method.invoke(who, args);
+                if (AppSystemEnv.isHostXiaomiGameService(packageName)) {
+                    Log.i("PcpGameService", "Host package version: "
+                            + (hostInfo == null ? "unavailable" : hostInfo.versionName + " (" + hostInfo.versionCode + ")"));
+                }
+                return hostInfo;
+            }
+            if (AppSystemEnv.XIAOMI_GAME_SERVICE_PACKAGE.equals(packageName)) {
+                Log.i("PcpGameService", "getPackageInfo(" + packageName
+                        + ") 沙箱可见=false，SDK 将走本地初始化");
             }
             return null;
         }
@@ -498,6 +515,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             ComponentName componentName = (ComponentName) args[0];
+            if (AppSystemEnv.isHostXiaomiGameService(componentName == null ? null : componentName.getPackageName())) {
+                MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
+                return method.invoke(who, args);
+            }
             int flags = MethodParameterUtils.toInt(args[1]);
             ActivityInfo activityInfo = BlackBoxCore.getBPackageManager().getActivityInfo(componentName, flags, BlackBoxCore.getUserId());
             if (activityInfo != null)
@@ -516,6 +537,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             ComponentName componentName = (ComponentName) args[0];
+            if (AppSystemEnv.isHostXiaomiGameService(componentName == null ? null : componentName.getPackageName())) {
+                MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
+                return method.invoke(who, args);
+            }
             int flags = MethodParameterUtils.toInt(args[1]);
             ServiceInfo serviceInfo = BlackBoxCore.getBPackageManager().getServiceInfo(componentName, flags, BlackBoxCore.getUserId());
             if (serviceInfo != null)
@@ -556,6 +581,10 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             String packageName = (String) args[0];
 
+            if (AppSystemEnv.isHostXiaomiGameService(packageName)) {
+                MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
+                return method.invoke(who, args);
+            }
             int flags = MethodParameterUtils.toInt(args[1]);
 
             if (shouldHideHostSamsungAccountForSamsungHealth(packageName)) {

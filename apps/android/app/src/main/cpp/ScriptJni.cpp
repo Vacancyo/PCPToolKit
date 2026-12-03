@@ -111,13 +111,21 @@ public:
         matchMethod_ = env_->GetMethodID(
             cls_,
             "match",
-            "(Ljava/lang/String;DDDDD)Lcom/pcptoolkit/app/feature/script/MatchResult;"
+            "(Ljava/lang/String;ZDDDDD)Lcom/pcptoolkit/app/feature/script/MatchResult;"
         );
         matchAllMethod_ = env_->GetMethodID(
             cls_,
             "matchAll",
-            "(Ljava/lang/String;DDDDD)[D"
+            "(Ljava/lang/String;ZDDDDD)[D"
         );
+        speedMethod_ = env_->GetMethodID(cls_, "setSpeed", "(D)V");
+        writeMethod_ = env_->GetMethodID(
+            cls_,
+            "writeTextFile",
+            "(Ljava/lang/String;Ljava/lang/String;)V"
+        );
+        folderMethod_ = env_->GetMethodID(cls_, "makeFolder", "(Ljava/lang/String;)V");
+        deleteMethod_ = env_->GetMethodID(cls_, "removePath", "(Ljava/lang/String;Z)V");
         jclass resultClass = env_->FindClass("com/pcptoolkit/app/feature/script/MatchResult");
         if (!resultClass) {
             valid_ = false;
@@ -133,7 +141,8 @@ public:
         valid_ = cancelledMethod_ && nowMethod_ && logMethod_ && sleepMethod_ &&
                  tapMethod_ && swipeMethod_ && matchMethod_ && foundMethod_ &&
                  leftMethod_ && topMethod_ && widthMethod_ && heightMethod_ &&
-                 scoreMethod_ && matchAllMethod_;
+                 scoreMethod_ && matchAllMethod_ && writeMethod_ && folderMethod_ &&
+                 deleteMethod_ && speedMethod_;
     }
 
     /**
@@ -215,20 +224,23 @@ public:
 
     /**
      * @brief 请求 Java 宿主执行模板匹配。
-     * @param assetPath 模板图像资源路径。
+     * @param templateText 编码后的模板文本。
+     * @param color 是否比较颜色。
      * @param region 归一化匹配区域。
      * @return 模板匹配结果。
      */
     pcp::script::MatchResult match(
-        std::string_view assetPath,
+        std::string_view templateText,
+        bool color,
         const pcp::script::NormalizedRect& region,
         double threshold
     ) override {
-        jstring path = jni::toJString(env_, std::string(assetPath));
+        jstring path = jni::toJString(env_, std::string(templateText));
         jobject result = env_->CallObjectMethod(
             host_,
             matchMethod_,
             path,
+            static_cast<jboolean>(color ? JNI_TRUE : JNI_FALSE),
             static_cast<jdouble>(region.left),
             static_cast<jdouble>(region.top),
             static_cast<jdouble>(region.right),
@@ -252,18 +264,65 @@ public:
     }
 
     /**
+     * @brief 请求 Java 宿主修改运行速度。
+     */
+    void setSpeed(double speed) override {
+        env_->CallVoidMethod(host_, speedMethod_, static_cast<jdouble>(speed));
+        check();
+    }
+
+    /**
+     * @brief 请求 Java 宿主写入文本文件。
+     */
+    void writeTextFile(std::string_view path, std::string_view text) override {
+        jstring target = jni::toJString(env_, std::string(path));
+        jstring body = jni::toJString(env_, std::string(text));
+        env_->CallVoidMethod(host_, writeMethod_, target, body);
+        env_->DeleteLocalRef(target);
+        env_->DeleteLocalRef(body);
+        check();
+    }
+
+    /**
+     * @brief 请求 Java 宿主创建文件夹。
+     */
+    void makeFolder(std::string_view path) override {
+        jstring target = jni::toJString(env_, std::string(path));
+        env_->CallVoidMethod(host_, folderMethod_, target);
+        env_->DeleteLocalRef(target);
+        check();
+    }
+
+    /**
+     * @brief 请求 Java 宿主删除文件或文件夹。
+     */
+    void removePath(std::string_view path, bool folder) override {
+        jstring target = jni::toJString(env_, std::string(path));
+        env_->CallVoidMethod(
+            host_,
+            deleteMethod_,
+            target,
+            static_cast<jboolean>(folder ? JNI_TRUE : JNI_FALSE)
+        );
+        env_->DeleteLocalRef(target);
+        check();
+    }
+
+    /**
      * @brief 请求 Java 宿主执行全部模板匹配。
      */
     std::vector<pcp::script::MatchResult> matchAll(
-        std::string_view assetPath,
+        std::string_view templateText,
+        bool color,
         const pcp::script::NormalizedRect& region,
         double threshold
     ) override {
-        jstring path = jni::toJString(env_, std::string(assetPath));
+        jstring path = jni::toJString(env_, std::string(templateText));
         jdoubleArray result = static_cast<jdoubleArray>(env_->CallObjectMethod(
             host_,
             matchAllMethod_,
             path,
+            static_cast<jboolean>(color ? JNI_TRUE : JNI_FALSE),
             static_cast<jdouble>(region.left),
             static_cast<jdouble>(region.top),
             static_cast<jdouble>(region.right),
@@ -325,6 +384,10 @@ private:
     jmethodID swipeMethod_ = nullptr;
     jmethodID matchMethod_ = nullptr;
     jmethodID matchAllMethod_ = nullptr;
+    jmethodID speedMethod_ = nullptr;
+    jmethodID writeMethod_ = nullptr;
+    jmethodID folderMethod_ = nullptr;
+    jmethodID deleteMethod_ = nullptr;
     jclass resultClass_ = nullptr;
     jmethodID foundMethod_ = nullptr;
     jmethodID leftMethod_ = nullptr;

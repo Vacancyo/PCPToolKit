@@ -1,0 +1,2 @@
+C:\msys64\ucrt64\bin\ar.exe qc librton_core.a CMakeFiles/rton_core.dir/src/NumberFormat.cpp.obj CMakeFiles/rton_core.dir/src/Json.cpp.obj CMakeFiles/rton_core.dir/src/Reader.cpp.obj CMakeFiles/rton_core.dir/src/Decoder.cpp.obj CMakeFiles/rton_core.dir/src/Encoder.cpp.obj CMakeFiles/rton_core.dir/src/MD5.cpp.obj CMakeFiles/rton_core.dir/src/Rijndael.cpp.obj CMakeFiles/rton_core.dir/src/Crypto.cpp.obj CMakeFiles/rton_core.dir/src/Converter.cpp.obj
+C:\msys64\ucrt64\bin\ranlib.exe librton_core.a

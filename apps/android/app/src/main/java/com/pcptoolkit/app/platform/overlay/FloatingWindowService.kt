@@ -27,6 +27,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -70,6 +71,9 @@ import com.pcptoolkit.app.feature.script.ScriptEngine
 import com.pcptoolkit.app.feature.script.ScriptEntry
 import com.pcptoolkit.app.feature.script.ScriptException
 import com.pcptoolkit.app.feature.script.ScriptHost
+import java.io.File
+import top.niunaijun.blackbox.core.env.BEnvironment
+import com.pcptoolkit.app.feature.sandbox.SandboxRepository
 import com.pcptoolkit.app.feature.script.ScriptStore
 import com.pcptoolkit.app.feature.script.ScriptVision
 import com.pcptoolkit.app.platform.accessibility.AutomationAccessibilityService
@@ -93,7 +97,7 @@ class FloatingWindowService : Service() {
     private lateinit var windowManager: WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var bubble: TextView? = null
+    private var bubble: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panel: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
@@ -115,8 +119,7 @@ class FloatingWindowService : Service() {
     private var scripts: List<ScriptEntry> = emptyList()
     private var selectedScript: ScriptEntry? = null
     private var scriptThread: Thread? = null
-    private val templateCache = mutableMapOf<String, Bitmap>()
-    private val templatePixels = mutableMapOf<String, IntArray>()
+    private val templateCache = mutableMapOf<String, CachedTemplate>()
     private var screenPixelsCache: IntArray? = null
     private val logLines = mutableListOf<String>()
 
@@ -148,6 +151,7 @@ class FloatingWindowService : Service() {
             return
         }
         addBubble()
+        active = bubble != null
     }
 
     /**
@@ -208,6 +212,7 @@ class FloatingWindowService : Service() {
      * @brief 释放悬浮窗、日志窗口和脚本运行资源。
      */
     override fun onDestroy() {
+        active = false
         cancelRequested = true
         scriptThread?.interrupt()
         bubbleRestore?.let { mainHandler.removeCallbacks(it) }
@@ -225,17 +230,16 @@ class FloatingWindowService : Service() {
     private fun addBubble() {
         if (bubble != null) return
         val size = dp(56)
-        val text = TextView(this).apply {
-            this.text = "PCP"
-            setTextColor(Color.WHITE)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
-            gravity = Gravity.CENTER
-            typeface = Typeface.DEFAULT_BOLD
+        val ball = ImageView(this).apply {
+            setImageResource(R.drawable.pcp_logo_dark)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+            imageTintList = ColorStateList.valueOf(BUBBLE_GLYPH_COLOR)
             elevation = dp(8).toFloat()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xE62563EB.toInt())
-                setStroke(dp(1), 0x99FFFFFF.toInt())
+                setColor(BUBBLE_COLOR)
+                setStroke(dp(1), 0x66FFFFFF)
             }
         }
         val metrics = resources.displayMetrics
@@ -251,10 +255,10 @@ class FloatingWindowService : Service() {
             x = metrics.widthPixels - dp(76)
             y = dp(150)
         }
-        attachDrag(text, params)
+        attachDrag(ball, params)
         runCatching {
-            windowManager.addView(text, params)
-            bubble = text
+            windowManager.addView(ball, params)
+            bubble = ball
             bubbleParams = params
         }.onFailure { stopSelf() }
     }
@@ -1446,7 +1450,8 @@ class FloatingWindowService : Service() {
          * @return 每项按 left、top、width、height、score 排列的相对坐标。
          */
         private fun findMatches(
-            imageAssetPath: String,
+            templateText: String,
+            color: Boolean,
             left: Double,
             top: Double,
             right: Double,
@@ -1454,8 +1459,8 @@ class FloatingWindowService : Service() {
             threshold: Double,
             findAll: Boolean
         ): DoubleArray {
-            val template = templateFor(imageAssetPath)
-                ?: throw IllegalStateException("找不到图像 $imageAssetPath")
+            val template = templateFor(templateText)
+                ?: throw IllegalStateException("模板文本无法解码")
             val (estimatedWidth, estimatedHeight) = gameSize()
             val estimatedLeft =
                 (left * estimatedWidth).roundToInt().coerceIn(0, estimatedWidth)
@@ -1483,7 +1488,7 @@ class FloatingWindowService : Service() {
             if (screenshot == null) {
                 if (now - lastMatchLogAt >= 500) {
                     postStatus(
-                        "识别 ${imageAssetPath.substringAfterLast('/')}：截图暂不可用，继续等待"
+                        "识别 ${templateLabel(templateText)}：截图暂不可用，继续等待"
                     )
                     lastMatchLogAt = now
                 }
@@ -1501,7 +1506,7 @@ class FloatingWindowService : Service() {
                 val regionWidth = regionRight - regionLeft
                 val regionHeight = regionBottom - regionTop
                 if (regionWidth <= 0 || regionHeight <= 0) {
-                    postStatus("识别 ${imageAssetPath.substringAfterLast('/')}：区域无效")
+                    postStatus("识别 ${templateLabel(templateText)}：区域无效")
                     return DoubleArray(0)
                 }
                 val needed = regionWidth * regionHeight
@@ -1520,8 +1525,8 @@ class FloatingWindowService : Service() {
                 val found = if (findAll) {
                     ScriptVision.findAll(
                         template.pixels,
-                        template.bitmap.width,
-                        template.bitmap.height,
+                        template.width,
+                        template.height,
                         screenPixels,
                         regionWidth,
                         regionHeight,
@@ -1529,13 +1534,14 @@ class FloatingWindowService : Service() {
                         0,
                         regionWidth,
                         regionHeight,
-                        threshold
+                        threshold,
+                        color
                     )
                 } else {
                     ScriptVision.find(
                         template.pixels,
-                        template.bitmap.width,
-                        template.bitmap.height,
+                        template.width,
+                        template.height,
                         screenPixels,
                         regionWidth,
                         regionHeight,
@@ -1543,13 +1549,14 @@ class FloatingWindowService : Service() {
                         0,
                         regionWidth,
                         regionHeight,
-                        threshold
+                        threshold,
+                        color
                     )
                 }
                 if (found == null || found.isEmpty()) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastMatchLogAt >= 500) {
-                        postStatus("识别 ${imageAssetPath.substringAfterLast('/')}：未命中")
+                        postStatus("识别 ${templateLabel(templateText)}：未命中")
                         lastMatchLogAt = now
                     }
                     DoubleArray(0)
@@ -1571,7 +1578,7 @@ class FloatingWindowService : Service() {
                         String.format(
                             Locale.US,
                             "识别 %s：命中 %d 个，最高 score=%.3f",
-                            imageAssetPath.substringAfterLast('/'),
+                            templateLabel(templateText),
                             count,
                             bestScore
                         )
@@ -1584,8 +1591,60 @@ class FloatingWindowService : Service() {
             }
         }
 
+        /**
+         * @brief 把脚本路径映射到沙箱目录中的文件。
+         * @param path 以斜杠开头的沙箱路径。
+         * @return 目标文件，路径非法时返回空。
+         */
+        private fun sandboxFile(path: String): File? {
+            val packageName = runCatching {
+                SandboxRepository.getInstalledApp()?.packageName
+            }.getOrNull() ?: return null
+            val roots = listOf(
+                "/data/app" to BEnvironment.getAppDir(packageName),
+                "/data/user/0" to BEnvironment.getDataDir(packageName, 0),
+                "/storage/emulated/0" to BEnvironment.getExternalDataDir(packageName, 0)
+            )
+            for ((prefix, root) in roots) {
+                if (path != prefix && !path.startsWith("$prefix/")) continue
+                val relative = path.removePrefix(prefix).trimStart('/')
+                val directory = runCatching { root.canonicalFile }.getOrNull() ?: return null
+                val target = runCatching { File(directory, relative).canonicalFile }
+                    .getOrNull() ?: return null
+                val inside = target.path == directory.path ||
+                    target.path.startsWith(directory.path + File.separator)
+                return if (inside) target else null
+            }
+            return null
+        }
+
+        override fun setSpeed(speed: Double) {
+            setGameSpeed(speed.toFloat())
+        }
+
+        override fun writeTextFile(path: String, text: String) {
+            val target = sandboxFile(path) ?: return
+            runCatching {
+                target.parentFile?.mkdirs()
+                target.writeText(text, Charsets.UTF_8)
+            }
+        }
+
+        override fun makeFolder(path: String) {
+            val target = sandboxFile(path) ?: return
+            runCatching { target.mkdirs() }
+        }
+
+        override fun removePath(path: String, folder: Boolean) {
+            val target = sandboxFile(path) ?: return
+            runCatching {
+                if (folder) target.deleteRecursively() else if (target.isFile) target.delete()
+            }
+        }
+
         override fun match(
-            imageAssetPath: String,
+            templateText: String,
+            color: Boolean,
             left: Double,
             top: Double,
             right: Double,
@@ -1593,7 +1652,8 @@ class FloatingWindowService : Service() {
             threshold: Double
         ): MatchResult {
             val values = findMatches(
-                imageAssetPath,
+                templateText,
+                color,
                 left,
                 top,
                 right,
@@ -1615,14 +1675,16 @@ class FloatingWindowService : Service() {
         }
 
         override fun matchAll(
-            imageAssetPath: String,
+            templateText: String,
+            color: Boolean,
             left: Double,
             top: Double,
             right: Double,
             bottom: Double,
             threshold: Double
         ): DoubleArray = findMatches(
-            imageAssetPath,
+            templateText,
+            color,
             left,
             top,
             right,
@@ -1635,34 +1697,31 @@ class FloatingWindowService : Service() {
     /**
      * @brief 缓存模板位图及其像素数组。
      */
-    private data class CachedTemplate(val bitmap: Bitmap, val pixels: IntArray)
+    private data class CachedTemplate(val width: Int, val height: Int, val pixels: IntArray)
 
     /**
-     * @brief 读取并缓存模板图像。
-     * @param path 模板图像资源路径。
-     * @return 缓存的模板，读取失败时返回空。
+     * @brief 解码并缓存模板文本。
+     * @param text 模板文本。
+     * @return 缓存的模板，解码失败时返回空。
      */
-    private fun templateFor(path: String): CachedTemplate? {
-        val cached = templateCache[path]
-        val pixels = templatePixels[path]
-        if (cached != null && pixels != null) return CachedTemplate(cached, pixels)
-        val bitmap = runCatching {
-            assets.open(path).use {
-                BitmapFactory.decodeStream(
-                    it,
-                    null,
-                    BitmapFactory.Options().apply {
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
-                    }
-                )
-            }
-        }.getOrNull() ?: return null
-        val data = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(data, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        templateCache[path] = bitmap
-        templatePixels[path] = data
-        return CachedTemplate(bitmap, data)
+    private fun templateFor(text: String): CachedTemplate? {
+        templateCache[text]?.let { return it }
+        val decoded = runCatching { ScriptVision.decodeTemplate(text) }.getOrNull() ?: return null
+        if (decoded.size < 3) return null
+        val width = decoded[0]
+        val height = decoded[1]
+        if (width <= 0 || height <= 0 || decoded.size < 2 + width * height) return null
+        val pixels = decoded.copyOfRange(2, 2 + width * height)
+        return CachedTemplate(width, height, pixels).also { templateCache[text] = it }
     }
+
+    /**
+     * @brief 给状态栏用的模板名。
+     * @param text 模板文本。
+     * @return 截断后的文本。
+     */
+    private fun templateLabel(text: String): String =
+        if (text.isEmpty()) "模板" else text.take(8) + "…"
 
     /**
      * @brief 获取当前显示尺寸。
@@ -1814,6 +1873,21 @@ class FloatingWindowService : Service() {
         private const val SCREENSHOT_MIN_INTERVAL_MS = 350L
         private const val ACTION_STOP_SCRIPT = "com.pcptoolkit.app.STOP_SCRIPT"
         private const val ACTION_CLOSE = "com.pcptoolkit.app.CLOSE_FLOATING"
+
+        /** 悬浮球背景色，取自应用图标底色（ic_pcp_launcher_background）。 */
+        private val BUBBLE_COLOR = 0xFF4F86C6.toInt()
+
+        /** 悬浮球内的品牌图标色，与应用图标前景的白色一致。 */
+        private val BUBBLE_GLYPH_COLOR = 0xFFFFFFFF.toInt()
+
+        @Volatile
+        private var active = false
+
+        /**
+         * @brief 查询悬浮窗服务当前是否在运行。
+         * @return 服务已启动且悬浮球存在时为 true。
+         */
+        fun isRunning(): Boolean = active
 
         /**
          * @brief 启动悬浮窗前台服务。

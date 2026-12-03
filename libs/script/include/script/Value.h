@@ -68,10 +68,10 @@ public:
     /**
      * @brief 构造图像值。
      * @param name 脚本中使用的图像名。
-     * @param assetPath 图像资源路径。
+     * @param templateText 编码后的模板文本。
      * @return 图像值。
      */
-    static Value image(std::string name, std::string assetPath);
+    static Value image(std::string name, std::string templateText);
 
     /**
      * @brief 构造数组值。
@@ -111,10 +111,10 @@ public:
     const std::string& imageName() const { return imageName_; }
 
     /**
-     * @brief 获取图像资源路径。
-     * @return 图像资源路径。
+     * @brief 获取编码后的模板文本。
+     * @return 模板文本。
      */
-    const std::string& assetPath() const { return assetPath_; }
+    const std::string& templateText() const { return templateText_; }
 
     /**
      * @brief 获取数组元素。
@@ -128,16 +128,9 @@ private:
     bool boolean_ = false;
     std::string text_;
     std::string imageName_;
-    std::string assetPath_;
+    std::string templateText_;
     std::shared_ptr<const std::vector<Value>> items_;
 };
-
-/**
- * @brief 把脚本图像对象名转换为图像值。
- * @param objectName 脚本中的图像对象名。
- * @return 图像值。
- */
-Value imageValue(std::string_view objectName);
 
 /**
  * @brief 判断值在条件表达式中是否为真。

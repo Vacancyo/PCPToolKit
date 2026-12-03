@@ -91,6 +91,23 @@ object NativeBridge {
     external fun convert(inputs: Array<String>, outDir: String, recursive: Boolean, mode: Int, key: String, listener: ProgressListener): Int
 
     /**
+     * @brief 请求取消正在进行的热更新转换。
+     */
+    external fun cancelHotUpdate()
+
+    /**
+     * @brief 执行 JSON 与热更新 JSON 的转换。阻塞调用线程。
+     * @param inputs 输入的文件或目录。
+     * @param outDir 输出目录。
+     * @param recursive 输入是目录时，是否递归处理子目录。
+     * @param mode 0 按内容判断；1 热更新转 JSON；2 JSON 转热更新。
+     * @param key 密钥，空串表示使用内置默认密钥。
+     * @param listener 进度回调。
+     * @return 失败的项数。
+     */
+    external fun convertHotUpdate(inputs: Array<String>, outDir: String, recursive: Boolean, mode: Int, key: String, listener: ProgressListener): Int
+
+    /**
      * @brief 请求取消正在进行的转换。
      */
     external fun cancel()

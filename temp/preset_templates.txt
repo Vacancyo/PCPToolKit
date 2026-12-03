@@ -1,0 +1,8 @@
+# 内置模板的编码文本备份（原 PNG 已删除）
+
+define MAIN_DAILY = "NW~e9zpjwdZ^QD9^oneV@bGB9WGRtaO:QNcXo.AzN~._k_BgDn/*a>~q!fXaHgaYYUfQLM^G>vOVf_Y/WNy5@!qdq_ke>ILZ$MFH6Y&-z@!He1UK6-H-<*iW2cK=770=_1C|I19dkbbji^^:Kh3QKjGSKu+c02?I@.Aod7!Z"
+define MAIN_DAILY1 = "2:&i&r^aSZKw2>:cG6!L0GaY&@uf$=Zw~?7@C.RXn83-_%g~4nXflR08UAY-5vz>4+6>5zjeIUD63k97AmX0JmN<%yn@erD$~sp!$cgBc.MFkAMOxqRN-p^>6$!d8v5dx4zgcAN!J8@ClgF%BZckTQn?PJf9.A*q6LW&D6Y25Ki"
+define FRAG_CHANCEZERO = "1Gr-4I/fmboerXYKcORtz$/=bQrJ@T+o&/PEfO$FD26TBdZ=L&Qda^FQGGaeak68w4S48=1u/m=kfdLC?aq!Uonq4=Zf8.w-jTw.oU.RmdDV"
+define FRAG_CHOOSEMODE = "9ETr5msFKoSNMn9xuJfy6:s>JvH9hNx*7b<6Rbg9=8BY5GA1K%aAywG^r<bp0=tJ$UR7nf$nLg-0QeF_+SbA+61:W:?sRS1<.UMLWYdYIfAp/r@EVvh<BHYFoWpaZ%Uz?E.Qr1@@*ABy@V15Ominj%b=v!/.jKQovlq/FkxSm|D?L=2gO"
+define FRAG_CLOSE = "7.OLs&PQNA<EU9Y/KD88zUsS4?w.Ne!2>y/GGg2ej^hm3oRqmmnxKCkk%^J.A~|ciW$+_DzBmV-*WQj5>KsG*Xd5?$r<^p2eIJ4t31*TM<g0e0+URAMOPgUe>%rm28P?AGm1xQPiBy?EfM/sq+AqZsz&8Y%Jz~kC!K7.HfxV?2H_LjQZ/tGLi^NeQOZi3r298c&n0adyS|~Y.Gv5f.G*kU>YCTU=^|3__ViY!rd4:=xbi_Q"
+define FRAG_OPEN = "57X*@Je.c-u+0x4+s9:b1Zn<DEpvrbloU$y+%V%bR5_9DYtdOQXde>3-M%IT~firR/g12p=F:Jv_qQk%6nCds^/|G9OyqtR7+l8?jC~cUqJl!A8la^onzgRwsxAU83B7F4pojpBC2oaWcoj/@?PAdW!V2xcDIwzhdSuYh^LyrV??2L_z2lLbNTsLHX=cQ/MA-lxoe.fIND1xdXYwPTs3KJC8s5>%@pDRp9Cs:8zr56n+eE+MykYl7n@l<f1%r@UVs@WuFrghMKuI_<cRyX>Uhucp!|_o+tzT2ZD/9jWz|ud9K32GM2qg->:+IrgPia-K!oVHk75^>cz6c/~"

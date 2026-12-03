@@ -74,8 +74,35 @@ interface ScriptHost {
     fun swipe(x1: Double, y1: Double, x2: Double, y2: Double, durationMillis: Long)
 
     /**
+     * @brief 修改沙箱内应用的运行速度。
+     * @param speed 倍速。
+     */
+    fun setSpeed(speed: Double)
+
+    /**
+     * @brief 在沙箱目录下写入 UTF-8 文本文件，已存在则覆盖。
+     * @param path 以斜杠开头的沙箱路径。
+     * @param text 文件内容。
+     */
+    fun writeTextFile(path: String, text: String)
+
+    /**
+     * @brief 在沙箱目录下创建文件夹，父目录一并创建。
+     * @param path 以斜杠开头的沙箱路径。
+     */
+    fun makeFolder(path: String)
+
+    /**
+     * @brief 删除沙箱目录下的文件或文件夹。
+     * @param path 以斜杠开头的沙箱路径。
+     * @param folder true 递归删除文件夹，false 只删文件。
+     */
+    fun removePath(path: String, folder: Boolean)
+
+    /**
      * @brief 在归一化屏幕区域中查找模板图像。
-     * @param imageAssetPath 模板图像资源路径。
+     * @param templateText 编码后的模板文本。
+     * @param color 是否比较颜色。
      * @param left 区域左侧坐标。
      * @param top 区域顶部坐标。
      * @param right 区域右侧坐标。
@@ -84,7 +111,8 @@ interface ScriptHost {
      * @return 模板匹配结果。
      */
     fun match(
-        imageAssetPath: String,
+        templateText: String,
+        color: Boolean,
         left: Double,
         top: Double,
         right: Double,
@@ -97,7 +125,8 @@ interface ScriptHost {
      * @return 每个结果按 left、top、width、height、score 排列。
      */
     fun matchAll(
-        imageAssetPath: String,
+        templateText: String,
+        color: Boolean,
         left: Double,
         top: Double,
         right: Double,

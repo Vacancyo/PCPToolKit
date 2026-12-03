@@ -78,6 +78,13 @@ public class ActivityManagerCommonProxy {
             if (intent.getParcelableExtra("_B_|_target_") != null) {
                 return method.invoke(who, args);
             }
+            String explicitPackage = intent.getComponent() != null
+                    ? intent.getComponent().getPackageName() : intent.getPackage();
+            if (AppSystemEnv.isHostXiaomiGameService(explicitPackage)) {
+                launchExternalActivityForResult(intent, args);
+                Slog.i(TAG, "Routing PVZ2 authorization to host game service");
+                return method.invoke(who, args);
+            }
             if (ComponentUtils.isRequestInstall(intent)) {
                 File file = FileProviderHandler.convertFile(BActivityThread.getApplication(), intent.getData());
                 
@@ -250,7 +257,8 @@ public class ActivityManagerCommonProxy {
             String hostPackage = hostResolve.activityInfo.packageName;
             if (hostPackage == null
                     || hostPackage.equals(BlackBoxCore.getHostPkg())
-                    || AppSystemEnv.isOpenPackage(hostPackage)) {
+                    || (AppSystemEnv.isOpenPackage(hostPackage)
+                      && !AppSystemEnv.isHostXiaomiGameService(hostPackage))) {
                 return false;
             }
             Intent bridge = ExternalActivityResultRecord.createBridgeIntent(
@@ -275,6 +283,10 @@ public class ActivityManagerCommonProxy {
                 return;
             }
             if (!AppSystemEnv.isOpenPackage(hostResolve.activityInfo.packageName)) {
+                return;
+            }
+            if (AppSystemEnv.isHostXiaomiGameService(hostResolve.activityInfo.packageName)) {
+                // Keep the task and result routing selected by the Xiaomi login SDK.
                 return;
             }
 

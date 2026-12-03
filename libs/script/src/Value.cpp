@@ -50,11 +50,11 @@ Value Value::string(std::string value) {
     return result;
 }
 
-Value Value::image(std::string name, std::string assetPath) {
+Value Value::image(std::string name, std::string templateText) {
     Value result;
     result.kind_ = Kind::Image;
     result.imageName_ = std::move(name);
-    result.assetPath_ = std::move(assetPath);
+    result.templateText_ = std::move(templateText);
     return result;
 }
 
@@ -63,29 +63,6 @@ Value Value::array(std::vector<Value> items) {
     result.kind_ = Kind::Array;
     result.items_ = std::make_shared<const std::vector<Value>>(std::move(items));
     return result;
-}
-
-Value imageValue(std::string_view objectName) {
-    std::string name(objectName);
-    std::string path = "images/";
-    size_t start = 0;
-    bool first = true;
-    while (start <= name.size()) {
-        const size_t dot = name.find('.', start);
-        const size_t end = dot == std::string::npos ? name.size() : dot;
-        std::string part = name.substr(start, end - start);
-        if (part.empty()) throw std::invalid_argument("Invalid image object: &" + name);
-        std::transform(part.begin(), part.end(), part.begin(), [](unsigned char c) {
-            return static_cast<char>(std::tolower(c));
-        });
-        if (!first) path += '/';
-        path += part;
-        first = false;
-        if (dot == std::string::npos) break;
-        start = dot + 1;
-    }
-    path += ".png";
-    return Value::image(name, path);
 }
 
 bool truthy(const Value& value) {
@@ -179,7 +156,7 @@ bool operator==(const Value& left, const Value& right) {
         case Value::Kind::Bool: return left.boolean() == right.boolean();
         case Value::Kind::Number: return left.number() == right.number();
         case Value::Kind::String: return left.string() == right.string();
-        case Value::Kind::Image: return left.assetPath() == right.assetPath();
+        case Value::Kind::Image: return left.templateText() == right.templateText();
         case Value::Kind::Array: return left.items() == right.items();
     }
     return false;
