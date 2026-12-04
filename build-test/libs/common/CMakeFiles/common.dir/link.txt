@@ -1,2 +1,0 @@
-C:\msys64\ucrt64\bin\ar.exe qc libcommon.a CMakeFiles/common.dir/src/I18n.cpp.obj CMakeFiles/common.dir/src/FileIO.cpp.obj
-C:\msys64\ucrt64\bin\ranlib.exe libcommon.a

@@ -10,50 +10,42 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="7dd309f2-e862-420c-abf6-1803e4d0c772" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/gradle.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/gradle.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/app/BActivityThread.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/app/BActivityThread.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/core/env/AppSystemEnv.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/core/env/AppSystemEnv.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/core/env/Pvz2WebViewCompat.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/core/env/Pvz2WebViewCompat.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/ActivityManagerCommonProxy.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/ActivityManagerCommonProxy.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/IActivityManagerProxy.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/IActivityManagerProxy.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/IPackageManagerProxy.java" beforeDir="false" afterPath="$PROJECT_DIR$/Bcore/src/main/java/top/niunaijun/blackbox/fake/service/IPackageManagerProxy.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/images/fragchallenge/chancezero.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/images/fragchallenge/choosemode.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/images/fragchallenge/close.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/images/fragchallenge/open.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/images/main/daily.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/images/main/daily1.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/lang/en_US.json" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/assets/lang/en_US.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/lang/zh_CN.json" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/assets/lang/zh_CN.json" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/scripts/daily_test.pcs" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/assets/scripts/daily_test.pcs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/assets/scripts/example.pcs" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/assets/scripts/example.pcs" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/cpp/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/cpp/CMakeLists.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/cpp/RtonJni.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/cpp/RtonJni.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/assets/scripts/daily_test.pcs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/assets/scripts/example.pcs" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/assets/scripts/sample.pcs" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/cpp/VisionJni.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/cpp/VisionJni.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/MainActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/MainActivity.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/core/native/NativeBridge.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/core/native/NativeBridge.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/editor/TextEditorPage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/editor/TextEditorPage.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/rton/ConvertViewModel.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/rton/ConvertViewModel.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/rton/RtonPage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/rton/RtonPage.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxFilePage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxFilePage.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxPage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/sandbox/SandboxPage.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptEngine.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptEngine.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ImageEncodePage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ImageEncodePage.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptVision.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptVision.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptsPage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/script/ScriptsPage.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/platform/diagnostics/WebViewLogExporter.kt" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/platform/overlay/FloatingWindowService.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/platform/overlay/FloatingWindowService.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/ui/PcpShell.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/ui/PcpShell.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../../libs/rton/src/Encoder.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/rton/src/Encoder.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../../libs/script/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/CMakeLists.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/Ast.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/Ast.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/bin/script_tests.exe" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/bin/script_tests.exe" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/compiler_depend.internal" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/compiler_depend.internal" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/compiler_depend.make" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/compiler_depend.make" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/Runtime.cpp.obj" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/Runtime.cpp.obj" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/TemplateCodec.cpp.obj" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/TemplateCodec.cpp.obj" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/TemplateCodec.cpp.obj.d" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/TemplateCodec.cpp.obj.d" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/TemplateMatcher.cpp.obj" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/CMakeFiles/script_core.dir/src/TemplateMatcher.cpp.obj" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/libscript_core.a" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/libscript_core.a" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/ScriptTests.cpp.obj" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/ScriptTests.cpp.obj" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/ScriptTests.cpp.obj.d" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/ScriptTests.cpp.obj.d" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/compiler_depend.internal" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/compiler_depend.internal" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/compiler_depend.make" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/compiler_depend.make" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/objects.a" beforeDir="false" afterPath="$PROJECT_DIR$/../../build-test/libs/script/tests/CMakeFiles/script_tests.dir/objects.a" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../docs/script-language.md" beforeDir="false" afterPath="$PROJECT_DIR$/../../docs/script-language.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/hotupdate/src/Converter.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/hotupdate/src/Converter.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/Runtime.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/Runtime.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/Value.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/Value.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../../libs/script/src/Parser.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/Parser.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/TemplateCodec.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/TemplateCodec.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/include/script/TemplateMatcher.h" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/include/script/TemplateMatcher.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../../libs/script/src/Runtime.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/Runtime.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../../libs/script/src/Value.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/Value.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/src/TemplateCodec.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/TemplateCodec.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../libs/script/src/TemplateMatcher.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/src/TemplateMatcher.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../../libs/script/tests/ScriptTests.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../libs/script/tests/ScriptTests.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../temp/build.bat" beforeDir="false" afterPath="$PROJECT_DIR$/../../temp/build.bat" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../temp/preset_templates.txt" beforeDir="false" afterPath="$PROJECT_DIR$/../../temp/preset_templates.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../temp/src/codec.h" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../temp/src/main.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/../../temp/src/main.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../../temp/testdata/daily.template.txt" beforeDir="false" afterPath="$PROJECT_DIR$/../../temp/testdata/daily.template.txt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -63,7 +55,7 @@
   <component name="ClangdSettings">
     <option name="formatViaClangd" value="false" />
   </component>
-  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[PhysicalDevice::serial=AJFF026910006870]" />
+  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[LocalEmulator::path=D:\Tools\Android\.android\.android\avd\Medium_Phone.avd]" />
   <component name="ExternalProjectsData">
     <projectState path="$PROJECT_DIR$">
       <ProjectState />

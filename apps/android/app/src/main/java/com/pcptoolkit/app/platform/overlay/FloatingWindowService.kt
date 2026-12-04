@@ -119,7 +119,10 @@ class FloatingWindowService : Service() {
     private var scripts: List<ScriptEntry> = emptyList()
     private var selectedScript: ScriptEntry? = null
     private var scriptThread: Thread? = null
-    private val templateCache = mutableMapOf<String, CachedTemplate>()
+    private val scaleCache = mutableMapOf<String, Double>()
+
+    @Volatile
+    private var lastContentRect: IntArray? = null
     private var screenPixelsCache: IntArray? = null
     private val logLines = mutableListOf<String>()
 
@@ -1406,9 +1409,14 @@ class FloatingWindowService : Service() {
             val service = AutomationAccessibilityService.instance
                 ?: throw IllegalStateException("无障碍服务未连接")
             val (width, height) = gameSize()
+            val content = lastContentRect
+                ?.takeIf { it[2] <= width && it[3] <= height }
+                ?: contentRectOf(width, height)
+            val contentWidth = content[2] - content[0]
+            val contentHeight = content[3] - content[1]
             if (!service.tapBlocking(
-                    (x * width).toFloat(),
-                    (y * height).toFloat()
+                    (content[0] + x * contentWidth).toFloat(),
+                    (content[1] + y * contentHeight).toFloat()
                 )
             ) {
                 throw IllegalStateException("点击失败")
@@ -1433,11 +1441,16 @@ class FloatingWindowService : Service() {
             val service = AutomationAccessibilityService.instance
                 ?: throw IllegalStateException("无障碍服务未连接")
             val (width, height) = gameSize()
+            val content = lastContentRect
+                ?.takeIf { it[2] <= width && it[3] <= height }
+                ?: contentRectOf(width, height)
+            val contentWidth = content[2] - content[0]
+            val contentHeight = content[3] - content[1]
             if (!service.swipeBlocking(
-                    (x1 * width).toFloat(),
-                    (y1 * height).toFloat(),
-                    (x2 * width).toFloat(),
-                    (y2 * height).toFloat(),
+                    (content[0] + x1 * contentWidth).toFloat(),
+                    (content[1] + y1 * contentHeight).toFloat(),
+                    (content[0] + x2 * contentWidth).toFloat(),
+                    (content[1] + y2 * contentHeight).toFloat(),
                     durationMillis
                 )
             ) {
@@ -1459,8 +1472,10 @@ class FloatingWindowService : Service() {
             threshold: Double,
             findAll: Boolean
         ): DoubleArray {
-            val template = templateFor(templateText)
+            val templateSize = ScriptVision.templateSize(templateText)
                 ?: throw IllegalStateException("模板文本无法解码")
+            val templateWidth = templateSize[0]
+            val templateHeight = templateSize[1]
             val (estimatedWidth, estimatedHeight) = gameSize()
             val estimatedLeft =
                 (left * estimatedWidth).roundToInt().coerceIn(0, estimatedWidth)
@@ -1499,10 +1514,18 @@ class FloatingWindowService : Service() {
                 val screenHeight = screenshot.height
                 gameWidth = screenWidth
                 gameHeight = screenHeight
-                val regionLeft = (left * screenWidth).roundToInt().coerceIn(0, screenWidth)
-                val regionTop = (top * screenHeight).roundToInt().coerceIn(0, screenHeight)
-                val regionRight = (right * screenWidth).roundToInt().coerceIn(0, screenWidth)
-                val regionBottom = (bottom * screenHeight).roundToInt().coerceIn(0, screenHeight)
+                val content = contentRectOf(screenWidth, screenHeight)
+                lastContentRect = content
+                val contentWidth = content[2] - content[0]
+                val contentHeight = content[3] - content[1]
+                val regionLeft = (content[0] + left * contentWidth)
+                    .roundToInt().coerceIn(content[0], content[2])
+                val regionTop = (content[1] + top * contentHeight)
+                    .roundToInt().coerceIn(content[1], content[3])
+                val regionRight = (content[0] + right * contentWidth)
+                    .roundToInt().coerceIn(content[0], content[2])
+                val regionBottom = (content[1] + bottom * contentHeight)
+                    .roundToInt().coerceIn(content[1], content[3])
                 val regionWidth = regionRight - regionLeft
                 val regionHeight = regionBottom - regionTop
                 if (regionWidth <= 0 || regionHeight <= 0) {
@@ -1522,37 +1545,94 @@ class FloatingWindowService : Service() {
                     regionWidth,
                     regionHeight
                 )
-                val found = if (findAll) {
-                    ScriptVision.findAll(
-                        template.pixels,
-                        template.width,
-                        template.height,
-                        screenPixels,
-                        regionWidth,
-                        regionHeight,
-                        0,
-                        0,
-                        regionWidth,
-                        regionHeight,
-                        threshold,
-                        color
-                    )
+
+                // 引擎按 600 设计高统一缩放，UI 尺寸随内容区高度等比变化
+                val scaleKey = templateText + "|" + contentWidth + "x" + contentHeight
+                val referenceHeight = ScriptVision.templateReferenceHeight(templateText)
+                val baseScale = if (referenceHeight > 0) {
+                    contentHeight.toDouble() / referenceHeight
                 } else {
-                    ScriptVision.find(
-                        template.pixels,
-                        template.width,
-                        template.height,
-                        screenPixels,
-                        regionWidth,
-                        regionHeight,
-                        0,
-                        0,
-                        regionWidth,
-                        regionHeight,
-                        threshold,
-                        color
-                    )
+                    1.0
                 }
+                val cachedScale = scaleCache[scaleKey]
+                val candidates = if (cachedScale != null) {
+                    listOf(cachedScale)
+                } else if (referenceHeight > 0) {
+                    // 基准比例附近 + 原生尺寸附近都试，旧模板记录的录制高可能不准
+                    listOf(
+                        baseScale * 0.88,
+                        baseScale * 0.94,
+                        baseScale,
+                        baseScale * 1.06,
+                        baseScale * 1.12,
+                        0.94,
+                        1.0,
+                        1.06
+                    ).filter { it > 0.05 && it < 8.0 }.distinct()
+                } else {
+                    listOf(1.0)
+                }
+
+                var found: DoubleArray? = null
+                var bestScore = -2.0
+                var runnerUp = -2.0
+                var bestScale = baseScale
+                for (scale in candidates) {
+                    val scaledWidth = (templateWidth * scale).roundToInt().coerceAtLeast(1)
+                    val scaledHeight = (templateHeight * scale).roundToInt().coerceAtLeast(1)
+                    if (scaledWidth > regionWidth || scaledHeight > regionHeight) continue
+                    val scaled = templateAt(templateText, scaledWidth, scaledHeight) ?: continue
+                    val result = if (findAll) {
+                        ScriptVision.findAll(
+                            scaled.pixels,
+                            scaled.width,
+                            scaled.height,
+                            screenPixels,
+                            regionWidth,
+                            regionHeight,
+                            0,
+                            0,
+                            regionWidth,
+                            regionHeight,
+                            threshold,
+                            color
+                        )
+                    } else {
+                        ScriptVision.find(
+                            scaled.pixels,
+                            scaled.width,
+                            scaled.height,
+                            screenPixels,
+                            regionWidth,
+                            regionHeight,
+                            0,
+                            0,
+                            regionWidth,
+                            regionHeight,
+                            threshold,
+                            color
+                        )
+                    }
+                    if (result == null || result.isEmpty()) continue
+                    val score = result[4]
+                    if (score > bestScore) {
+                        runnerUp = maxOf(runnerUp, bestScore)
+                        bestScore = score
+                        found = result
+                        bestScale = scale
+                    } else if (score > runnerUp) {
+                        runnerUp = score
+                    }
+                }
+                if (found != null && cachedScale == null) {
+                    // 只有分数明显胜出、或胜出的就是基准比例时才缓存，避免把误命中固化
+                    val ambiguous = runnerUp > -2.0 && bestScore - runnerUp < 0.02
+                    if (!ambiguous || kotlin.math.abs(bestScale - baseScale) < 1e-6) {
+                        if (scaleCache.size > 64) scaleCache.clear()
+                        scaleCache[scaleKey] = bestScale
+                    }
+                }
+
                 if (found == null || found.isEmpty()) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastMatchLogAt >= 500) {
@@ -1700,19 +1780,42 @@ class FloatingWindowService : Service() {
     private data class CachedTemplate(val width: Int, val height: Int, val pixels: IntArray)
 
     /**
-     * @brief 解码并缓存模板文本。
-     * @param text 模板文本。
-     * @return 缓存的模板，解码失败时返回空。
+     * @brief 按 4:3 内容区规则算出内容矩形。
+     * @param width 截图宽度。
+     * @param height 截图高度。
+     * @return [left, top, right, bottom]。
      */
-    private fun templateFor(text: String): CachedTemplate? {
-        templateCache[text]?.let { return it }
-        val decoded = runCatching { ScriptVision.decodeTemplate(text) }.getOrNull() ?: return null
+    private fun contentRectOf(width: Int, height: Int): IntArray {
+        val targetAspect = 4.0 / 3.0
+        if (width.toDouble() / height >= targetAspect) {
+            return intArrayOf(0, 0, width, height)
+        }
+        val contentHeight = (width / targetAspect).roundToInt().coerceIn(1, height)
+        val top = (height - contentHeight) / 2
+        return intArrayOf(0, top, width, top + contentHeight)
+    }
+
+    /**
+     * @brief 按指定尺寸解码模板文本。
+     * @param text 模板文本。
+     * @param width 目标宽度。
+     * @param height 目标高度。
+     * @return 模板，失败时返回空。
+     */
+    private fun templateAt(text: String, width: Int, height: Int): CachedTemplate? {
+        val decoded = runCatching {
+            ScriptVision.decodeTemplateScaled(text, width, height)
+        }.getOrNull() ?: return null
         if (decoded.size < 3) return null
-        val width = decoded[0]
-        val height = decoded[1]
-        if (width <= 0 || height <= 0 || decoded.size < 2 + width * height) return null
-        val pixels = decoded.copyOfRange(2, 2 + width * height)
-        return CachedTemplate(width, height, pixels).also { templateCache[text] = it }
+        val decodedWidth = decoded[0]
+        val decodedHeight = decoded[1]
+        if (decodedWidth <= 0 || decodedHeight <= 0 ||
+            decoded.size < 2 + decodedWidth * decodedHeight
+        ) {
+            return null
+        }
+        val pixels = decoded.copyOfRange(2, 2 + decodedWidth * decodedHeight)
+        return CachedTemplate(decodedWidth, decodedHeight, pixels)
     }
 
     /**

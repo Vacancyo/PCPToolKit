@@ -165,8 +165,6 @@ public:
      * @param image 模板图像。
      * @return 可供匹配使用的预处理模板。
      */
-    Template prepare(const RgbaImage& image) const;
-
     /**
      * @brief 校验模板图像并按灰度或彩色生成采样数据。
      * @param image 模板图像。

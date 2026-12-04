@@ -32,10 +32,6 @@ constexpr int kAlphaThreshold = 32;
 
 }  // namespace
 
-TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image) const {
-    return prepare(image, false);
-}
-
 TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image, bool color) const {
     if (image.width <= 0 || image.height <= 0 ||
         image.pixels.size() < static_cast<size_t>(image.width) * image.height) {
@@ -74,9 +70,9 @@ TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image, bool 
     std::array<double, 3> sums{};
     std::array<double, 3> sumSquares{};
     for (const Sample& sample : samples) {
-        const double values[3] = {sample.gray, sample.red, sample.green};
+        const double values[3] = {sample.red, sample.green, sample.blue};
         for (int c = 0; c < channels; c++) {
-            const double value = color ? values[c + 1] : values[0];
+            const double value = color ? values[c] : sample.gray;
             sums[static_cast<size_t>(c)] += value;
             sumSquares[static_cast<size_t>(c)] += value * value;
         }
@@ -308,10 +304,11 @@ double TemplateMatcher::scoreAt(
     int top
 ) const {
     const double count = static_cast<double>(image.samples_.size());
-    double n = 0.0;
-    std::array<double, 3> sum{};
-    std::array<double, 3> sumSquares{};
-    std::array<double, 3> cross{};
+    std::array<double, 3> sx{};
+    std::array<double, 3> sy{};
+    std::array<double, 3> sxx{};
+    std::array<double, 3> syy{};
+    std::array<double, 3> sxy{};
     const bool color = image.channels_ > 1;
     const size_t planeSize = search.gray.size();
     for (const Sample& sample : image.samples_) {
@@ -319,10 +316,11 @@ double TemplateMatcher::scoreAt(
             static_cast<size_t>(top + sample.y) * search.width + left + sample.x;
         if (!color) {
             const double value = search.gray[offset];
-            n += 1.0;
-            sum[0] += value;
-            sumSquares[0] += value * value;
-            cross[0] += value * sample.gray;
+            sx[0] += value;
+            sxx[0] += value * value;
+            sy[0] += sample.gray;
+            syy[0] += sample.gray * sample.gray;
+            sxy[0] += value * sample.gray;
             continue;
         }
         const int screenValues[3] = {
@@ -333,26 +331,31 @@ double TemplateMatcher::scoreAt(
         const double templateValues[3] = {sample.red, sample.green, sample.blue};
         for (int c = 0; c < 3; c++) {
             const double value = screenValues[c];
-            n += 1.0;
-            sum[static_cast<size_t>(c)] += value;
-            sumSquares[static_cast<size_t>(c)] += value * value;
-            cross[static_cast<size_t>(c)] += value * templateValues[c];
+            const double target = templateValues[c];
+            const size_t index = static_cast<size_t>(c);
+            sx[index] += value;
+            sxx[index] += value * value;
+            sy[index] += target;
+            syy[index] += target * target;
+            sxy[index] += value * target;
         }
     }
 
     double numerator = 0.0;
-    double denominator = 0.0;
+    double varianceX = 0.0;
+    double varianceY = 0.0;
     const int channels = color ? 3 : 1;
     for (int c = 0; c < channels; c++) {
         const size_t index = static_cast<size_t>(c);
-        numerator += n * cross[index] - sum[index] * image.sums_[index];
-        denominator +=
-            (n * sumSquares[index] - sum[index] * sum[index]) *
-            (n * image.sumSquares_[index] - image.sums_[index] * image.sums_[index]);
+        numerator += count * sxy[index] - sx[index] * sy[index];
+        varianceX += count * sxx[index] - sx[index] * sx[index];
+        varianceY += count * syy[index] - sy[index] * sy[index];
     }
-    (void)count;
-    const double root = std::sqrt(std::max(0.0, denominator));
-    return root < 1e-9 ? 0.0 : numerator / root;
+    const double den = std::sqrt(std::max(0.0, varianceX) * std::max(0.0, varianceY));
+    if (den < 1e-9) {
+        return std::fabs(sx[0] - sy[0]) < count * 8 ? 1.0 : 0.0;
+    }
+    return numerator / den;
 }
 
 int TemplateMatcher::gray(std::uint32_t pixel) {

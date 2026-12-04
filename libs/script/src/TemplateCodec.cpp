@@ -22,8 +22,12 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <vector>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
 
 namespace pcp::script {
 
@@ -31,7 +35,7 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
-/** 81 个安全 ASCII 字符。 */
+/** 81 个安全 ASCII 字符，前四个同时用作格式版本。 */
 const std::string kAlpha =
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!$%&*+-./:<=>?@^_|~";
 
@@ -43,6 +47,12 @@ constexpr int kAlphaThreshold = 32;
 
 /** 通道数量上限。 */
 constexpr int kMaxChannels = 3;
+
+/** 进制转换的分块基数：81^5 < 2^32。 */
+constexpr std::uint64_t kDigitBase = 3486784401ull;
+
+/** 录制高度的量化桶，索引 1..N 写入文本；不在表内用 255 加字面量。 */
+const int kHeightBuckets[] = {600, 720, 800, 1080, 1200, 1440, 1600, 1920, 2160, 2400, 2560, 3200};
 
 /**
  * @brief 灰度换算，与 TemplateMatcher::gray 一致。
@@ -188,12 +198,6 @@ struct Dec {
 
 /**
  * @brief 预测遍历（编码/解码共用），掩码外的像素直接跳过。
- * @param sw 缩略图宽。
- * @param sh 缩略图高。
- * @param L 灰度级数。
- * @param mask 不透明掩码。
- * @param f 每个有效位置的回调，返回该位置的量化值。
- * @return 量化值数组。
  */
 template <class F>
 std::vector<int> walk(int sw, int sh, int L, const std::vector<std::uint8_t>& mask, F f) {
@@ -221,53 +225,76 @@ std::vector<int> walk(int sw, int sh, int L, const std::vector<std::uint8_t>& ma
 }
 
 /**
- * @brief 字节串转 81 进制文本（对整个字节串做精确进制转换）。
- * @param b 字节串。
- * @return 文本。
+ * @brief 按 81^5 分块把字节串转成 81 进制文本。
  */
-std::string toText(const Bytes& b) {
-    const int R = int(kAlpha.size());
+std::string toText(const Bytes& bytes) {
     std::string out;
-    std::vector<int> v(b.begin(), b.end());
-    while (!v.empty()) {
-        int rem = 0;
-        std::vector<int> nv;
-        for (int x : v) {
-            int cur = rem * 256 + x;
-            int d = cur / R;
-            rem = cur % R;
-            if (!nv.empty() || d) nv.push_back(d);
+    std::vector<std::uint32_t> limbs;  // 小端 32 位
+    for (std::uint8_t b : bytes) {
+        std::uint64_t carry = b;
+        for (auto& limb : limbs) {
+            const std::uint64_t value = std::uint64_t(limb) * 256u + carry;
+            limb = static_cast<std::uint32_t>(value & 0xFFFFFFFFu);
+            carry = value >> 32;
         }
-        out += kAlpha[rem];
-        v.swap(nv);
+        if (carry) limbs.push_back(static_cast<std::uint32_t>(carry));
+    }
+    while (!limbs.empty()) {
+        std::uint64_t rem = 0;
+        for (size_t i = limbs.size(); i-- > 0;) {
+            const std::uint64_t value = (rem << 32) | limbs[i];
+            limbs[i] = static_cast<std::uint32_t>(value / kDigitBase);
+            rem = value % kDigitBase;
+        }
+        while (!limbs.empty() && limbs.back() == 0) limbs.pop_back();
+        for (int i = 0; i < 5; i++) {
+            out += kAlpha[rem % 81];
+            rem /= 81;
+            if (limbs.empty() && rem == 0) break;
+        }
     }
     std::reverse(out.begin(), out.end());
     return out;
 }
 
 /**
- * @brief 81 进制文本转字节串。
- * @param s 文本。
- * @return 字节串。
+ * @brief 把 81 进制文本还原成字节串。
  */
-Bytes fromText(const std::string& s) {
-    const int R = int(kAlpha.size());
-    std::vector<int> num;
-    for (char ch : s) {
-        size_t pos = kAlpha.find(ch);
-        if (pos == std::string::npos) throw std::invalid_argument("invalid template text");
-        int carry = int(pos);
-        for (auto& limb : num) {
-            int cur = limb * R + carry;
-            limb = cur & 255;
-            carry = cur >> 8;
+Bytes fromText(const std::string& text) {
+    std::vector<std::uint32_t> limbs;  // 小端，基数 81^5
+    size_t index = 0;
+    while (index < text.size()) {
+        std::uint64_t chunk = 0;
+        int count = 0;
+        for (; count < 5 && index < text.size(); ++count, ++index) {
+            const size_t pos = kAlpha.find(text[index]);
+            if (pos == std::string::npos) throw std::invalid_argument("invalid template text");
+            chunk = chunk * 81 + pos;
         }
-        while (carry) {
-            num.push_back(carry & 255);
-            carry >>= 8;
+        // 处理不足 5 位的最后一组：补乘权重
+        std::uint64_t weight = 1;
+        for (int i = 0; i < count; i++) weight *= 81;
+        std::uint64_t value = chunk;
+        for (auto& limb : limbs) {
+            const std::uint64_t current = std::uint64_t(limb) * weight + value;
+            limb = static_cast<std::uint32_t>(current & 0xFFFFFFFFu);
+            value = current >> 32;
         }
+        if (value) limbs.push_back(static_cast<std::uint32_t>(value));
     }
-    return Bytes(num.rbegin(), num.rend());
+    Bytes out;
+    while (!limbs.empty()) {
+        std::uint32_t rem = 0;
+        for (size_t i = limbs.size(); i-- > 0;) {
+            const std::uint64_t value = (std::uint64_t(rem) << 32) | limbs[i];
+            limbs[i] = static_cast<std::uint32_t>(value / 256u);
+            rem = static_cast<std::uint32_t>(value % 256u);
+        }
+        while (!limbs.empty() && limbs.back() == 0) limbs.pop_back();
+        out.push_back(static_cast<std::uint8_t>(rem));
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
 }
 
 void putVar(Bytes& o, int v) {
@@ -288,6 +315,36 @@ int getVar(const Bytes& b, size_t& p) {
     return v | (b[p++] << sh);
 }
 
+/**
+ * @brief 把录制高度压成 1 字节桶。
+ */
+void putReferenceHeight(Bytes& o, int height) {
+    for (size_t i = 0; i < std::size(kHeightBuckets); i++) {
+        if (kHeightBuckets[i] == height) {
+            o.push_back(static_cast<std::uint8_t>(i + 1));
+            return;
+        }
+    }
+    if (height <= 0) {
+        o.push_back(0);
+        return;
+    }
+    o.push_back(255);
+    putVar(o, height);
+}
+
+/**
+ * @brief 读取录制高度。
+ */
+int readReferenceHeight(const Bytes& b, size_t& p) {
+    if (p >= b.size()) throw std::invalid_argument("truncated template text");
+    const int code = b[p++];
+    if (code == 0) return 0;
+    if (code == 255) return getVar(b, p);
+    if (code > static_cast<int>(std::size(kHeightBuckets))) return 0;
+    return kHeightBuckets[code - 1];
+}
+
 /** 分层图像：彩色时 3 个通道，灰度时 1 个。 */
 struct Layers {
     int w = 0, h = 0;
@@ -299,9 +356,6 @@ struct Layers {
 
 /**
  * @brief 把图像拆成 1 或 3 个通道。
- * @param img 图像。
- * @param color 是否保留颜色。
- * @return 分层图像。
  */
 Layers toLayers(const RgbaImage& img, bool color) {
     Layers r;
@@ -320,75 +374,298 @@ Layers toLayers(const RgbaImage& img, bool color) {
     return r;
 }
 
+/** 缩略图：一次下采样，三种灰度级共用。 */
+struct Thumb {
+    int w = 0, h = 0;
+    std::array<std::vector<double>, kMaxChannels> v;
+    std::vector<std::uint8_t> mask;
+};
+
 /**
- * @brief 把文本解码成原始尺寸的分层图像。
- * @param txt 模板文本。
- * @return 分层图像。
+ * @brief 按最长边生成缩略图。
  */
-Layers decodeLayers(const std::string& txt) {
-    Bytes b = fromText(txt);
-    size_t p = 0;
-    int w = getVar(b, p), h = getVar(b, p);
-    if (p + 2 > b.size() || w <= 0 || h <= 0) throw std::invalid_argument("invalid template text");
-    std::uint16_t pk = std::uint16_t(b[p] | (b[p + 1] << 8));
-    p += 2;
-    int sw = (pk & 63) + 1, sh = ((pk >> 6) & 63) + 1, L = kLevels[(pk >> 12) & 3];
-    bool hasMask = (pk >> 14) & 1;
-    bool color = (pk >> 15) & 1;
+Thumb makeThumb(const Layers& g, int side) {
+    Thumb t;
+    const double scale = std::min(1.0, double(side) / std::max(g.w, g.h));
+    t.w = std::clamp(int(std::lround(g.w * scale)), 1, 64);
+    t.h = std::clamp(int(std::lround(g.h * scale)), 1, 64);
+    const size_t size = size_t(t.w) * t.h;
+    for (int c = 0; c < g.channels; c++) t.v[c].assign(size, 0.0);
+    t.mask.assign(size, 0);
+    for (int sy = 0; sy < t.h; sy++)
+        for (int sx = 0; sx < t.w; sx++) {
+            const int y0 = sy * g.h / t.h;
+            const int y1 = std::max(y0 + 1, (sy + 1) * g.h / t.h);
+            const int x0 = sx * g.w / t.w;
+            const int x1 = std::max(x0 + 1, (sx + 1) * g.w / t.w);
+            std::array<double, kMaxChannels> sums{};
+            int count = 0, total = 0;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) {
+                    ++total;
+                    const size_t i = size_t(y) * g.w + x;
+                    if (!g.opaque[i]) continue;
+                    ++count;
+                    for (int c = 0; c < g.channels; c++) sums[c] += g.v[c][i];
+                }
+            const size_t k = size_t(sy) * t.w + sx;
+            if (count > 0 && count * 2 >= total) {
+                t.mask[k] = 1;
+                for (int c = 0; c < g.channels; c++) t.v[c][k] = sums[c] / count;
+            }
+        }
+    if (!g.anyTransparent) std::fill(t.mask.begin(), t.mask.end(), 1);
+    return t;
+}
+
+/**
+ * @brief 把掩码按行程编码写入。
+ */
+void encodeMask(Enc& e, const std::vector<std::uint8_t>& mask) {
+    Model valueModel(2);
+    Model runModel(16);
+    Model runExtra(64);
+    size_t i = 0;
+    while (i < mask.size()) {
+        const std::uint8_t value = mask[i];
+        size_t run = 1;
+        while (i + run < mask.size() && mask[i + run] == value) ++run;
+        if (std::getenv("PCP_MASK_DEBUG")) {
+            std::fprintf(stderr, "[enc] run value=%d len=%zu\n", int(value), run);
+        }
+        e.enc(valueModel, value);
+        const int shortRun = static_cast<int>(std::min<size_t>(run, 15));
+        e.enc(runModel, shortRun);
+        if (shortRun == 15) {
+            size_t extra = run - 15;
+            int chunk = 0;
+            do {
+                chunk = static_cast<int>(std::min<size_t>(extra, 63));
+                e.enc(runExtra, chunk);
+                extra -= static_cast<size_t>(chunk);
+            } while (chunk == 63);
+        }
+        i += run;
+    }
+}
+
+/**
+ * @brief 读取行程编码的掩码。
+ */
+std::vector<std::uint8_t> decodeMask(Dec& d, size_t size) {
+    const bool debug = std::getenv("PCP_MASK_DEBUG") != nullptr;
+    Model valueModel(2);
+    Model runModel(16);
+    Model runExtra(64);
+    std::vector<std::uint8_t> mask;
+    mask.reserve(size);
+    while (mask.size() < size) {
+        const std::uint8_t value = static_cast<std::uint8_t>(d.dec(valueModel));
+        size_t run = static_cast<size_t>(d.dec(runModel));
+        if (run == 15) {
+            for (;;) {
+                const int chunk = d.dec(runExtra);
+                run += static_cast<size_t>(chunk);
+                if (chunk < 63) break;
+            }
+        }
+        if (run == 0) run = 1;
+        if (debug) std::fprintf(stderr, "[dec] run value=%d len=%zu size=%zu\n", int(value), run, mask.size());
+        for (size_t i = 0; i < run && mask.size() < size; i++) mask.push_back(value);
+    }
+    return mask;
+}
+
+/**
+ * @brief 把缩略图编码成带版本字符的文本。
+ */
+Thumb encodeThumb(
+    const Thumb& t,
+    int imageWidth,
+    int imageHeight,
+    int lvl,
+    bool color,
+    int referenceHeight,
+    std::string* textOut) {
+    const int L = kLevels[lvl];
     const int channels = color ? 3 : 1;
-    if (p + 2 * channels > b.size()) throw std::invalid_argument("invalid template text");
+    const bool hasMask = std::find(t.mask.begin(), t.mask.end(), 0) != t.mask.end();
 
     std::array<int, kMaxChannels> lo{}, hi{};
+    std::array<std::vector<int>, kMaxChannels> quantized;
     for (int c = 0; c < channels; c++) {
-        lo[c] = b[p++];
-        hi[c] = b[p++];
+        int min = 255, max = 0;
+        for (size_t i = 0; i < t.mask.size(); i++) {
+            if (!t.mask[i]) continue;
+            min = std::min(min, int(t.v[c][i]));
+            max = std::max(max, int(std::lround(t.v[c][i])));
+        }
+        lo[c] = min;
+        hi[c] = max;
+        quantized[c].assign(t.mask.size(), 0);
+        for (size_t i = 0; i < t.mask.size(); i++) {
+            if (!t.mask[i]) continue;
+            quantized[c][i] = max == min
+                ? 0
+                : std::clamp(int(std::lround((t.v[c][i] - min) * (L - 1.0) / (max - min))),
+                             0, L - 1);
+        }
     }
 
-    Dec d(b.data() + p, b.size() - p);
-    std::vector<std::uint8_t> mask(size_t(sw) * sh, 1);
-    if (hasMask) {
-        std::vector<Model> MM(4, Model(2));
-        for (int y = 0; y < sh; y++)
-            for (int x = 0; x < sw; x++) {
-                int i = y * sw + x;
-                int ctx = (x ? mask[i - 1] : 1) + 2 * (y ? mask[i - sw] : 1);
-                mask[i] = std::uint8_t(d.dec(MM[ctx]));
-            }
+    Bytes payload;
+    putVar(payload, imageWidth);
+    putVar(payload, imageHeight);
+    putReferenceHeight(payload, referenceHeight);
+    payload.push_back(static_cast<std::uint8_t>((t.w - 1) | ((lvl & 3) << 6)));
+    payload.push_back(static_cast<std::uint8_t>(t.h - 1));
+    for (int c = 0; c < channels; c++) {
+        payload.push_back(static_cast<std::uint8_t>(lo[c]));
+        payload.push_back(static_cast<std::uint8_t>(hi[c]));
     }
 
-    std::array<std::vector<double>, kMaxChannels> sg;
+    Enc e;
+    if (hasMask) encodeMask(e, t.mask);
     for (int c = 0; c < channels; c++) {
-        std::vector<Model> M(4, Model(L));
+        std::vector<Model> models(4, Model(L));
+        walk(t.w, t.h, L, t.mask, [&](int i, int pred, int ctx) {
+            e.enc(models[ctx], ((quantized[c][i] - pred) % L + L) % L);
+            return quantized[c][i];
+        });
+    }
+    const Bytes body = e.finish();
+    payload.insert(payload.end(), body.begin(), body.end());
+
+    // 版本字符：0 灰度无掩码 / 1 灰度带掩码 / 2 彩色无掩码 / 3 彩色带掩码
+    const int version = (color ? 2 : 0) + (hasMask ? 1 : 0);
+    *textOut = std::string(1, kAlpha[static_cast<size_t>(version)]) + toText(payload);
+
+    // 返回量化再反量化后的缩略图，用于粗筛评分
+    Thumb rebuilt;
+    rebuilt.w = t.w;
+    rebuilt.h = t.h;
+    rebuilt.mask = t.mask;
+    for (int c = 0; c < channels; c++) {
+        rebuilt.v[c].resize(t.mask.size());
+        for (size_t i = 0; i < t.mask.size(); i++) {
+            rebuilt.v[c][i] = lo[c] + quantized[c][i] * (hi[c] - lo[c]) / double(L - 1);
+        }
+    }
+    return rebuilt;
+}
+
+/**
+ * @brief 模板文本头部。
+ */
+struct Header {
+    int w = 0;
+    int h = 0;
+    int referenceHeight = 0;
+    bool color = false;
+    bool hasMask = false;
+    int lvl = 0;
+    int thumbWidth = 0;
+    int thumbHeight = 0;
+    size_t payloadOffset = 0;
+};
+
+/**
+ * @brief 解析模板文本的版本字符与头部。
+ */
+std::optional<Header> readHeader(const std::string& text) {
+    if (text.size() < 2) return std::nullopt;
+    const size_t version = kAlpha.find(text[0]);
+    if (version == std::string::npos || version > 3) return std::nullopt;
+    try {
+        const Bytes payload = fromText(text.substr(1));
+        size_t p = 0;
+        Header header;
+        header.color = (version & 2) != 0;
+        header.hasMask = (version & 1) != 0;
+        header.w = getVar(payload, p);
+        header.h = getVar(payload, p);
+        header.referenceHeight = readReferenceHeight(payload, p);
+        if (p + 2 > payload.size()) return std::nullopt;
+        const int first = payload[p++];
+        const int second = payload[p++];
+        header.lvl = (first >> 6) & 3;
+        header.thumbWidth = (first & 63) + 1;
+        header.thumbHeight = second + 1;
+        if (header.w <= 0 || header.h <= 0 || header.lvl > 2) return std::nullopt;
+        header.payloadOffset = p;
+        return header;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+/**
+ * @brief 把文本解码成原始（或指定）尺寸的分层图像。
+ */
+Layers decodeLayers(const std::string& text, int targetWidth, int targetHeight) {
+    const auto header = readHeader(text);
+    if (!header) throw std::invalid_argument("invalid template text");
+    const Bytes payload = fromText(text.substr(1));
+    const int channels = header->color ? 3 : 1;
+    const int sw = header->thumbWidth;
+    const int sh = header->thumbHeight;
+    const int L = kLevels[header->lvl];
+    size_t p = header->payloadOffset;
+
+    std::array<int, kMaxChannels> lo{}, hi{};
+    if (p + static_cast<size_t>(2 * channels) > payload.size()) {
+        throw std::invalid_argument("invalid template text");
+    }
+    for (int c = 0; c < channels; c++) {
+        lo[c] = payload[p++];
+        hi[c] = payload[p++];
+    }
+
+    Dec d(payload.data() + p, payload.size() - p);
+    std::vector<std::uint8_t> mask;
+    if (header->hasMask) {
+        mask = decodeMask(d, size_t(sw) * sh);
+    } else {
+        mask.assign(size_t(sw) * sh, 1);
+    }
+
+    std::array<std::vector<double>, kMaxChannels> thumb;
+    for (int c = 0; c < channels; c++) {
+        std::vector<Model> models(4, Model(L));
         auto q = walk(sw, sh, L, mask,
-                      [&](int, int pred, int ctx) { return (pred + d.dec(M[ctx])) % L; });
-        sg[c].resize(q.size());
+                      [&](int, int pred, int ctx) { return (pred + d.dec(models[ctx])) % L; });
+        thumb[c].resize(q.size());
         for (size_t i = 0; i < q.size(); i++) {
-            sg[c][i] = lo[c] + q[i] * (hi[c] - lo[c]) / double(L - 1);
+            thumb[c][i] = lo[c] + q[i] * (hi[c] - lo[c]) / double(L - 1);
         }
     }
 
     Layers out;
-    out.w = w;
-    out.h = h;
+    out.w = targetWidth > 0 ? targetWidth : header->w;
+    out.h = targetHeight > 0 ? targetHeight : header->h;
     out.channels = channels;
-    const size_t count = size_t(w) * h;
+    const size_t count = size_t(out.w) * out.h;
     for (int c = 0; c < channels; c++) out.v[c].resize(count);
     out.opaque.resize(count);
-    for (int y = 0; y < h; y++) {
-        double fyValue = std::clamp((y + 0.5) * sh / h - 0.5, 0.0, sh - 1.0);
-        int y0 = int(fyValue), y1 = std::min(y0 + 1, sh - 1);
-        double fy = fyValue - y0;
-        for (int x = 0; x < w; x++) {
-            double fxValue = std::clamp((x + 0.5) * sw / w - 0.5, 0.0, sw - 1.0);
-            int x0 = int(fxValue), x1 = std::min(x0 + 1, sw - 1);
-            double fx = fxValue - x0;
-            const size_t i = size_t(y) * w + x;
+    for (int y = 0; y < out.h; y++) {
+        const double fyValue = std::clamp((y + 0.5) * sh / out.h - 0.5, 0.0, sh - 1.0);
+        const int y0 = int(fyValue);
+        const int y1 = std::min(y0 + 1, sh - 1);
+        const double fy = fyValue - y0;
+        for (int x = 0; x < out.w; x++) {
+            const double fxValue = std::clamp((x + 0.5) * sw / out.w - 0.5, 0.0, sw - 1.0);
+            const int x0 = int(fxValue);
+            const int x1 = std::min(x0 + 1, sw - 1);
+            const double fx = fxValue - x0;
+            const size_t i = size_t(y) * out.w + x;
             for (int c = 0; c < channels; c++) {
-                double t = (sg[c][y0 * sw + x0] * (1 - fx) + sg[c][y0 * sw + x1] * fx) * (1 - fy) +
-                           (sg[c][y1 * sw + x0] * (1 - fx) + sg[c][y1 * sw + x1] * fx) * fy;
+                const double t = (thumb[c][y0 * sw + x0] * (1 - fx) +
+                                  thumb[c][y0 * sw + x1] * fx) * (1 - fy) +
+                                 (thumb[c][y1 * sw + x0] * (1 - fx) +
+                                  thumb[c][y1 * sw + x1] * fx) * fy;
                 out.v[c][i] = std::clamp(int(std::lround(t)), 0, 255);
             }
-            out.opaque[i] = mask[std::min(sh - 1, y * sh / h) * sw + std::min(sw - 1, x * sw / w)];
+            out.opaque[i] =
+                mask[std::min(sh - 1, y * sh / out.h) * sw + std::min(sw - 1, x * sw / out.w)];
         }
     }
     return out;
@@ -396,8 +673,6 @@ Layers decodeLayers(const std::string& txt) {
 
 /**
  * @brief 分层图像还原成 RGBA。
- * @param g 分层图像。
- * @return 图像。
  */
 RgbaImage toRgba(const Layers& g) {
     std::vector<std::uint32_t> pixels(g.v[0].size());
@@ -413,132 +688,84 @@ RgbaImage toRgba(const Layers& g) {
 }
 
 /**
- * @brief 按指定尺寸与灰度级数编码一次。
- * @param g 分层图像。
- * @param side 缩略图最长边。
- * @param lvl 灰度级数下标。
- * @return 文本。
+ * @brief 采样点集合，避免每次打分都重新遍历原图。
  */
-std::string encodeAt(const Layers& g, int side, int lvl) {
-    const int w = g.w, h = g.h, L = kLevels[lvl];
-    const int channels = g.channels;
-    double sc = std::min(1.0, double(side) / std::max(w, h));
-    int sw = std::clamp(int(std::lround(w * sc)), 1, 64);
-    int sh = std::clamp(int(std::lround(h * sc)), 1, 64);
-    const size_t size = size_t(sw) * sh;
+struct Sampler {
+    std::vector<size_t> offsets;
+};
 
-    std::vector<std::uint8_t> mask(size, 0);
-    std::vector<int> counts(size, 0);
-    std::array<std::vector<double>, kMaxChannels> sg;
-    for (int c = 0; c < channels; c++) sg[c].assign(size, 0.0);
-    for (int sy = 0; sy < sh; sy++)
-        for (int sx = 0; sx < sw; sx++) {
-            int y0 = sy * h / sh, y1 = std::max(y0 + 1, (sy + 1) * h / sh);
-            int x0 = sx * w / sw, x1 = std::max(x0 + 1, (sx + 1) * w / sw);
-            std::array<double, kMaxChannels> sums{};
-            int cnt = 0, total = 0;
-            for (int y = y0; y < y1; y++)
-                for (int x = x0; x < x1; x++) {
-                    ++total;
-                    const size_t i = size_t(y) * w + x;
-                    if (!g.opaque[i]) continue;
-                    ++cnt;
-                    for (int c = 0; c < channels; c++) sums[c] += g.v[c][i];
-                }
-            const size_t k = size_t(sy) * sw + sx;
-            if (cnt > 0 && cnt * 2 >= total) {
-                mask[k] = 1;
-                counts[k] = cnt;
-                for (int c = 0; c < channels; c++) sg[c][k] = sums[c] / cnt;
-            }
+/**
+ * @brief 按 TemplateMatcher 的规则在模板上构造采样点。
+ * @param tmpl 模板图（解码结果），只在它的不透明像素上采样，与 prepare 一致。
+ */
+Sampler makeSampler(const Layers& tmpl) {
+    Sampler sampler;
+    size_t opaque = 0;
+    for (auto v : tmpl.opaque) if (v) ++opaque;
+    if (opaque == 0) return sampler;
+    const int step = std::max(1, int(std::ceil(std::sqrt(double(opaque) / 2048.0))));
+    sampler.offsets.reserve(std::min<size_t>(opaque, 4096));
+    for (int y = 0; y < tmpl.h; y += step)
+        for (int x = 0; x < tmpl.w; x += step) {
+            const size_t i = size_t(y) * tmpl.w + x;
+            if (tmpl.opaque[i]) sampler.offsets.push_back(i);
         }
-    if (!g.anyTransparent) std::fill(mask.begin(), mask.end(), 1);
-    if (std::find(mask.begin(), mask.end(), 1) == mask.end()) {
-        throw std::invalid_argument("template has no opaque pixels");
-    }
-
-    std::array<int, kMaxChannels> lo{}, hi{};
-    std::array<std::vector<int>, kMaxChannels> q0;
-    for (int c = 0; c < channels; c++) {
-        int min = 255, max = 0;
-        for (size_t i = 0; i < size; i++) {
-            if (!mask[i]) continue;
-            min = std::min(min, int(sg[c][i]));
-            max = std::max(max, int(std::lround(sg[c][i])));
-        }
-        lo[c] = min;
-        hi[c] = max;
-        q0[c].assign(size, 0);
-        for (size_t i = 0; i < size; i++) {
-            if (!mask[i]) continue;
-            q0[c][i] = max == min
-                ? 0
-                : std::clamp(int(std::lround((sg[c][i] - min) * (L - 1.0) / (max - min))), 0, L - 1);
-        }
-    }
-
-    Bytes out;
-    putVar(out, w);
-    putVar(out, h);
-    std::uint16_t pk = std::uint16_t((sw - 1) | ((sh - 1) << 6) | (lvl << 12) |
-                                     ((g.anyTransparent ? 1 : 0) << 14) |
-                                     ((channels == 3 ? 1 : 0) << 15));
-    out.push_back(std::uint8_t(pk & 255));
-    out.push_back(std::uint8_t(pk >> 8));
-    for (int c = 0; c < channels; c++) {
-        out.push_back(std::uint8_t(lo[c]));
-        out.push_back(std::uint8_t(hi[c]));
-    }
-
-    Enc e;
-    if (g.anyTransparent) {
-        std::vector<Model> MM(4, Model(2));
-        for (int y = 0; y < sh; y++)
-            for (int x = 0; x < sw; x++) {
-                int i = y * sw + x;
-                int ctx = (x ? mask[i - 1] : 1) + 2 * (y ? mask[i - sw] : 1);
-                e.enc(MM[ctx], mask[i]);
-            }
-    }
-    for (int c = 0; c < channels; c++) {
-        std::vector<Model> M(4, Model(L));
-        walk(sw, sh, L, mask, [&](int i, int pred, int ctx) {
-            e.enc(M[ctx], ((q0[c][i] - pred) % L + L) % L);
-            return q0[c][i];
-        });
-    }
-    Bytes body = e.finish();
-    out.insert(out.end(), body.begin(), body.end());
-    return toText(out);
+    return sampler;
 }
 
-}  // namespace
+/**
+ * @brief 与 TemplateMatcher::scoreAt 同口径的评分：在模板不透明处采样。
+ * @param screen 屏幕图（原图）。
+ * @param tmpl 模板图（解码结果）。
+ */
+double similarityAgainstTemplate(const Layers& screen, const Layers& tmpl) {
+    if (screen.w != tmpl.w || screen.h != tmpl.h) return 0.0;
+    const Sampler sampler = makeSampler(tmpl);
+    if (sampler.offsets.empty()) return 0.0;
+    const double count = static_cast<double>(sampler.offsets.size());
 
-double templateSimilarity(const RgbaImage& original, const RgbaImage& decoded, bool color) {
-    const Layers a = toLayers(original, color);
-    const Layers b = toLayers(decoded, color);
-    if (a.w != b.w || a.h != b.h) return 0.0;
+    std::array<double, 3> sx{}, sy{}, sxx{}, syy{}, sxy{};
+    for (size_t i : sampler.offsets) {
+        for (int c = 0; c < tmpl.channels; c++) {
+            const size_t index = static_cast<size_t>(c);
+            const double value = screen.v[c][i];
+            const double target = tmpl.v[c][i];
+            sx[index] += value;
+            sxx[index] += value * value;
+            sy[index] += target;
+            syy[index] += target * target;
+            sxy[index] += value * target;
+        }
+    }
+    double numerator = 0, varianceX = 0, varianceY = 0;
+    for (int c = 0; c < tmpl.channels; c++) {
+        const size_t index = static_cast<size_t>(c);
+        numerator += count * sxy[index] - sx[index] * sy[index];
+        varianceX += count * sxx[index] - sx[index] * sx[index];
+        varianceY += count * syy[index] - sy[index] * sy[index];
+    }
+    const double den = std::sqrt(std::max(0.0, varianceX) * std::max(0.0, varianceY));
+    if (den < 1e-9) return std::fabs(sx[0] - sy[0]) < count * 8 ? 1.0 : 0.0;
+    return numerator / den;
+}
 
-    const size_t limit = 2048;
-    size_t opaque = 0;
-    for (auto v : a.opaque) if (v) ++opaque;
-    if (opaque == 0) return 0.0;
-    const int step = std::max(1, int(std::ceil(std::sqrt(double(opaque) / double(limit)))));
-
+/**
+ * @brief 用缩略图与降采样原图的粗略评分筛选候选。
+ */
+double thumbSimilarity(const Thumb& a, const Thumb& b) {
     double n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
-    for (int y = 0; y < a.h; y += step) {
-        for (int x = 0; x < a.w; x += step) {
-            const size_t i = size_t(y) * a.w + x;
-            if (!a.opaque[i]) continue;
-            for (int c = 0; c < a.channels; c++) {
-                const double ax = a.v[c][i], bx = b.v[c][i];
-                n++;
-                sx += ax;
-                sy += bx;
-                sxx += ax * ax;
-                syy += bx * bx;
-                sxy += ax * bx;
-            }
+    for (size_t i = 0; i < a.mask.size(); i++) {
+        if (!a.mask[i]) continue;
+        for (size_t c = 0; c < a.v.size(); c++) {
+            if (a.v[c].empty()) continue;
+            const double ax = a.v[c][i];
+            const double bx = b.v[c][i];
+            n++;
+            sx += ax;
+            sy += bx;
+            sxx += ax * ax;
+            syy += bx * bx;
+            sxy += ax * bx;
         }
     }
     const double den = std::sqrt((n * sxx - sx * sx) * (n * syy - sy * sy));
@@ -546,29 +773,80 @@ double templateSimilarity(const RgbaImage& original, const RgbaImage& decoded, b
     return (n * sxy - sx * sy) / den;
 }
 
-std::string encodeTemplateImage(const RgbaImage& image, double minScore, bool color) {
+}  // namespace
+
+double templateSimilarity(const RgbaImage& original, const RgbaImage& decoded, bool color) {
+    return similarityAgainstTemplate(toLayers(original, color), toLayers(decoded, color));
+}
+
+std::string encodeTemplateImage(
+    const RgbaImage& image, double minScore, bool color, int referenceHeight) {
     if (image.width <= 0 || image.height <= 0 ||
         image.pixels.size() < static_cast<size_t>(image.width) * image.height) {
         throw std::invalid_argument("invalid template image");
     }
-    const Layers g = toLayers(image, color);
-    const int maxSide = std::min(64, std::max(g.w, g.h));
+    const Layers original = toLayers(image, color);
+    const int maxSide = std::min(64, std::max(original.w, original.h));
 
-    std::string best, fallback;
+    std::string bestText;
+    std::string fallbackText;
     double fallbackScore = -2.0;
-    for (int side = 4; side <= std::max(4, maxSide); side += 2)
-        for (int lvl = 0; lvl < 3; lvl++) {
-            const std::string text = encodeAt(g, side, lvl);
-            const double score = templateSimilarity(image, decodeTemplateImage(text), color);
-            if (score >= minScore && (best.empty() || text.size() < best.size())) best = text;
+
+    std::vector<Thumb> thumbs;
+    for (int side = 4; side <= std::max(4, maxSide); side += 2) {
+        thumbs.push_back(makeThumb(original, side));
+    }
+
+    for (int lvl = 0; lvl < 3; lvl++) {
+        for (size_t index = 0; index < thumbs.size(); index++) {
+            const Thumb& thumb = thumbs[index];
+            std::string text;
+            const Thumb rebuilt = encodeThumb(
+                thumb, original.w, original.h, lvl, color, referenceHeight, &text);
+            // 尺寸越大文本只会更长；已经比现有最优长就跳过后续档
+            if (!bestText.empty() && text.size() > bestText.size()) break;
+
+            const double coarse = thumbSimilarity(thumb, rebuilt);
+            if (coarse < minScore - 0.02) continue;
+
+            const Layers decoded = decodeLayers(text, 0, 0);
+            const double score = similarityAgainstTemplate(original, decoded);
+            if (std::getenv("PCP_CODEC_DEBUG")) {
+                std::fprintf(stderr, "lvl=%d side=%d len=%zu coarse=%.4f score=%.4f best=%zu hash=%zu\n",
+                             lvl, 4 + 2 * int(index), text.size(), coarse, score, bestText.size(),
+                             std::hash<std::string>{}(text));
+                std::fprintf(stderr, "  alt=%.4f sampler=%zu ach=%d bch=%d aw=%d ah=%d bw=%d bh=%d\n",
+                             templateSimilarity(image, toRgba(decoded), color),
+                             size_t(0), original.channels, decoded.channels,
+                             original.w, original.h, decoded.w, decoded.h);
+            }
             if (score > fallbackScore) {
                 fallbackScore = score;
-                fallback = text;
+                fallbackText = text;
+            }
+            if (score >= minScore && (bestText.empty() || text.size() < bestText.size())) {
+                bestText = text;
             }
         }
-    return best.empty() ? fallback : best;
+    }
+    return bestText.empty() ? fallbackText : bestText;
 }
 
-RgbaImage decodeTemplateImage(const std::string& text) { return toRgba(decodeLayers(text)); }
+RgbaImage decodeTemplateImage(const std::string& text, int targetWidth, int targetHeight) {
+    return toRgba(decodeLayers(text, targetWidth, targetHeight));
+}
+
+int templateReferenceHeight(const std::string& text) {
+    const auto header = readHeader(text);
+    return header ? header->referenceHeight : 0;
+}
+
+bool templateSize(const std::string& text, int* width, int* height) {
+    const auto header = readHeader(text);
+    if (!header) return false;
+    if (width) *width = header->w;
+    if (height) *height = header->h;
+    return true;
+}
 
 }  // namespace pcp::script

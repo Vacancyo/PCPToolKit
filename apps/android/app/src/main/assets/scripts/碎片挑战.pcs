@@ -1,0 +1,291 @@
+## 自动完成所有碎片挑战
+## 含热更新和变速，所以只有沙箱能使用！！！
+## 默认购买了广告卡，若未购买，将$ADV改为false
+## 默认传奇模式，若想更改，将$MODE设为0(简单), 1(困难), 2(传奇)
+
+# 全局设置
+let $ADV = true
+let $MODE = 2
+
+
+# 创建图片对象
+define CLOSE = "01Z4Sy=*qy=B$$y6~/9~U-<|P3Ahsw|WLJBDCwC>a*zdopkF&-C8csxWvVmlz|T04^"
+define REMAIN_ZERO = "2P:@|eK>$pxs94>%b=G<3^utb&@Ff4nhmTd@2isAL&!p<6B_3t"
+define START_BATTLE = "014jKVl_U2*C~BhvPpM?5Ea6?Z0+5k0V<g0z0eG=!41PLEF&kH~mMDM.h*oXtwq!+Js-uy^iWlSqhEiKD=dAEUMFFLLN/Ln$8oh"
+define FINISH = "0yo<tUiK%KK0::7qMxUYRb!q~o>.~E!Ly<1UAG7dRZgOYo7q=TzjxeaO_VtQ>s<wr5Pt$x!u6a5<cr3_TdYPemhW3p&Voi:Rj11Gp$"
+define FULL_FRAG = "2P=xfv^Zuyph7+?&5?EBm3<|t>|/8I<n25C=EA|t:WKkf8jHX.CGD0b61!iMz*X"
+define FRAG = "01n^YABGF0c7dqmARQr|tSXKKu<%"
+define COSTUME = "0OeJTyCzt||XdOor!y-ibinjF7acEG!pLRGpLG=c"
+define LASTSTAND_START = "25QI~$%zJp^%2&W*/:>rbjUOTgM1u5>Gr?%%_aiSxOKaT~%_b:DF4:JEipFE$*wgwl^%WUXnfHoE|/dpn_%l-^gWpKNA5:C%u!hZqAn5+u7Rp2XQ1g79r^yPJo2kdZd8Q2sL.OodAzojYU23:g0faHh493DUKF0~+w/r<JkTuov6X=.Z0</HT/FSYPh|XnV*Ql//@C<?>0Fl-XtaQ?QOz3oEn*lE*aKsRz@NYoqa0lXr7Eb?C!=&tgyYzEkwNmb"
+
+# 定义关卡热更新json字符串
+# 巨人
+let $LV1_EASY = "EAA7K2kirnkGDuG9R8JBco/CzzG86Nb/18HbIQYHXmKWf/OdFJBPVX/L1pMrZQa7Od76j/JFaSSs+iNlNSLT+nY6EYEhSVYNfMY8jw1UYDH7D0EE2HOC6QPjOUs8cOwxq1Pn9Vc02W6eN03knPx1uPPw4DWCS3syRdlRXjoerSElNWNpbX05TuwX3lQkrGUNKG+uMzP3qJOAnAvwu1yu+MBY+Ybx7vGw2CbEWPD/kt/y5rxKoy11yCbLZJzETctI2eNuYISsx2i3hdWk1qJjcdrqT808hPirGvxjI1p/2xOLpnAbvVD/znQOJAx7E5uT2TjgkEZV3Y+5UwzjHJy6KnauhITM0DvjXLKS1dxXihVW/wT0FvtRd+ULFaEScdzvNhrFtzvXObc1z04k5I5xxqH3bB+mpFEjO3A/xPjH4WEBrl+f1L5ztDiSKqN196dvJce4svT7Faz2qynIwgf6zHiWJb8yap47Rhlu0jmC8MY8tGYm6iuW1R9RwgWhZmfJv5MMcWwcnAeFmebVnE7CyiutlnnJZRp1dSXF82U4NbVxR8YJkd9j498jH3PWuykeTCMi8ofoSKPkxbqNms2qqnQimIxuHDLMkwhHtNQ3Mfe5uN6iixcLleBPy5V9tYRAABaK0pNlpPVoDlMOculwRtHvLCRDd3svK40sJtvZIPXsvmpqeEFA0zMGpk3LzGE+z82Zs33codB2gU9IDGbdsqdELqclsAkfAvCZZ3TtIkdUlnUUugk3COiIzu/a+3JtQ07lzvw/iGWsoTYRVpNRLOmzi7jTz27Iwjkzafl/QH/Ygzq62v+rcXP2iZAxd8s5lX0J9cIPj84FvBYazMwwO/njmEb/krelSZf9tGnacwEz46LgonCkvI6OsRBZs3HH31SYHB84oqxpPFq6ZyD/RQOzQ4VR1wjNhtyOszenHZ+WVGVBBM7Ah+leRhWF9ZHgqKdYAf/oacWzjeFKr75o2sGgt4aptbkII24="
+let $LV1_NORM = "EACKQy3DeAFRv2URdcRpA5o1vQLo1R+bLYAkctJu8CL6lJrIa27fS2o/9rqT50muy/WiZX54OkC9Suk8F61L1F0CRoGC/t1B1GfDlIPG/RBg2dmWXBQdR9n5VMUOZl4l1LLIKe5Hiazk/P+BNVKopXYGjLHtB6Diy19H+aARSmmccm94VO+yGk6cKb1JGURYG77D16acwGFT4oPi124AxdNCCw3SgwQPzRAGcY9SJEu4EvMtSngEK3RAZ/ayJZ/HNmnOsUEVeALAY3PDPSfrAMtHqH/rHQzJxrpjRJ6tfCGpvqOejd1LNEVhiZTjg9PZ8uX2x8iX7d/GUUL15+qTQE9TQ0FmVJ+PWbjhjx30OZJomtbGNCLC9FfUl1H7AX9b+S2SIt2t4Up27aUqf/9avmvsVibro1xdLHa/1LfI0MsJdInP7wZzzztsXhcRft52w6Pe0FAU5f5S0WhUZPbdgfBWNA8++Lu9lqPr9lD8ynIAWvWgiRwQrxg3FwQhWL2hROL55YvxW49RjuX28XEEFQePfEbSmXtTaHumpYfkCWu9hSWCLQ7Xoq2x6qSlaGx7HjHPruHv4sD2hjLlvx23nst6RH4vjDgwXz5VEVzFNUEYokEJvVyt3qWomxs2xUc2y7uP9+t+T8+gEH844vvqFyXZD7jTErqvFuD5TO2y2oCw8g5aeP9x4CAP0E7nn0l02RdaOAw0VPGj2y91S3vCET4CFjnWFKphQyko3KvUCznsbu6SpnFqRjazm/mKq0xCNXgdkXF8grfNf9SD7+bCxR8OO+duRvsPNoNuF9OsI2RUQYqTllQWvFtR45sYrU7/5wEoXBMHk5jQdN/+yx754pWbVZBJU/nyCf0p0akT/GDX4A3+32zBn73dfv6JApVMNLDBha9BoeLBOthlhifY+L6NvJv9wnKDQiloghy7Oho5cabG+WC5ObqjV6j2zTc/mjhFOjG5QYXk/iXR1FpRe2k693R3DOTyIZuD55O/SEjW66RvHW19uhzMMO3rgBLrFyEI1o+GvEi1+u4AJkDZpR+VnO5fAhj58hIYqk6FDz82mfSg0D/BQRFZe0NB/96OIEY="
+let $LV1_HARD = "EACD18xReC8HEqb95q+UFlZmrcZ4ssFXFzV73hqVp6dr9H1riBMaFak4n23giB/Rgrq3x8O+Qyv/YxWDiQYcGzmIpuhMfNJqKRMxpbC6U3dQP7v9VROyzOT1Su9w8ZMJkISHu90mul748srt7cCxyaw+f4M1FxCkDgIfufZeK7Vf8A4rMotRz0qXEpag4kVuxw/zarWoo70hK/2dXEIkmz0P2VZgG/zedq9BuJSOAPyzpiuJrbpVZEGtKlmOSp9oWR+k3BjOVymeAvmJXripmpkBzUxe1786G23xi05dssglH6QErRXS6Z5caxabNQ8sU345+znGohaHzFiJNVZB1CIJyUJmx9FRn7vnIEeuMrJwusKUU/k7i2P+/x3BwXbRWqsH60I6kSg41m0lah/vrLpptzPe9HfzISrwVXV9V4eLVvwl8gdOJGBw+mt7lidRmv09jylyw2DKVnLXvVtIIX0khWeIVPtpxhZucuEvsoHjiBBN4GUt1mIEHkFX9620pst8SXRD+yiUzMLEPTJm1JR+UCMziPH1IGpFG+vXLXRNqB1o0f/cCQgIWjl5pYXIeDn1DcpaA1o6ig/r6gYiVSH++OTAgJEBUVlsel/YPQeMBPIeVQR9kLsET60KkBeyjr7ky4NF6/HP8ZJuyKKu9G6QRt99Lp6u0SARFC2BCk/+GyPPKx9BBECMj15MmoL2mVNz/9sKRptpMSsOW0ffeVF3QDvZhzmtrdq+GQ7OEe9/SLGjUGB/Tn5/i2XiwArFhgBpbFqMFzr/MBYJFai2myAOw+QJDxaMA8pIdYmEK7cJTMcUqWEd7Ftue2aQ6JymZiy5AbPI+w+mRGerjF3c24X1pWU6YB2nrZFz1/DFWVAo1P20dfLUgZKd/VndKuoBFf4ZhQV+z5F1oZxlBK7/f4vvUdtsCSgUQk8="
+# 僵王
+let $LV3_EASY = "EAAeHfttUKYQwjSs3LJTsJoXQShpXRLD5Ca7abOaAnj2BbRaC/A7soe2d27d+fkIV5PPhbmQ+t7Gf+L76sMnWVUog1KJXJeytVW8p2i+q6DHyEh9agyrih30TnBW6zCjV/xFm3UQ2nq0mAlJChX0rYnC5KI6Ii0eidkYJFyRCIpxCtRdXJRxWTlgi5oxCs9UNaemj6mvJA7kSNcMIiO+u7JzgNEvZ3WpW4s23bWtTVWo1DWh8G+LYvEqkXD+i9f9lWFuS2Jaimo+DQqxAYF0WGi38aFNdVUx/OUzs3HlGDAR+9aG2jgDKgKQscVvjlg0s9d9RS4+xkYnbFrMFuE/XKp9687M8Bz0kIbtSjiI8b7scXwIej76sodkIbHVCIA8Ldq9zUjxFukjp9MCMkCWfEi857kZWnkQAzD5mQKj7mz9gsgD/aM7drVoXjnlYnY8Ua5DH7Q3iv8akx/QvstME0zfxo7tQJvGl9d6zWzAKX3Gl5Rs5rjMkoJTqeolMxHSJxyYl6QOWUL80MIzymfkOozDapFQxrGqLpPfdViXpo3U9eAQ2obPqrlOnZkzm71pEz9vg5EVPXXv6jqNei27tIOXetJoatYitYNo1G85U6f5OmRloTiPkNPbzlotEvj8a1coEGZ0gCwgRS/sETwCUk+T8EAQHItk7qVAMuSaW9LyxzkNd0lREv0Ieacn7QawZ66e+TTOd6sXGCAYuMoGUNprIW3vAfrAnSZn1vx/xl4gqFrj/94sh0FNvc0s/+WXQgmE6Rs91DrEDEOqjzR6a9Jd8GKGUUjs3XsGbX3W2sKNriuInFobGAt2uOkqez65xyRCvlgIFud88mChPXiCECl008X7muFUz5wgkIRMY8JRw3Ahhgnl8x+hzLLXapyGlBcdL6o5mGVDIsmUvf07rACEht2D1rcbZ7V2XjtAk9TwrVzXYBMHRFrKLTgX8ofaaF4W+/ozUJNjGgncKMEJaLQTG1L+NkHMEw4qQBwvRMryktBvDg6KOTkx9nbej8cd7mwDxh8opQnTXBqQQMLVTuNGacX0p/VyMmy7ScyMADAhcGlS1wkcH9ifBQqutkpOkfY="
+let $LV3_NORM = "EADgyRnfjnfu3LGhg05PysviiOIUUbuv1pdxdZBPiIMKxGEj7Ki/He/pOwGcvErKtzBxU1LMTF3fdVyBWo5nJB73irn365CGXA1qfEDu/MQ2dviiPHzKU2osMvRlhPS+PQ1zTj4+VT8HPQejlHGN3kfT52t7NxK3su5jtybPOLnv6v6E7RKZG6hslcH6QBwek1U1SUTfc6VsaUKSVVNpI5DvqMlP9i47NKHMJjhfbFheTUcBnJn6NkwTpzEAlPe1Ie/6MvPyrvd+DXv4sh8Sr8M+MPo+XYfcs+ZwDbZrCGJu3dtsoHFQO7If/V86zJKDvqsMJjsk43OdXopxHSzeP3mFglYDFJi2OOdVIZHEgyMT9oXjcDzuax06BooR71e4O4fbSXjyjykrqwAPjg2RokflIc7C4n84sIWsIGeQGnokcuJM3RAkCdyb9R3avT3Q73pOMgNtEb1xCl8fWvaFfc6e5SL1GwzfjpHkvn0q+V3TbOOh8EIYcPsB08cTqxW1r7IcpP5T/umzaNzegGw9T1aB+rGUuVh5rd4niTTXnCQZAZoOsdxrav9v33t7AVMDCPGVrkq1z0UMrQFsbwtckkWbeOagq/OyCLgOy4383LGOWUriCuK0qXv7GNrX3mtg7q5K5XWcZ40UXotIyIkMOQDfYLO8Z3DD1j48j/cgKNRhDtFEM0HFDjHGJ9G8q27qfbchMtGX3qt4hwa7C+1VKMP6dwZSuSGqJ0i6iuUwxE+pckYP9vX0ljIYPinEMKCP2mk8P1aFUCmTHhuzD6T9SMzNBjIIq/ILdF2OnjJ+kQrMZjSjDu8TzbvixO+JgyCaDSrR97KCthifAuefZVtmuGNNi/MEocaaONBk50jdY2jDRoDVc/mYLCHm3gE3sq0kvGXZs/VcFYH2b8/qZixWHH79pm9FNOpka9IR1ikc9h/myu0iRpSZIwlm7iyYaXmeRNCtUtmQ+R8cEpnX4uVWJYzhHEwYAYhcZ8s="
+let $LV3_HARD = "EACxL4KvU6Dm0FKtW1/bwKTpi6YQRRN7V44/AGTF2V/QLIbQD+YGt1FVXrFDplnnwL+CU99euwo3HSFU3d1DqV8Dd9W5n/aHD71qZXPYZVLad2BCN2lJsgFl5EyJHBGFGI+EK59M7/7ViS+iWsJ0LocxqMgQjtc8vQIJzIr7ddJkbbjEVYXZtQzKBgz6bUsyIouUwdmvY5sJl+qGZubzVx+Z4BK0RsOyIKq6L/XSj46+2a2ylkLBm8u1913G3UdpU8pwUGy0ACuiFT7hb8bkvXgkJnaA/8ySkRth6AvZyy4CXjdynaOKYs699GQjojU5s1ly1AO5oL1O6j4MRBaPuoaqip9rc1mXKbu/nxJEWkhtS4iktojCJHhg6As4yq0EySyVQZop33jX25hg5YIen+CdzbljoAXQd5W5llDPIPTija8CB/TripMctJsKkw/m9G/7PGD3CjDthTP7skTcT3ymYkuGpmPmWTYTpmAQ+uhErEtR+Nmj7B3sWH/Bc59Pi0j1Re712OoXtvcbqNrupo+wiDevAE+TwEkb1UILhBhiknGqkguktMGVBG+AeX3i2Uh1n0T+6bYhWzqQCaJZRH8O6hCtN721cdci9lOs8ubE7DXeeGPCOrW+iSBklMv3QwRvS9MG9PCfKQfYnw4HWIFJEipMQsVaaMlgXBx26vXYPoo8I0qIt7/Yj/FjehaRlGU/w+bZT9NObSUDC+vjIplmWgXQBzbcHx+40r5eFUO2DHJMKr2HZUw0d8HkcPrNvxEWz8D976luPXZ8BpgAER66hCRiTA6obri1QI4SVH+i7/Tqfmx/vVilgREqWBjUKCSOxRIaxR5G20CwQk06fSo3lONA0T+Jk9xAn4HzCJiu6CZXUtgPmyENm6/lOcoZc9+MDPUfBsfCeImhS5UtRwBA4xU/Qy6XXuHxzjUX/T9Mgjjkolv/iPz026goC2rDhMncaR06ydGtQYVg1m2lQcoCr1FZhjJfDM4JO8TuZJ08Vwr/bfFPc5R9OpBsFpzRizg="
+# 雪人
+let $LV2_EASY = "EAA/t/w8ply+8f1knIrKwy+ue0ibBTa4vL8sn3QjmhJmfZad+X9Ar1AjgICyU25dmcjHaO85E0fKoQWliJugPZs3K9+3h3KqAbmHUACoEx0QOsVsDFVh24d0/5n9UeJM8L0eKj3ozWILArJdFq0W6Oer0cRG6xJbKpA8zSv1hh+Gq1xguNZAQRmT6pEZVmglMSxkkM98cSxJQXZLax0RZZby+ysPd2VNMcTW+Z2InVDq5zy47sQlkwa4oASwjjK/mXgTyzCb1BmW+9RKmTY73uX1+OdRR5f4pKb6orUwLnrm5KbbbnKTGXxEmLFvIKkzH/eC/j/Njx5SX1ak9/owwuDi1XJIVmjTubEzKrCFu2myCDWgPIVWfHjci25NKQVjAjwm1qDtVBQhE+JKO6xKCl8htjxHKqpywAWXb0cOVahEh5RW3DTFrH/rFgQIV7nhFFppFKIfz4ALzjSkwYA0Dt5KQhzQjkX8PAMcseglKzeV++iC2kpuYR745eooB9k3KpS4gYUp1sl+kRhBIB9YMn9djtXl3M5M8oaOQZh7M9roRAnC8ZIvkjLnLxDXa73SeEeoZPPiXWMIFFWeun0wmgpQbfTtvVlqGsl9zbqZOcKLNRBCCNGC0WpvsidnW0aIY2XHUvR4PpOmbY4A6+omxrgdL/emIMEEYefCfZ3UIt/T1bpJfqH/MvIGF4V3uCJJGEILbRyP7AlvLDOxCGp5LZEs55IDKgdBauIOqQtZ3mZCX6i9slADxLHLAbTP5HrPqlpCP2bYVLNYf11asisBtZqaipIraUZkeeQx+LoEqJyOzIDIURsAjn8uoVBSYxDp2w5Opg2c/7nrg99BssHmIcTQ3ajJLIiTORW2jaYsfn9QLs0jGqGs81OknneUzkTZlUn0lP8Xsyy8UuJC1QoToA5FFejH27uOTkw="
+let $LV2_NORM = "EADRNQ00P16btA1ZHce+SXAg0NvG7PaDoKI4avd/NvMPYOAJNowySrb8aZHpZYT4e6j/c06x6VlwN4Q78Q5VVutF4cRsC8CxJ6tw93xdR9bRjmy0+kM1w9mLhFPILyv5J3oHW3+R2aR9yqdgU8tidTt+tCmvynZdAZE/ns9uFl+w1jlFMo/i0MqLoQwCtPY64miXsKQuhI9Z9eK04Yx0vzEbC0Iw5N9VJrs+p16rGrJUKIaZmYB6MAt23UZ2DMVe1REgm6TCgAUXra68leQZbjx94qbkuGLtP10TF0e8IAVX9dTYQGfMXrKMseYltRf0mMPAyI1fYVofuBhV2YdATAmD5HCTgWMczIwDoqc2VNvJINHAeMXE1T/KiVFmcDOUvE2lO1sC+EVmJWoGDlYT/Nz2PUbmNrOV2L+6dS9O2nFIkegcUKp4qa1fwD3f1yefjYdYRHvF2xFV0BonB2qPF0SRR5R2qdu9qmycV/KR2g+flqmaRA3bbKc7nkzwHNQPXC0MzWuaHSUoRVHCjb3aH96YoIKfO9140j+tpoZ4pYxKy1yJEM3gBCHEA6GuQauDy09e/XDrN9Qc2EYPLiS6+6w0gX2F69+BhbaqCZh/JZjDBt97OaLDAxSaLwU4mKrqQeeiGzOEPJPo2m13lmZUc8YEgiYrqkFKxQLdnsvArVxMXk1Ks50NS5bj4ZTz4CFTy/of3YuCvlGQk1Q9UQkBJVDZw80XSMqaCc1co49C0uUlm4u6RqLbudQM6/d8covyUEeZOzmhInWR7514BlJM8aQ+82TXSDnERYOLoz/gQFUWCCm3qGo2e4xmSeVee4iDh45FgIoOC+DMfpMcBTZX0oOO5+UE/TixhtGZgzvJrpD6+3Hw2ZAbGbxyiYo+t0vVlqG/Y6DKed3vOh+sHNSzC7ISrV3yA5KBTUceHFIuZEicWhUNoLgKbUjuNRj1hjdV/QS5nIoxnJlRz0wUFwXn93ZEuXtwweoospo="
+let $LV2_HARD = "EACRyhshn3DNt0EwU+r4wMDvkkCfJIhzqS3QeiMUKsJ3JfXUPa2gbxS81D3DgE6Qgh3VxJ/F1fh8zrsYm09p0wvfWmWmJDMndN93a3bUbormocX+cY252cQCLrI51qtZPRO4OX8yC/nYg+jLKLhq9CkHLkUEV81gQ68NiasdItiepJQvzb7DY6HNFu3f3xt3hEwkrJlFZdhqPT6Ur3ZVffSiZ0HI4qZlwbkCbiaW73b1Zr82B4guyDiNHM8dY98z5gGowmxjITgZb83xM9CCnTkFKFNSchtGkb58aCPmrDIpr5xPHcD6HeQuTC3PHXejrFHuB54jzhq6gn2JqJ37DB39BKtXZo+bCKGCBkG82ZVwDVKCMnsqrbNQACPLIb6I3ofhIBSb8yzOKoQQjC4Z3ueIIBD1TcalcgLZmxOORcYb23x8ijg1V3Txd5gzN0SvB9+pjxlyKDVUvjspZv0/5rDufHMTWxj7Pdn4y9cQ4a4KahYErHEaV7n3G3mc9C1mcZLu1Q9VDiPYRsRUEp3Dx9nu4A7TSHzdoBvOW0AzzsYf5tTZ3Sr7goKavABjK/vmDmIDchjh/OmAog+ocEAkdC1RoInlkcOvMtTu69aWcYWhMLDjsukcrS39hVHQV3aeGMAV3O9kmaOZBRv6CB4npBa1s6xXdyObtkN9zdi0DtBvMNHF6o2yCw8xbacwwdoMzh/WqLoVDWxUeB4BGnkfCoc6WZQkLNPeDna01F/hFQZVE5VcjowARl9ADLkAwFU29gppM504sgBYUsG+7a/PWElYMt7MzAGpvuc="
+
+# 还能不能打：巨人 僵王 雪人
+let $open = [true, true, true]
+
+while $open[0] || $open[1] || $open[2]:
+
+    # 点击"日常"→"挑战"
+    wait 3000
+    tap 0.635 0.93
+    wait 500
+    tap 0.67 0.578
+
+    # 识别所有"尚未开放"，识别到对应的就变false
+    match_all grey coord &CLOSE 0.26 0.8 0.75 0.9 3000 0.6
+    for $i in range(len($MATCHES)):
+        let $x0 = $MATCHES[$i][0]
+        let $x1 = $MATCHES[$i][0] + $MATCHES[$i][2]
+        if $x1<0.36:
+            $open[0] = false
+        elif $x0>0.45 && $x1<0.56:
+            $open[1] = false
+        else:
+            $open[2] = false
+
+    # 识别所有没有次数的
+    wait 370
+    match_all color coord &REMAIN_ZERO 0.317 0.739 0.739 0.7767 100 0.6
+    for $i in range(len($MATCHES)):
+        let $x0 = $MATCHES[$i][0]
+        let $x1 = $MATCHES[$i][0] + $MATCHES[$i][2]
+        if $x1<0.36:
+            $open[0] = false
+        elif $x0>0.5 && $x1<0.56:
+            $open[1] = false
+        else:
+            $open[2] = false
+
+    # 按顺序输出还有哪些挑战能打
+    for $item in $open:
+        print $item
+
+    wait 300
+    if $open[0]:  # 巨人
+        create file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json" $LV1_EASY
+        create file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json" $LV1_NORM
+        create file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json" $LV1_HARD
+        $open[0] = false
+        tap 0.31 0.85
+        
+        # 难度选择
+        wait 1000
+        if $MODE == 0:
+            tap 0.31 0.51
+        elif $MODE == 1:
+            tap 0.5 0.53
+        else:
+            tap 0.666 0.53
+        
+        # 选择植物
+        wait 1000
+        match_all grey coord &FRAG 0.249 0.526 0.761 0.62 1000 0.7
+        let $slots = $MATCHES
+        for $slot in $slots:
+            let $sx = $slot[0] + $slot[2]
+            let $sy = $slot[1] - 0.07
+            let $x0 = $sx - $slot[2] / 2
+            let $y0 = $sy + 0.06
+            let $x1 = $x0 + 0.07
+            let $y1 = $y0 + 0.05
+            match color coord &FULL_FRAG $x0 $y0 $x1 $y1 1000 0.74
+            if !($FOUND):
+                tap $sx $sy
+                break
+        
+        # 点击开始
+        wait 600
+        tap 0.58 0.85
+        speed 4.0
+        
+        # 识别选卡界面的开始键
+        match grey coord &START_BATTLE 0.82 0.9 1 1 8000 0.72
+        if $FOUND:
+            tap $MATCH_CX $MATCH_CY
+        
+        # 坚不可摧开始战斗
+        match color coord &LASTSTAND_START 0.83 0.115 0.95 0.224 6000 0.6
+        if $FOUND:
+            tap $MATCH_CX $MATCH_CY
+        
+        # 扫屏，扫到通关奖励跳到结算画面才停
+        let $flag = false
+        let $count = 0  # 最大次数限制
+        let $x = 0.5  # 扫屏横坐标 每次递增
+        while !($flag) && $count <= 500:
+            wait 100
+            if $x >= 0.9:
+                $x = 0.5
+            swipe $x 0.1 $x 0.95 400
+            $x = $x + 0.04
+            match grey coord &FINISH 0.4 0 0.9 0.3 300 0.7
+            $flag = $FOUND
+        
+        # 现在在结算画面 等待按下确认
+        wait 1000
+        speed 1.0
+        delete file "/data/user/0/files/No_Backup/json/festival_lv1_easy.json"
+        delete file "/data/user/0/files/No_Backup/json/festival_lv1_norm.json"
+        delete file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json"
+        if $ADV:
+            tap 0.585 0.81
+        wait 100
+        tap 0.355 0.826
+        wait 100
+        tap 0.501 0.822
+        wait 1000
+        
+    elif $open[1]:  # 僵王
+        create file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json" $LV3_EASY
+        create file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json" $LV3_NORM
+        create file "/data/user/0/files/No_Backup/json/festival_lv3_hard.json" $LV3_HARD
+        $open[1] = false
+        tap 0.5 0.85
+        
+        # 难度选择
+        wait 1000
+        if $MODE == 0:
+            tap 0.31 0.51
+        elif $MODE == 1:
+            tap 0.5 0.53
+        else:
+            tap 0.666 0.53
+        
+        # 选择植物
+        wait 1000
+        match_all grey coord &FRAG 0.249 0.526 0.761 0.62 1000 0.7
+        let $slots = $MATCHES
+        for $slot in $slots:
+            let $sx = $slot[0] + $slot[2]
+            let $sy = $slot[1] - 0.07
+            let $x0 = $sx - $slot[2] / 2
+            let $y0 = $sy + 0.06
+            let $x1 = $x0 + 0.07
+            let $y1 = $y0 + 0.05
+            match color coord &FULL_FRAG $x0 $y0 $x1 $y1 1000 0.74
+            if !($FOUND):
+                tap $sx $sy
+                break
+        
+        # 点击开始
+        wait 600
+        tap 0.58 0.85
+        speed 4.0
+        
+        # 识别选卡界面的开始键
+        match grey coord &START_BATTLE 0.82 0.9 1 1 8000 0.72
+        if $FOUND:
+            tap $MATCH_CX $MATCH_CY
+        
+        # 坚不可摧开始战斗
+        match color coord &LASTSTAND_START 0.83 0.115 0.95 0.224 6000 0.6
+        if $FOUND:
+            tap $MATCH_CX $MATCH_CY
+        
+        # 扫屏，扫到通关奖励跳到结算画面才停
+        let $flag = false
+        let $count = 0  # 最大次数限制
+        let $x = 0.5  # 扫屏横坐标 每次递增
+        while !($flag) && $count <= 500:
+            wait 100
+            if $x >= 0.9:
+                $x = 0.5
+            swipe $x 0.1 $x 0.95 400
+            $x = $x + 0.04
+            match grey coord &FINISH 0.4 0 0.9 0.3 300 0.7
+            $flag = $FOUND
+        
+        # 现在在结算画面 等待按下确认
+        wait 1000
+        speed 1.0
+        delete file "/data/user/0/files/No_Backup/json/festival_lv3_easy.json"
+        delete file "/data/user/0/files/No_Backup/json/festival_lv3_norm.json"
+        delete file "/data/user/0/files/No_Backup/json/festival_lv3_hard.json"
+        if $ADV:
+            tap 0.585 0.81
+        wait 100
+        tap 0.355 0.826
+        wait 100
+        tap 0.501 0.822
+        wait 1000
+        
+    else:  # 雪人
+        create file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json" $LV2_EASY
+        create file "/data/user/0/files/No_Backup/json/festival_lv1_hard.json" $LV2_NORM
+        create file "/data/user/0/files/No_Backup/json/festival_lv2_hard.json" $LV2_HARD
+        $open[2] = false
+        tap 0.69 0.85
+        
+        # 难度选择
+        wait 1000
+        if $MODE == 0:
+            tap 0.31 0.51
+        elif $MODE == 1:
+            tap 0.5 0.53
+        else:
+            tap 0.666 0.53
+        
+        # 选择植物
+        wait 1000
+        match_all grey coord &COSTUME 0.249 0.526 0.761 0.62 1000 0.7
+        let $slots = $MATCHES
+        for $slot in $slots:
+            let $sx = $slot[0] + $slot[2]
+            let $sy = $slot[1] - 0.07
+            let $x0 = $sx - $slot[2] / 2
+            let $y0 = $sy + 0.06
+            let $x1 = $x0 + 0.07
+            let $y1 = $y0 + 0.05
+            match color coord &FULL_FRAG $x0 $y0 $x1 $y1 1000 0.74
+            if !($FOUND):
+                tap $sx $sy
+                break
+        
+        # 点击开始
+        wait 600
+        tap 0.58 0.85
+        speed 4.0
+        
+        # 识别选卡界面的开始键
+        match grey coord &START_BATTLE 0.82 0.9 1 1 8000 0.72
+        if $FOUND:
+            tap $MATCH_CX $MATCH_CY
+        
+        # 扫屏，扫到通关奖励跳到结算画面才停
+        let $flag = false
+        let $count = 0  # 最大次数限制
+        let $x = 0.5  # 扫屏横坐标 每次递增
+        while !($flag) && $count <= 500:
+            wait 100
+            if $x >= 0.9:
+                $x = 0.5
+            swipe $x 0.1 $x 0.95 400
+            $x = $x + 0.04
+            match grey coord &FINISH 0.4 0 0.9 0.3 300 0.7
+            $flag = $FOUND
+        
+        # 现在在结算画面 等待按下确认
+        wait 1000
+        speed 1.0
+        delete file "/data/user/0/files/No_Backup/json/festival_lv2_easy.json"
+        delete file "/data/user/0/files/No_Backup/json/festival_lv2_norm.json"
+        delete file "/data/user/0/files/No_Backup/json/festival_lv2_hard.json"
+        if $ADV:
+            tap 0.585 0.81
+        wait 100
+        tap 0.355 0.826
+        wait 100
+        tap 0.501 0.822
+        wait 1000

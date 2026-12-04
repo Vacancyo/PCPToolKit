@@ -51,16 +51,39 @@ object ScriptVision {
      * @param width 图像宽度。
      * @param height 图像高度。
      * @param color 是否保留颜色。
+     * @param referenceHeight 录制时内容区高度。
      * @return 编码文本，失败时返回 null。
      */
-    external fun encodeTemplate(pixels: IntArray, width: Int, height: Int, color: Boolean): String?
+    external fun encodeTemplate(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        color: Boolean,
+        referenceHeight: Int
+    ): String?
 
     /**
-     * @brief 把模板文本解码成像素数组，返回 [宽，高，像素...]。
+     * @brief 读取模板文本记录的录制内容区高度。
      * @param text 模板文本。
-     * @return 解码结果，文本非法时返回 null。
+     * @return 录制高度，未知时返回 0。
      */
-    external fun decodeTemplate(text: String): IntArray?
+    external fun templateReferenceHeight(text: String): Int
+
+    /**
+     * @brief 按目标尺寸解码模板文本。
+     * @param text 模板文本。
+     * @param width 目标宽度。
+     * @param height 目标高度。
+     * @return [宽，高，像素...]，失败时返回 null。
+     */
+    external fun decodeTemplateScaled(text: String, width: Int, height: Int): IntArray?
+
+    /**
+     * @brief 读取模板文本记录的原始尺寸。
+     * @param text 模板文本。
+     * @return [宽，高]，文本非法时返回 null。
+     */
+    external fun templateSize(text: String): IntArray?
 
     external fun find(
         templatePixels: IntArray,

@@ -232,38 +232,6 @@ private:
     void executeVision(const VisionStatement& statement);
 
     /**
-     * @brief 在超时时间内轮询全部匹配，出现结果即返回。
-     * @param templateText 编码后的模板文本。
-     * @param rect 归一化匹配区域。
-     * @param timeout 最长等待毫秒数。
-     * @param threshold 命中最低评分。
-     * @return 匹配结果列表。
-     */
-    std::vector<MatchResult> matchAllWithTimeout(
-        std::string_view templateText,
-        bool color,
-        const NormalizedRect& rect,
-        int64_t timeout,
-        double threshold
-    );
-
-    /**
-     * @brief 在超时时间内重复执行模板匹配。
-     * @param templateText 编码后的模板文本。
-     * @param rect 归一化匹配区域。
-     * @param timeout 最长等待毫秒数。
-     * @param threshold 命中最低评分。
-     * @return 匹配结果。
-     */
-    MatchResult matchWithTimeout(
-        std::string_view templateText,
-        bool color,
-        const NormalizedRect& rect,
-        int64_t timeout,
-        double threshold
-    );
-
-    /**
      * @brief 把匹配结果写入内置变量。
      * @param result 匹配结果。
      */
@@ -280,6 +248,49 @@ private:
      * @return 表达式结果。
      */
     Value evaluate(const Expr& expression);
+
+    /**
+     * @brief 在超时时间内反复采样，直到满足条件或超时。
+     * @param timeout 最长等待毫秒数。
+     * @param fetch 每次采样。
+     * @param accept 判断采样结果是否可以返回。
+     * @return 最后一次采样结果。
+     */
+    template <class Fetch, class Accept>
+    auto pollUntil(int64_t timeout, Fetch fetch, Accept accept) -> decltype(fetch()) {
+        const int64_t deadline = host_.nowMillis() + timeout;
+        auto value = fetch();
+        while (!accept(value)) {
+            checkCancelled();
+            const int64_t remaining = deadline - host_.nowMillis();
+            if (remaining <= 0) break;
+            host_.sleep(std::min<int64_t>(100, remaining));
+            value = fetch();
+        }
+        return value;
+    }
+
+    /**
+     * @brief 在超时时间内轮询全部匹配。
+     */
+    std::vector<MatchResult> matchAllWithTimeout(
+        std::string_view templateText,
+        bool color,
+        const NormalizedRect& rect,
+        int64_t timeout,
+        double threshold
+    );
+
+    /**
+     * @brief 在超时时间内轮询单次匹配。
+     */
+    MatchResult matchWithTimeout(
+        std::string_view templateText,
+        bool color,
+        const NormalizedRect& rect,
+        int64_t timeout,
+        double threshold
+    );
 
     /**
      * @brief 执行文件与目录操作。

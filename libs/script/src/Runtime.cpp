@@ -331,16 +331,11 @@ std::vector<MatchResult> ScriptRuntime::matchAllWithTimeout(
     int64_t timeout,
     double threshold
 ) {
-    const int64_t deadline = host_.nowMillis() + timeout;
-    std::vector<MatchResult> results = host_.matchAll(templateText, color, rect, threshold);
-    while (results.empty()) {
-        checkCancelled();
-        const int64_t remaining = deadline - host_.nowMillis();
-        if (remaining <= 0) break;
-        host_.sleep(std::min<int64_t>(100, remaining));
-        results = host_.matchAll(templateText, color, rect, threshold);
-    }
-    return results;
+    return pollUntil(
+        timeout,
+        [&] { return host_.matchAll(templateText, color, rect, threshold); },
+        [](const std::vector<MatchResult>& results) { return !results.empty(); }
+    );
 }
 
 MatchResult ScriptRuntime::matchWithTimeout(
@@ -350,16 +345,11 @@ MatchResult ScriptRuntime::matchWithTimeout(
     int64_t timeout,
     double threshold
 ) {
-    const int64_t deadline = host_.nowMillis() + timeout;
-    MatchResult result = host_.match(templateText, color, rect, threshold);
-    while (!result.found) {
-        checkCancelled();
-        const int64_t remaining = deadline - host_.nowMillis();
-        if (remaining <= 0) break;
-        host_.sleep(std::min<int64_t>(100, remaining));
-        result = host_.match(templateText, color, rect, threshold);
-    }
-    return result;
+    return pollUntil(
+        timeout,
+        [&] { return host_.match(templateText, color, rect, threshold); },
+        [](const MatchResult& result) { return result.found; }
+    );
 }
 
 void ScriptRuntime::applyMatch(const MatchResult& result) {

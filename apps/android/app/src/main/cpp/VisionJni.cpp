@@ -34,6 +34,24 @@ namespace {
  */
 std::vector<std::uint32_t> toPixels(JNIEnv* env, jintArray array, int width, int height);
 
+/**
+ * @brief 把像素数组转换成 Java 的 [宽，高，像素...] 数组。
+ * @param env JNI 环境指针。
+ * @param image 图像。
+ * @return Java 数组，失败时返回 null。
+ */
+jintArray toJavaPixels(JNIEnv* env, const pcp::script::RgbaImage& image) {
+    const size_t count = image.pixels.size();
+    std::vector<jint> values(count + 2);
+    values[0] = image.width;
+    values[1] = image.height;
+    for (size_t i = 0; i < count; i++) values[i + 2] = static_cast<jint>(image.pixels[i]);
+    jintArray out = env->NewIntArray(static_cast<jsize>(values.size()));
+    if (!out) return nullptr;
+    env->SetIntArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
+    return out;
+}
+
 }  // namespace
 
 extern "C" {
@@ -45,43 +63,73 @@ extern "C" {
  * @param width 图像宽度。
  * @param height 图像高度。
  * @param color 是否保留颜色。
+ * @param referenceHeight 录制时内容区高度，0 表示未知。
  * @return 模板文本，编码失败时返回 null。
  */
 JNIEXPORT jstring JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_encodeTemplate(
-        JNIEnv* env, jclass, jintArray pixels, jint width, jint height, jboolean color) {
+        JNIEnv* env, jclass, jintArray pixels, jint width, jint height, jboolean color,
+        jint referenceHeight) {
     try {
         const auto data = toPixels(env, pixels, width, height);
         if (data.empty()) return nullptr;
         const pcp::script::RgbaImage image(width, height, data);
         return jni::toJString(
-            env, pcp::script::encodeTemplateImage(image, 0.82, color == JNI_TRUE));
+            env,
+            pcp::script::encodeTemplateImage(
+                image, 0.82, color == JNI_TRUE, static_cast<int>(referenceHeight)));
     } catch (...) {
         return nullptr;
     }
 }
 
 /**
- * @brief 把模板文本解码成像素数组。对应 Kotlin：`ScriptVision.decodeTemplate(text): IntArray?`
+ * @brief 读取模板文本记录的录制内容区高度。
  * @param env JNI 环境指针。
  * @param text 模板文本。
- * @return [宽，高，像素...]，文本非法时返回 null。
+ * @return 录制高度，未知时返回 0。
  */
-JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_decodeTemplate(
+JNIEXPORT jint JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_templateReferenceHeight(
         JNIEnv* env, jclass, jstring text) {
     try {
-        const pcp::script::RgbaImage image =
-            pcp::script::decodeTemplateImage(jni::toUtf8(env, text));
-        const size_t count = image.pixels.size();
-        std::vector<jint> values(count + 2);
-        values[0] = image.width;
-        values[1] = image.height;
-        for (size_t i = 0; i < count; i++) {
-            values[i + 2] = static_cast<jint>(image.pixels[i]);
-        }
-        jintArray out = env->NewIntArray(static_cast<jsize>(values.size()));
-        if (!out) return nullptr;
-        env->SetIntArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
-        return out;
+        return pcp::script::templateReferenceHeight(jni::toUtf8(env, text));
+    } catch (...) {
+        return 0;
+    }
+}
+
+/**
+ * @brief 读取模板文本记录的原始尺寸。
+ * @param env JNI 环境指针。
+ * @param text 模板文本。
+ * @return [宽，高]，非法时返回 null。
+ */
+JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_templateSize(
+        JNIEnv* env, jclass, jstring text) {
+    int width = 0;
+    int height = 0;
+    if (!pcp::script::templateSize(jni::toUtf8(env, text), &width, &height)) return nullptr;
+    jintArray out = env->NewIntArray(2);
+    if (!out) return nullptr;
+    const jint values[2] = {width, height};
+    env->SetIntArrayRegion(out, 0, 2, values);
+    return out;
+}
+
+/**
+ * @brief 把模板文本按目标尺寸解码成像素数组。
+ * @param env JNI 环境指针。
+ * @param text 模板文本。
+ * @param width 目标宽度，0 表示按录制尺寸。
+ * @param height 目标高度，0 表示按录制尺寸。
+ * @return [宽，高，像素...]，文本非法时返回 null。
+ */
+JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_decodeTemplateScaled(
+        JNIEnv* env, jclass, jstring text, jint width, jint height) {
+    try {
+        return toJavaPixels(
+            env,
+            pcp::script::decodeTemplateImage(
+                jni::toUtf8(env, text), static_cast<int>(width), static_cast<int>(height)));
     } catch (...) {
         return nullptr;
     }

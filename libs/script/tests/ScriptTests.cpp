@@ -20,6 +20,7 @@
  */
 #include "script/Parser.h"
 #include "script/Runtime.h"
+#include "script/TemplateCodec.h"
 #include "script/TemplateMatcher.h"
 #include "script/Error.h"
 
@@ -467,7 +468,7 @@ void testTemplateMatcher() {
     const pcp::script::RgbaImage screen(screenWidth, screenHeight, std::move(background));
 
     pcp::script::TemplateMatcher matcher;
-    const auto prepared = matcher.prepare(daily);
+    const auto prepared = matcher.prepare(daily, false);
     const auto match = matcher.find(screen, prepared, nullptr, 0.9);
     CHECK(match.has_value());
     if (match) {
@@ -624,6 +625,28 @@ void testFilesAndMultilineStrings() {
     CHECK(rejected);
 }
 
+/**
+ * @brief 测试模板文本的录制高度与按目标尺寸解码。
+ */
+void testTemplateCodecScale() {
+    std::vector<std::uint32_t> pixels(64 * 48);
+    for (int y = 0; y < 48; y++)
+        for (int x = 0; x < 64; x++) {
+            const std::uint32_t value = ((x / 8 + y / 8) % 2 == 0) ? 0xFFFFFFFFu : 0xFF000000u;
+            pixels[static_cast<size_t>(y) * 64 + x] = value;
+        }
+    const pcp::script::RgbaImage image(64, 48, pixels);
+    const std::string text = pcp::script::encodeTemplateImage(image, 0.5, false, 1080);
+    CHECK(pcp::script::templateReferenceHeight(text) == 1080);
+
+    const pcp::script::RgbaImage smaller = pcp::script::decodeTemplateImage(text, 32, 24);
+    CHECK(smaller.width == 32 && smaller.height == 24);
+    const pcp::script::RgbaImage larger = pcp::script::decodeTemplateImage(text, 128, 96);
+    CHECK(larger.width == 128 && larger.height == 96);
+    const pcp::script::RgbaImage native = pcp::script::decodeTemplateImage(text);
+    CHECK(native.width == 64 && native.height == 48);
+}
+
 int main() {
     try {
         testParser();
@@ -635,6 +658,7 @@ int main() {
         testTemplateMatcher();
         testBuiltinsAndAssignment();
         testFilesAndMultilineStrings();
+        testTemplateCodecScale();
     } catch (const std::exception& error) {
         std::cerr << "uncaught exception: " << error.what() << "\n";
         return 2;

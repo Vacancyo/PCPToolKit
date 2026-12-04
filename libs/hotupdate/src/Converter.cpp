@@ -63,16 +63,11 @@ std::string trim(const std::string& text) {
  * @return 方向。
  */
 int decideMode(const fs::path& path) {
-    Bytes raw = pcp::common::readAll(path.string());
+    const Bytes raw = pcp::common::readAll(path.string());
     const std::string text = trim(std::string(raw.begin(), raw.end()));
     if (text.empty()) return 0;
+    if (isHotUpdateText(text)) return 1;
     if (text[0] == '{' || text[0] == '[') return 2;
-    try {
-        Bytes decoded = base64Decode(text);
-        if (decoded.size() >= 2 && decoded[0] == 0x10 && decoded[1] == 0x00) return 1;
-    } catch (const std::exception&) {
-        return 0;
-    }
     return 0;
 }
 

@@ -108,12 +108,21 @@ internal fun ImageEncodePage() {
 
     fun encode(target: Bitmap, color: Boolean) {
         busy = true
+        // 游戏是横屏，内容高对应屏幕短边；竖屏下 displayMetrics 的高是长边，要取短边
+        val metrics = context.resources.displayMetrics
+        val referenceHeight = minOf(metrics.widthPixels, metrics.heightPixels)
         scope.launch {
             val encoded = withContext(Dispatchers.IO) {
                 val pixels = IntArray(target.width * target.height)
                 target.getPixels(pixels, 0, target.width, 0, 0, target.width, target.height)
                 runCatching {
-                    ScriptVision.encodeTemplate(pixels, target.width, target.height, color)
+                    ScriptVision.encodeTemplate(
+                        pixels,
+                        target.width,
+                        target.height,
+                        color,
+                        referenceHeight
+                    )
                 }.getOrNull()
             }
             text = encoded.orEmpty()
@@ -168,44 +177,20 @@ internal fun ImageEncodePage() {
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Button(
+            EncodeButton(
+                label = t("encode.start_gray"),
+                busy = busy,
+                enabled = image != null && !busy,
                 onClick = { image?.let { encode(it, false) } },
+                modifier = Modifier.weight(1f)
+            )
+            EncodeButton(
+                label = t("encode.start_color"),
+                busy = busy,
                 enabled = image != null && !busy,
-                modifier = Modifier.weight(1f).height(54.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Text(
-                        text = t("encode.start_gray"),
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-            Button(
                 onClick = { image?.let { encode(it, true) } },
-                enabled = image != null && !busy,
-                modifier = Modifier.weight(1f).height(54.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Text(
-                        text = t("encode.start_color"),
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
+                modifier = Modifier.weight(1f)
+            )
         }
 
         ResultBlock(
@@ -278,6 +263,43 @@ internal fun ImageEncodePage() {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * @brief 显示编码按钮，忙碌时换成转圈。
+ * @param label 按钮文本。
+ * @param busy 是否正在编码。
+ * @param enabled 是否可点。
+ * @param onClick 点击回调。
+ * @param modifier 布局修饰符。
+ */
+@Composable
+private fun EncodeButton(
+    label: String,
+    busy: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+        } else {
+            Text(
+                text = label,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }

@@ -32,17 +32,41 @@ namespace pcp::script {
  * @param image 模板图片。
  * @param minScore 与原图的最低匹配评分。
  * @param color 是否保留颜色（false 编码为灰度）。
+ * @param referenceHeight 录制时内容区高度（像素），0 表示未知。
  * @return 编码后的文本。
  */
-std::string encodeTemplateImage(const RgbaImage& image, double minScore = 0.82, bool color = false);
+std::string encodeTemplateImage(
+    const RgbaImage& image,
+    double minScore = 0.82,
+    bool color = false,
+    int referenceHeight = 0
+);
 
 /**
  * @brief 把模板文本解码成原始尺寸的图片。
  * @param text 编码文本。
+ * @param targetWidth 目标宽度，0 表示按录制尺寸还原。
+ * @param targetHeight 目标高度，0 表示按录制尺寸还原。
  * @return 解码后的图片（灰度 + alpha 掩码）。
  * @throw std::invalid_argument 文本非法时抛出。
  */
-RgbaImage decodeTemplateImage(const std::string& text);
+RgbaImage decodeTemplateImage(const std::string& text, int targetWidth = 0, int targetHeight = 0);
+
+/**
+ * @brief 读取模板文本里记录的录制内容区高度。
+ * @param text 编码文本。
+ * @return 录制高度，旧格式或未知时返回 0。
+ */
+int templateReferenceHeight(const std::string& text);
+
+/**
+ * @brief 读取模板文本记录的原始像素尺寸。
+ * @param text 编码文本。
+ * @param width 输出宽度。
+ * @param height 输出高度。
+ * @return 读取成功返回 true。
+ */
+bool templateSize(const std::string& text, int* width, int* height);
 
 /**
  * @brief 按模板匹配的口径计算原图与解码图的评分。
