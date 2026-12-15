@@ -111,12 +111,12 @@ public:
         matchMethod_ = env_->GetMethodID(
             cls_,
             "match",
-            "(Ljava/lang/String;ZDDDDD)Lcom/pcptoolkit/app/feature/script/MatchResult;"
+            "(Ljava/lang/String;ZDDDDDJJ)Lcom/pcptoolkit/app/feature/script/MatchResult;"
         );
         matchAllMethod_ = env_->GetMethodID(
             cls_,
             "matchAll",
-            "(Ljava/lang/String;ZDDDDD)[D"
+            "(Ljava/lang/String;ZDDDDDJJ)[D"
         );
         speedMethod_ = env_->GetMethodID(cls_, "setSpeed", "(D)V");
         writeMethod_ = env_->GetMethodID(
@@ -138,10 +138,11 @@ public:
         widthMethod_ = env_->GetMethodID(resultClass_, "getWidth", "()D");
         heightMethod_ = env_->GetMethodID(resultClass_, "getHeight", "()D");
         scoreMethod_ = env_->GetMethodID(resultClass_, "getScore", "()D");
+        statusMethod_ = env_->GetMethodID(resultClass_, "getStatus", "()I");
         valid_ = cancelledMethod_ && nowMethod_ && logMethod_ && sleepMethod_ &&
                  tapMethod_ && swipeMethod_ && matchMethod_ && foundMethod_ &&
                  leftMethod_ && topMethod_ && widthMethod_ && heightMethod_ &&
-                 scoreMethod_ && matchAllMethod_ && writeMethod_ && folderMethod_ &&
+                 scoreMethod_ && statusMethod_ && matchAllMethod_ && writeMethod_ && folderMethod_ &&
                  deleteMethod_ && speedMethod_;
     }
 
@@ -233,7 +234,9 @@ public:
         std::string_view templateText,
         bool color,
         const pcp::script::NormalizedRect& region,
-        double threshold
+        double threshold,
+        int64_t budgetMillis,
+        int64_t requestId
     ) override {
         jstring path = jni::toJString(env_, std::string(templateText));
         jobject result = env_->CallObjectMethod(
@@ -245,7 +248,9 @@ public:
             static_cast<jdouble>(region.top),
             static_cast<jdouble>(region.right),
             static_cast<jdouble>(region.bottom),
-            static_cast<jdouble>(threshold)
+            static_cast<jdouble>(threshold),
+            static_cast<jlong>(budgetMillis),
+            static_cast<jlong>(requestId)
         );
         env_->DeleteLocalRef(path);
         check();
@@ -258,6 +263,7 @@ public:
         value.width = env_->CallDoubleMethod(result, widthMethod_);
         value.height = env_->CallDoubleMethod(result, heightMethod_);
         value.score = env_->CallDoubleMethod(result, scoreMethod_);
+        value.status = env_->CallIntMethod(result, statusMethod_);
         env_->DeleteLocalRef(result);
         check();
         return value;
@@ -315,7 +321,9 @@ public:
         std::string_view templateText,
         bool color,
         const pcp::script::NormalizedRect& region,
-        double threshold
+        double threshold,
+        int64_t budgetMillis,
+        int64_t requestId
     ) override {
         jstring path = jni::toJString(env_, std::string(templateText));
         jdoubleArray result = static_cast<jdoubleArray>(env_->CallObjectMethod(
@@ -327,7 +335,9 @@ public:
             static_cast<jdouble>(region.top),
             static_cast<jdouble>(region.right),
             static_cast<jdouble>(region.bottom),
-            static_cast<jdouble>(threshold)
+            static_cast<jdouble>(threshold),
+            static_cast<jlong>(budgetMillis),
+            static_cast<jlong>(requestId)
         ));
         env_->DeleteLocalRef(path);
         check();
@@ -352,7 +362,8 @@ public:
                 values[offset + 1],
                 values[offset + 2],
                 values[offset + 3],
-                values[offset + 4]
+                values[offset + 4],
+                static_cast<int>(pcp::script::MatchStatus::Found)
             });
         }
         return matches;
@@ -395,6 +406,7 @@ private:
     jmethodID widthMethod_ = nullptr;
     jmethodID heightMethod_ = nullptr;
     jmethodID scoreMethod_ = nullptr;
+    jmethodID statusMethod_ = nullptr;
 };
 
 }  // namespace

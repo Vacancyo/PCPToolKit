@@ -29,7 +29,8 @@ data class MatchResult(
     val top: Double,
     val width: Double,
     val height: Double,
-    val score: Double
+    val score: Double,
+    val status: Int = VisionStatusCode.BELOW_THRESHOLD
 )
 
 /**
@@ -108,6 +109,8 @@ interface ScriptHost {
      * @param right 区域右侧坐标。
      * @param bottom 区域底部坐标。
      * @param threshold 命中最低评分。
+     * @param budgetMillis 本次尝试的剩余毫秒预算。
+     * @param requestId 所属视觉指令编号。
      * @return 模板匹配结果。
      */
     fun match(
@@ -117,7 +120,9 @@ interface ScriptHost {
         top: Double,
         right: Double,
         bottom: Double,
-        threshold: Double
+        threshold: Double,
+        budgetMillis: Long,
+        requestId: Long
     ): MatchResult
 
     /**
@@ -131,7 +136,9 @@ interface ScriptHost {
         top: Double,
         right: Double,
         bottom: Double,
-        threshold: Double
+        threshold: Double,
+        budgetMillis: Long,
+        requestId: Long
     ): DoubleArray
 }
 

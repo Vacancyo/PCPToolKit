@@ -83,6 +83,7 @@ import com.pcptoolkit.app.ui.PcpCopyIcon
 import com.pcptoolkit.app.ui.PcpCrossIcon
 import com.pcptoolkit.app.ui.PcpTextField
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -93,6 +94,10 @@ private val FrameHeight = 268.dp
 
 /** 输出文本块的高度。 */
 private val ResultHeight = 148.dp
+
+/** 与原生校验一致的编码像素上限。 */
+private const val MAX_ENCODE_PIXELS = 16_777_216L
+private const val MAX_ENCODE_DIMENSION = 8192
 
 /**
  * @brief 显示图像编码页面。
@@ -105,42 +110,101 @@ internal fun ImageEncodePage() {
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var chooserOpen by remember { mutableStateOf(false) }
+    var referenceHeightInput by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var messageIsError by remember { mutableStateOf(false) }
 
     fun encode(target: Bitmap, color: Boolean) {
+        if (busy) return
         busy = true
-        // 游戏是横屏，内容高对应屏幕短边；竖屏下 displayMetrics 的高是长边，要取短边
-        val metrics = context.resources.displayMetrics
-        val referenceHeight = minOf(metrics.widthPixels, metrics.heightPixels)
+        message = ""
+        messageIsError = false
+        val manualHeight = referenceHeightInput.trim().toIntOrNull()?.takeIf { it > 0 }
+        val reference = referenceHeight(SourceGeometry(manualHeight, null))
         scope.launch {
-            val encoded = withContext(Dispatchers.IO) {
-                val pixels = IntArray(target.width * target.height)
-                target.getPixels(pixels, 0, target.width, 0, 0, target.width, target.height)
-                runCatching {
-                    ScriptVision.encodeTemplate(
-                        pixels,
-                        target.width,
-                        target.height,
-                        color,
-                        referenceHeight
-                    )
-                }.getOrNull()
+            try {
+                val info = withContext(Dispatchers.Default) {
+                    val width = target.width
+                    val height = target.height
+                    if (width <= 0 || height <= 0 ||
+                        width > MAX_ENCODE_DIMENSION || height > MAX_ENCODE_DIMENSION
+                    ) {
+                        throw IllegalArgumentException("image size out of range")
+                    }
+                    val count = width.toLong() * height.toLong()
+                    if (count <= 0L || count > MAX_ENCODE_PIXELS || count > Int.MAX_VALUE) {
+                        throw IllegalArgumentException("image pixel count out of range")
+                    }
+                    val pixels = IntArray(count.toInt())
+                    target.getPixels(pixels, 0, width, 0, 0, width, height)
+                    ScriptVision.encodeTemplateInfo(pixels, width, height, color, reference)
+                }
+                if (info == null || info.size < 4 || info[0].isEmpty()) {
+                    text = ""
+                    messageIsError = true
+                    message = t("encode.encode_failed")
+                } else {
+                    text = info[0]
+                    val achieved = info[2] == "1"
+                    val scoreText = info[1]
+                    messageIsError = !achieved
+                    message = if (achieved) {
+                        t("encode.quality_ok", scoreText)
+                    } else {
+                        t("encode.quality_warning", scoreText)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                text = ""
+                messageIsError = true
+                message = t("encode.encode_failed") + ": " +
+                    (error.message ?: error.javaClass.simpleName)
+            } finally {
+                busy = false
             }
-            text = encoded.orEmpty()
-            busy = false
         }
     }
 
     fun accept(uri: Uri) {
+        if (busy) return
+        busy = true
+        message = ""
+        messageIsError = false
         scope.launch {
-            val bitmap = withContext(Dispatchers.IO) {
-                runCatching {
+            try {
+                val bitmap = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri).use { stream ->
                         stream?.let { BitmapFactory.decodeStream(it) }
                     }
-                }.getOrNull()
-            } ?: return@launch  // 非法文件不提示，保持原界面
-            image = bitmap
-            text = ""
+                }
+                if (bitmap == null) {
+                    messageIsError = true
+                    message = t("encode.import_failed")
+                    return@launch
+                }
+                val count = bitmap.width.toLong() * bitmap.height.toLong()
+                if (bitmap.width <= 0 || bitmap.height <= 0 ||
+                    bitmap.width > MAX_ENCODE_DIMENSION || bitmap.height > MAX_ENCODE_DIMENSION ||
+                    count <= 0L || count > MAX_ENCODE_PIXELS
+                ) {
+                    bitmap.recycle()
+                    messageIsError = true
+                    message = t("encode.import_failed")
+                    return@launch
+                }
+                image = bitmap
+                text = ""
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                messageIsError = true
+                message = t("encode.import_failed") + ": " +
+                    (error.message ?: error.javaClass.simpleName)
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -169,7 +233,24 @@ internal fun ImageEncodePage() {
                 onClear = {
                     image = null
                     text = ""
+                    message = ""
                 }
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = t("encode.reference_height_label"),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            PcpTextField(
+                value = referenceHeightInput,
+                onValueChange = { value ->
+                    referenceHeightInput = value.filter { it.isDigit() }.take(6)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                hint = t("encode.reference_height_hint"),
+                enabled = !busy
             )
         }
 
@@ -190,6 +271,18 @@ internal fun ImageEncodePage() {
                 enabled = image != null && !busy,
                 onClick = { image?.let { encode(it, true) } },
                 modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (message.isNotEmpty()) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (messageIsError) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
             )
         }
 

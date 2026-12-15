@@ -22,15 +22,20 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import com.pcptoolkit.app.feature.script.VisionDebugArtifacts
+import com.pcptoolkit.app.feature.script.VisionDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.fake.provider.FileProvider as BlackBoxFileProvider
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * @brief 一次导出产生的结果。
@@ -83,6 +88,7 @@ object DebugLogExporter {
         appendSection(report, "小米相关包（沙箱视角）", ::describeXiaomiSandboxPackages, context)
         appendSection(report, "沙箱状态", ::describeSandbox, context)
         appendSection(report, "PCP 设置", ::describeSettings, context)
+        appendSection(report, "视觉诊断（最近记录，调试模式开启时生成）", ::describeVisionDiagnostics, context)
 
         val (logText, truncated) = captureLogcat()
         report.appendLine("=".repeat(60))
@@ -90,14 +96,40 @@ object DebugLogExporter {
         report.appendLine("=".repeat(60))
         report.appendLine(logText)
 
-        val target = File(
-            context.getExternalFilesDir(FOLDER) ?: File(context.filesDir, FOLDER),
-            "PCP-diag-${stamp(System.currentTimeMillis()).replace(':', '-').replace(' ', '_')}.txt"
-        )
-        target.parentFile?.mkdirs()
+        val folder = context.getExternalFilesDir(FOLDER) ?: File(context.filesDir, FOLDER)
+        val baseName =
+            "PCP-diag-${stamp(System.currentTimeMillis()).replace(':', '-').replace(' ', '_')}"
+        val target = File(folder, "$baseName.zip")
+        folder.mkdirs()
         val bytes = report.toString().toByteArray(Charsets.UTF_8)
         val clipped = bytes.size > REPORT_LIMIT_BYTES
-        target.writeBytes(if (clipped) bytes.copyOf(REPORT_LIMIT_BYTES) else bytes)
+        val reportBytes = if (clipped) bytes.copyOf(REPORT_LIMIT_BYTES) else bytes
+        ZipOutputStream(FileOutputStream(target)).use { zip ->
+            zip.putNextEntry(ZipEntry("report.txt"))
+            zip.write(reportBytes)
+            zip.closeEntry()
+            val visionDir = File(context.filesDir, VisionDebugArtifacts.DIR_NAME)
+            val files = visionDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
+            for (file in files.take(8)) {
+                if (file.length() > 8L * 1024L * 1024L) continue
+                zip.putNextEntry(ZipEntry("vision/${file.name}"))
+                zip.write(file.readBytes())
+                zip.closeEntry()
+            }
+            val templateText = VisionDiagnostics.lastTemplateText
+            if (templateText.isNotEmpty()) {
+                val templateBytes = templateText.toByteArray(Charsets.UTF_8)
+                zip.putNextEntry(ZipEntry("vision/template.txt"))
+                zip.write(
+                    if (templateBytes.size > REPORT_LIMIT_BYTES) {
+                        templateBytes.copyOf(REPORT_LIMIT_BYTES)
+                    } else {
+                        templateBytes
+                    }
+                )
+                zip.closeEntry()
+            }
+        }
         Log.i(TAG, "debug report written: ${target.absolutePath} (${target.length()} bytes)")
         DebugLogResult(target, truncated || clipped)
     }
@@ -111,7 +143,7 @@ object DebugLogExporter {
         val authority = context.packageName + ".blackbox.FileProvider"
         val uri = BlackBoxFileProvider.getUriForFile(context, authority, file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
+            type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "PCP 诊断日志")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -208,6 +240,24 @@ object DebugLogExporter {
     private fun describeSettings(context: Context): List<String> {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         return prefs.all.map { (key, value) -> "$key = $value" }.sorted()
+    }
+
+    /**
+     * @brief 读取限额保存的视觉诊断 JSONL 记录。
+     */
+    private fun describeVisionDiagnostics(context: Context): List<String> {
+        val out = mutableListOf<String>()
+        out += "调试开关 vision_debug=${VisionDiagnostics.enabled}"
+        val base = File(context.filesDir, VisionDiagnostics.FILE_NAME)
+        val backup = File(context.filesDir, VisionDiagnostics.FILE_NAME + ".1")
+        for (file in listOf(backup, base)) {
+            if (!file.isFile) continue
+            out += "--- ${file.name} (${file.length()} bytes) ---"
+            val text = VisionDiagnostics.readRecent(file, 128 * 1024)
+            val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
+            out += if (lines.size > 300) lines.takeLast(300) else lines
+        }
+        return out
     }
 
     /**
