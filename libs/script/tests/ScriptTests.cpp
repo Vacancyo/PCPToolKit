@@ -103,6 +103,7 @@ public:
     void sleep(int64_t milliseconds) override {
         sleeps.push_back(milliseconds);
         now_ += milliseconds;
+        if (cancelOnSleep) cancelled_ = true;
     }
 
     /**
@@ -133,10 +134,17 @@ public:
         std::string_view templateText,
         bool color,
         const NormalizedRect&,
-        double threshold
+        double threshold,
+        int64_t budgetMillis,
+        int64_t requestId
     ) override {
+        (void)color;
         matchedPaths.emplace_back(templateText);
         thresholds.push_back(threshold);
+        budgets.push_back(budgetMillis);
+        requestIds.push_back(requestId);
+        ++matchCalls;
+        now_ += matchAdvanceMs;
         return result_;
     }
 
@@ -147,10 +155,17 @@ public:
         std::string_view templateText,
         bool color,
         const NormalizedRect&,
-        double threshold
+        double threshold,
+        int64_t budgetMillis,
+        int64_t requestId
     ) override {
+        (void)color;
         matchedPaths.emplace_back(templateText);
         thresholds.push_back(threshold);
+        budgets.push_back(budgetMillis);
+        requestIds.push_back(requestId);
+        ++matchAllCalls;
+        now_ += matchAdvanceMs;
         return allResults;
     }
 
@@ -192,6 +207,12 @@ public:
     std::vector<std::pair<std::string, bool>> deletedPaths;
     std::vector<double> speeds;
     std::vector<double> thresholds;
+    std::vector<int64_t> budgets;
+    std::vector<int64_t> requestIds;
+    int matchCalls = 0;
+    int matchAllCalls = 0;
+    int64_t matchAdvanceMs = 0;
+    bool cancelOnSleep = false;
     std::vector<MatchResult> allResults;
 };
 
@@ -647,6 +668,446 @@ void testTemplateCodecScale() {
     CHECK(native.width == 64 && native.height == 48);
 }
 
+/**
+ * @brief 测试纯色、低方差与同均值异纹理评分。
+ */
+void testRobustScoring() {
+    pcp::script::TemplateMatcher matcher;
+    const pcp::script::RgbaImage red(
+        8, 8, std::vector<std::uint32_t>(64, 0xFFFF0000u)
+    );
+    const pcp::script::RgbaImage yellow(
+        8, 8, std::vector<std::uint32_t>(64, 0xFFFFFF00u)
+    );
+    const pcp::script::TemplateMatcher::Template redTemplate = matcher.prepare(red, true);
+    const auto redRegion = matcher.prepareRegion(red, nullptr, true);
+    const auto yellowRegion = matcher.prepareRegion(yellow, nullptr, true);
+    CHECK(redRegion.has_value());
+    CHECK(yellowRegion.has_value());
+    if (redRegion && yellowRegion) {
+        const auto redHit = matcher.findBest(*redRegion, redTemplate, 0.82);
+        CHECK(redHit.matches.size() == 1);
+        CHECK(redHit.bestScore >= 0.999);
+        const auto yellowHit = matcher.findBest(*yellowRegion, redTemplate, 0.82);
+        CHECK(yellowHit.matches.empty());
+        CHECK(yellowHit.bestScore < 0.5);
+    }
+
+    // 纯色灰度：同色满分、异色按逐点误差衰减。
+    const pcp::script::RgbaImage white(
+        8, 8, std::vector<std::uint32_t>(64, 0xFFFFFFFFu)
+    );
+    const pcp::script::RgbaImage black(
+        8, 8, std::vector<std::uint32_t>(64, 0xFF000000u)
+    );
+    const pcp::script::TemplateMatcher::Template whiteTemplate = matcher.prepare(white, false);
+    const auto whiteRegion = matcher.prepareRegion(white, nullptr, false);
+    const auto blackRegion = matcher.prepareRegion(black, nullptr, false);
+    CHECK(whiteRegion.has_value() && blackRegion.has_value());
+    if (whiteRegion && blackRegion) {
+        const auto same = matcher.findBest(*whiteRegion, whiteTemplate, 0.82);
+        CHECK(same.matches.size() == 1);
+        const auto diff = matcher.findBest(*blackRegion, whiteTemplate, 0.82);
+        CHECK(diff.matches.empty());
+        CHECK(diff.bestScore < 0.5);
+    }
+
+    // 一侧平坦、一侧有纹理：不能仅因均值接近就判为高分。
+    std::vector<std::uint32_t> checker(64);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            checker[static_cast<size_t>(y) * 8 + x] =
+                ((x + y) & 1) ? 0xFFFFFFFFu : 0xFF000000u;
+        }
+    }
+    const pcp::script::RgbaImage checkerImage(8, 8, checker);
+    const pcp::script::RgbaImage gray(
+        8, 8, std::vector<std::uint32_t>(64, 0xFF7F7F7Fu)
+    );
+    const pcp::script::TemplateMatcher::Template checkerTemplate =
+        matcher.prepare(checkerImage, false);
+    const auto grayRegion = matcher.prepareRegion(gray, nullptr, false);
+    CHECK(grayRegion.has_value());
+    if (grayRegion) {
+        const auto result = matcher.findBest(*grayRegion, checkerTemplate, 0.82);
+        CHECK(result.matches.empty());
+        CHECK(result.bestScore < 0.5);
+    }
+}
+
+/**
+ * @brief 测试透明细线/奇数列模板的严格采样保证。
+ */
+void testTransparentSampling() {
+    constexpr int width = 100;
+    constexpr int height = 100;
+    std::vector<std::uint32_t> pixels(static_cast<size_t>(width) * height, 0u);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 1; x < width; x += 2) {
+            const int r = (x * 13 + y * 7) & 0xFF;
+            const int g = (x * 3 + y * 17) & 0xFF;
+            const int b = (x * 5 + y * 11) & 0xFF;
+            pixels[static_cast<size_t>(y) * width + x] =
+                0xFF000000u | (static_cast<std::uint32_t>(r) << 16) |
+                (static_cast<std::uint32_t>(g) << 8) | static_cast<std::uint32_t>(b);
+        }
+    }
+    const pcp::script::RgbaImage image(width, height, pixels);
+    pcp::script::TemplateMatcher matcher;
+    const auto prepared = matcher.prepare(image, false);
+    CHECK(prepared.sampleCount() == 2048);
+
+    constexpr int screenWidth = 200;
+    constexpr int screenHeight = 200;
+    std::vector<std::uint32_t> screenPixels(
+        static_cast<size_t>(screenWidth) * screenHeight,
+        0xFF102030u
+    );
+    drawOver(screenPixels, screenWidth, 100, 100, image);
+    // drawOver 从左上角绘制到指定位置，这里手动改为 (10,10) 以进入搜索范围。
+    std::fill(screenPixels.begin(), screenPixels.end(), 0xFF102030u);
+    drawOver(screenPixels, screenWidth, 10, 10, image);
+    const pcp::script::RgbaImage screen(screenWidth, screenHeight, std::move(screenPixels));
+    const auto match = matcher.find(screen, prepared, nullptr, 0.95, false);
+    CHECK(match.has_value());
+    if (match) {
+        CHECK(match->left == 10);
+        CHECK(match->top == 10);
+    }
+}
+
+/**
+ * @brief 测试粗搜索步长 > 1 时末行/末列（边界）位置不会漏检。
+ */
+void testEdgeCoverage() {
+    constexpr int templateWidth = 10;
+    constexpr int templateHeight = 10;
+    std::vector<std::uint32_t> templatePixels(
+        static_cast<size_t>(templateWidth) * templateHeight
+    );
+    for (int y = 0; y < templateHeight; ++y) {
+        for (int x = 0; x < templateWidth; ++x) {
+            const int v = ((x * 31 + y * 17) % 200) + 20;
+            templatePixels[static_cast<size_t>(y) * templateWidth + x] =
+                0xFF000000u | (static_cast<std::uint32_t>(v) << 16) |
+                (static_cast<std::uint32_t>((v * 3) & 0xFF) << 8) |
+                static_cast<std::uint32_t>((v * 7) & 0xFF);
+        }
+    }
+    const pcp::script::RgbaImage tmpl(templateWidth, templateHeight, templatePixels);
+    constexpr int screenWidth = 399;
+    constexpr int screenHeight = 399;
+    std::vector<std::uint32_t> screenPixels(
+        static_cast<size_t>(screenWidth) * screenHeight,
+        0xFF404040u
+    );
+    const int targetX = screenWidth - templateWidth;
+    const int targetY = screenHeight - templateHeight;
+    drawOver(screenPixels, screenWidth, targetX, targetY, tmpl);
+    const pcp::script::RgbaImage screen(screenWidth, screenHeight, std::move(screenPixels));
+    pcp::script::TemplateMatcher matcher;
+    const auto prepared = matcher.prepare(tmpl, false);
+    const auto region = matcher.prepareRegion(screen, nullptr, false);
+    CHECK(region.has_value());
+    if (region) {
+        const auto result = matcher.findBest(*region, prepared, 0.9);
+        CHECK(result.complete);
+        CHECK(!result.matches.empty());
+        if (!result.matches.empty()) {
+            CHECK(result.matches[0].left == targetX);
+            CHECK(result.matches[0].top == targetY);
+        }
+    }
+    const auto found = matcher.find(screen, prepared, nullptr, 0.9, false);
+    CHECK(found.has_value());
+    if (found) CHECK(found->left == targetX && found->top == targetY);
+}
+
+/**
+ * @brief 测试批量多尺度搜索、预算取消与未搜索尺度占位。
+ */
+void testMultiScaleSearch() {
+    constexpr int baseWidth = 16;
+    constexpr int baseHeight = 16;
+    std::vector<std::uint32_t> basePixels(
+        static_cast<size_t>(baseWidth) * baseHeight
+    );
+    for (int y = 0; y < baseHeight; ++y) {
+        for (int x = 0; x < baseWidth; ++x) {
+            const int v = ((x * 23 + y * 29) % 180) + 30;
+            basePixels[static_cast<size_t>(y) * baseWidth + x] =
+                0xFF000000u | (static_cast<std::uint32_t>(v) << 16) |
+                (static_cast<std::uint32_t>((v * 5) & 0xFF) << 8) |
+                static_cast<std::uint32_t>((v * 11) & 0xFF);
+        }
+    }
+    const pcp::script::RgbaImage base(baseWidth, baseHeight, basePixels);
+    const auto report = pcp::script::encodeTemplateImageReport(base, 0.82, false, 120);
+    CHECK(!report.text.empty());
+    CHECK(report.achieved);
+    CHECK(report.similarity >= 0.82);
+    CHECK(!report.text.empty());
+
+    const pcp::script::RgbaImage scaled = pcp::script::decodeTemplateImage(report.text, 24, 24);
+    constexpr int screenWidth = 120;
+    constexpr int screenHeight = 100;
+    std::vector<std::uint32_t> screenPixels(
+        static_cast<size_t>(screenWidth) * screenHeight,
+        0xFF303840u
+    );
+    drawOver(screenPixels, screenWidth, 30, 40, scaled);
+    const pcp::script::RgbaImage screen(screenWidth, screenHeight, std::move(screenPixels));
+    const std::vector<std::pair<int, int>> sizes = {{16, 16}, {24, 24}, {8, 8}};
+    const auto result = pcp::script::searchMultiScale(
+        report.text, screen, sizes, false, 0.85, false, 1, 5'000, nullptr
+    );
+    CHECK(result.status == pcp::script::VisionStatusCode::Ok);
+    CHECK(result.scales.size() == sizes.size());
+    if (result.scales.size() == sizes.size()) {
+        CHECK(result.scales[1].width == 24 && result.scales[1].height == 24);
+        CHECK(result.scales[1].complete);
+        CHECK(result.scales[1].bestScore >= 0.85);
+        CHECK(!result.scales[1].matches.empty());
+        if (!result.scales[1].matches.empty()) {
+            CHECK(result.scales[1].matches[0].left == 30);
+            CHECK(result.scales[1].matches[0].top == 40);
+        }
+        // 未命中的尺度仍记录真实最佳分，不用 0 冒充。
+        CHECK(result.scales[0].bestScore > -1.0);
+    }
+
+    std::atomic<bool> cancelled{true};
+    const auto cancelledResult = pcp::script::searchMultiScale(
+        report.text, screen, sizes, false, 0.85, false, 1, 5'000, &cancelled
+    );
+    CHECK(cancelledResult.status == pcp::script::VisionStatusCode::Cancelled);
+}
+
+/**
+ * @brief 测试模板编解码畸形输入与质量报告字段一致性。
+ */
+void testTemplateCodecRobustness() {
+    std::vector<std::uint32_t> pixels(32 * 32);
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 32; ++x) {
+            pixels[static_cast<size_t>(y) * 32 + x] =
+                ((x / 4 + y / 4) & 1) ? 0xFFEEEEEEu : 0xFF101010u;
+        }
+    }
+    const pcp::script::RgbaImage image(32, 32, pixels);
+    const auto report = pcp::script::encodeTemplateImageReport(image, 0.5, false, 0);
+    CHECK(!report.text.empty());
+    CHECK(report.similarity >= 0.0 && report.similarity <= 1.0);
+    CHECK(pcp::script::templateReferenceHeight(report.text) == 0);
+
+    auto expectInvalid = [](const std::string& text) {
+        bool invalid = false;
+        if (!pcp::script::templateSize(text, nullptr, nullptr)) {
+            invalid = true;
+        } else {
+            try {
+                (void)pcp::script::decodeTemplateImage(text);
+            } catch (const std::exception&) {
+                invalid = true;
+            }
+        }
+        CHECK(invalid);
+    };
+    expectInvalid("");
+    expectInvalid("0");
+    expectInvalid("0!!!!");
+    expectInvalid(std::string(2'000'002, '0'));
+
+    // 固定截断与伪随机输入均不得崩溃或分配失控。
+    for (size_t length = 0; length < report.text.size(); length += 3) {
+        try {
+            (void)pcp::script::decodeTemplateImage(report.text.substr(0, length));
+        } catch (const std::exception&) {
+        }
+    }
+    std::uint32_t state = 0x12345678u;
+    const std::string alphabet =
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!$%&*+-./:<=>?@^_|~";
+    for (int round = 0; round < 64; ++round) {
+        std::string text;
+        text.push_back(alphabet[round % 4]);
+        for (int i = 0; i < 64; ++i) {
+            state = state * 1664525u + 1013904223u;
+            text.push_back(alphabet[(state >> 16) % alphabet.size()]);
+        }
+        try {
+            (void)pcp::script::decodeTemplateImage(text);
+        } catch (const std::exception&) {
+        }
+    }
+}
+
+/**
+ * @brief 测试仓库既有脚本中的旧模板文本仍可解码。
+ */
+void testLegacyTemplateCorpus() {
+    const char* corpus[] = {
+        "01Z4Sy=*qy=B$$y6~/9~U-<|P3Ahsw|WLJBDCwC>a*zdopkF&-C8csxWvVmlz|T04^",
+        "2P:@|eK>$pxs94>%b=G<3^utb&@Ff4nhmTd@2isAL&!p<6B_3t",
+        "014jKVl_U2*C~BhvPpM?5Ea6?Z0+5k0V<g0z0eG=!41PLEF&kH~mMDM.h*oXtwq!+Js-uy^iWlSqhEiKD=dAEUMFFLLN/Ln$8oh",
+        "0yo<tUiK%KK0::7qMxUYRb!q~o>.~E!Ly<1UAG7dRZgOYo7q=TzjxeaO_VtQ>s<wr5Pt$x!u6a5<cr3_TdYPemhW3p&Voi:Rj11Gp$",
+        "2P=xfv^Zuyph7+?&5?EBm3<|t>|/8I<n25C=EA|t:WKkf8jHX.CGD0b61!iMz*X",
+        "01n^YABGF0c7dqmARQr|tSXKKu<%",
+        "0OeJTyCzt||XdOor!y-ibinjF7acEG!pLRGpLG=c"
+    };
+    for (const char* text : corpus) {
+        int width = 0;
+        int height = 0;
+        CHECK(pcp::script::templateSize(text, &width, &height));
+        CHECK(width > 0 && height > 0);
+        bool decodedOk = true;
+        try {
+            const pcp::script::RgbaImage image = pcp::script::decodeTemplateImage(text);
+            CHECK(image.width == width && image.height == height);
+            CHECK(image.pixels.size() == static_cast<size_t>(width) * height);
+            const pcp::script::RgbaImage scaled =
+                pcp::script::decodeTemplateImage(text, (width + 1) / 2, (height + 1) / 2);
+            CHECK(scaled.width == (width + 1) / 2 && scaled.height == (height + 1) / 2);
+            CHECK(pcp::script::templateReferenceHeight(text) >= 0);
+        } catch (const std::exception&) {
+            decodedOk = false;
+        }
+        CHECK(decodedOk);
+    }
+}
+
+/**
+ * @brief 测试运行时预算协议、永久错误、取消和超大 duration。
+ */
+void testRuntimeBudget() {
+    // 省略 timeout：一次尝试，预算为独立安全上限。
+    {
+        FakeHost host(MatchResult{false});
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.budgets.size() == 1 && host.budgets[0] == 5'000);
+        CHECK(host.sleeps.empty());
+    }
+    // timeout=0：同样只尝试一次，不跳过执行。
+    {
+        FakeHost host(MatchResult{false});
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 0\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.budgets.size() == 1 && host.budgets[0] == 5'000);
+    }
+    // 正 timeout：传给宿主的是严格递减的剩余预算，截止后不再启动新 fetch。
+    {
+        FakeHost host(MatchResult{false});
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 250\n"
+            )
+        );
+        CHECK(host.matchCalls == 3);
+        CHECK(host.budgets.size() == 3);
+        if (host.budgets.size() == 3) {
+            CHECK(host.budgets[0] == 250);
+            CHECK(host.budgets[1] == 150);
+            CHECK(host.budgets[2] == 50);
+        }
+        CHECK(host.sleeps.size() == 3);
+        CHECK(host.sleeps[2] == 50);
+    }
+    // sleep 跨过截止时间后不再启动过期 fetch。
+    {
+        FakeHost host(MatchResult{false});
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 50\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.sleeps.size() == 1 && host.sleeps[0] == 50);
+    }
+    // 通过/迟到成功超过截止时间不当作完整成功。
+    {
+        FakeHost host(MatchResult{true, 0.2, 0.3, 0.1, 0.1, 0.95});
+        host.matchAdvanceMs = 300;
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 200\nprint $FOUND\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.logs.size() == 1 && host.logs[0] == "false");
+    }
+    // 永久错误立即退出，不轮询不 sleep。
+    {
+        MatchResult permanent{false, 0, 0, 0, 0, 0,
+            static_cast<int>(pcp::script::MatchStatus::InvalidTemplate)};
+        FakeHost host(permanent);
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 1000\nprint $FOUND\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.sleeps.empty());
+        CHECK(host.logs.size() == 1 && host.logs[0] == "false");
+    }
+    // 取消优先于成功：宿主在 sleep 时请求取消。
+    {
+        FakeHost host(MatchResult{false});
+        host.cancelOnSleep = true;
+        bool cancelled = false;
+        try {
+            pcp::script::ScriptRuntime(host).execute(
+                pcp::script::parseScript(
+                    "define A = \"T\"\nmatch grey rect &A 0 0 1 1 500\n"
+                )
+            );
+        } catch (const pcp::script::ScriptCancelled&) {
+            cancelled = true;
+        }
+        CHECK(cancelled);
+    }
+    // 超大 duration 在转换前被拒绝。
+    {
+        FakeHost host(MatchResult{});
+        bool rejected = false;
+        try {
+            pcp::script::ScriptRuntime(host).execute(
+                pcp::script::parseScript("wait 3000000000\n")
+            );
+        } catch (const pcp::script::ScriptRuntimeError&) {
+            rejected = true;
+        }
+        CHECK(rejected);
+        CHECK(host.sleeps.empty());
+    }
+    // 请求编号按视觉指令递增，轮询复用同一编号。
+    {
+        FakeHost host(MatchResult{false});
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\n"
+                "match grey rect &A 0 0 1 1 150\n"
+                "match grey rect &A 0 0 1 1 0\n"
+            )
+        );
+        CHECK(host.matchCalls == 3);
+        CHECK(host.requestIds.size() == 3);
+        if (host.requestIds.size() == 3) {
+            CHECK(host.requestIds[0] == 1);
+            CHECK(host.requestIds[1] == 1);
+            CHECK(host.requestIds[2] == 2);
+        }
+    }
+}
+
 int main() {
     try {
         testParser();
@@ -659,6 +1120,13 @@ int main() {
         testBuiltinsAndAssignment();
         testFilesAndMultilineStrings();
         testTemplateCodecScale();
+        testRobustScoring();
+        testTransparentSampling();
+        testEdgeCoverage();
+        testMultiScaleSearch();
+        testTemplateCodecRobustness();
+        testLegacyTemplateCorpus();
+        testRuntimeBudget();
     } catch (const std::exception& error) {
         std::cerr << "uncaught exception: " << error.what() << "\n";
         return 2;

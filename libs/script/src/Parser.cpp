@@ -200,9 +200,12 @@ StatementPtr ScriptParser::parseVision(bool findAll) {
     std::vector<ExprPtr> values;
     values.reserve(4);
     for (int i = 0; i < 4; ++i) values.push_back(parseArgument());
-    ExprPtr timeout = parseArgument();
+    ExprPtr timeout;
     ExprPtr threshold;
-    if (!check(TokenKind::Newline)) threshold = parseArgument();
+    if (!check(TokenKind::Newline)) {
+        timeout = parseArgument();
+        if (!check(TokenKind::Newline)) threshold = parseArgument();
+    }
     expectNewline();
     return std::make_unique<VisionStatement>(
         line,

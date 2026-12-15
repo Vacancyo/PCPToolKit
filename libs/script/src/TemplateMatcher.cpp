@@ -16,9 +16,11 @@
  * @file TemplateMatcher.cpp
  * @brief 图像模板匹配实现。
  *
- * 该代码文件实现模板透明像素采样、粗粒度搜索、局部细化以及灰度归一化匹配评分。
+ * 该代码文件实现模板透明像素彩色采样、空间分散的粗搜索、局部细化以及稳健归一化匹配评分。
  */
 #include "script/TemplateMatcher.h"
+
+#include "script/VisionScore.h"
 
 #include <algorithm>
 #include <array>
@@ -29,42 +31,80 @@ namespace pcp::script {
 namespace {
 
 constexpr int kAlphaThreshold = 32;
+constexpr size_t kTopCoarseCandidates = 16;
+constexpr size_t kMaxRefineCandidates = 256;
+
+/**
+ * @brief 生成覆盖末行/末列的粗搜索坐标序列。
+ */
+std::vector<int> axisPositions(int n, int step) {
+    std::vector<int> out;
+    if (n <= 0 || step <= 0) return out;
+    for (int p = 0; p < n;) {
+        out.push_back(p);
+        if (step >= n - p) break;
+        p += step;
+    }
+    if (out.back() != n - 1) out.push_back(n - 1);
+    return out;
+}
+
+struct CoarseCandidate {
+    int x;
+    int y;
+    double score;
+};
+
+bool controlStopped(SearchControl* control) {
+    return control && control->stopped();
+}
+
+/**
+ * @brief 判断两框重叠面积是否超过模板面积的一定比例。
+ */
+bool overlapsEnough(const PixelMatch& a, const PixelMatch& b, double templateArea) {
+    const int overlapWidth = std::max(
+        0,
+        std::min(a.left + a.width, b.left + b.width) - std::max(a.left, b.left)
+    );
+    const int overlapHeight = std::max(
+        0,
+        std::min(a.top + a.height, b.top + b.height) - std::max(a.top, b.top)
+    );
+    return static_cast<double>(overlapWidth) * overlapHeight > templateArea * 0.4;
+}
 
 }  // namespace
 
 TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image, bool color) const {
-    if (image.width <= 0 || image.height <= 0 ||
-        image.pixels.size() < static_cast<size_t>(image.width) * image.height) {
+    if (image.width <= 0 || image.height <= 0) {
+        throw std::invalid_argument("Invalid template image");
+    }
+    const size_t pixelCount = static_cast<size_t>(image.width) * image.height;
+    if (image.pixels.size() < pixelCount) {
         throw std::invalid_argument("Invalid template image");
     }
 
-    size_t opaque = 0;
-    for (std::uint32_t pixel : image.pixels) {
-        if (((pixel >> 24) & 0xFFu) >= kAlphaThreshold) ++opaque;
-    }
-    if (opaque == 0) throw std::invalid_argument("Template has no opaque pixels");
-
-    const size_t limit = std::max<size_t>(1, maxSamples_);
-    const int step = std::max(
-        1,
-        static_cast<int>(std::ceil(std::sqrt(static_cast<double>(opaque) / limit)))
+    const std::vector<size_t> indices = stratifiedSampleIndices(
+        pixelCount,
+        [&](size_t i) { return ((image.pixels[i] >> 24) & 0xFFu) >= kAlphaThreshold; },
+        maxSamples_
     );
+    if (indices.empty()) throw std::invalid_argument("Template has no opaque pixels");
+
     const int channels = color ? 3 : 1;
     std::vector<Sample> samples;
-    samples.reserve(std::min(opaque, limit));
-    for (int y = 0; y < image.height; y += step) {
-        for (int x = 0; x < image.width; x += step) {
-            const std::uint32_t pixel = image.at(x, y);
-            if (((pixel >> 24) & 0xFFu) < kAlphaThreshold) continue;
-            Sample sample;
-            sample.x = x;
-            sample.y = y;
-            sample.gray = static_cast<double>(gray(pixel));
-            sample.red = static_cast<double>((pixel >> 16) & 0xFFu);
-            sample.green = static_cast<double>((pixel >> 8) & 0xFFu);
-            sample.blue = static_cast<double>(pixel & 0xFFu);
-            samples.push_back(sample);
-        }
+    samples.reserve(indices.size());
+    for (size_t offset : indices) {
+        const std::uint32_t pixel = image.pixels[offset];
+        Sample sample;
+        sample.x = static_cast<int>(offset % static_cast<size_t>(image.width));
+        sample.y = static_cast<int>(offset / static_cast<size_t>(image.width));
+        sample.gray = static_cast<double>(gray(pixel));
+        sample.red = static_cast<double>((pixel >> 16) & 0xFFu);
+        sample.green = static_cast<double>((pixel >> 8) & 0xFFu);
+        sample.blue = static_cast<double>(pixel & 0xFFu);
+        samples.push_back(sample);
     }
 
     std::array<double, 3> sums{};
@@ -80,71 +120,103 @@ TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image, bool 
     return Template(image.width, image.height, std::move(samples), channels, sums, sumSquares);
 }
 
-std::optional<TemplateMatcher::SearchData> TemplateMatcher::prepareSearch(
+std::optional<TemplateMatcher::PreparedRegion> TemplateMatcher::prepareRegion(
     const RgbaImage& screen,
-    const Template& image,
     const PixelRect* region,
-    bool color
+    bool color,
+    SearchControl* control
 ) const {
-    const PixelRect area = region ? *region : PixelRect{0, 0, screen.width, screen.height};
-    const int left = std::clamp(area.left, 0, screen.width);
-    const int top = std::clamp(area.top, 0, screen.height);
-    const int right = std::clamp(area.left + area.width, 0, screen.width);
-    const int bottom = std::clamp(area.top + area.height, 0, screen.height);
-    const int availableWidth = right - left;
-    const int availableHeight = bottom - top;
-    if (image.width() > availableWidth || image.height() > availableHeight) {
+    if (screen.width <= 0 || screen.height <= 0) return std::nullopt;
+    if (screen.pixels.size() < static_cast<size_t>(screen.width) * screen.height) {
         return std::nullopt;
     }
-
-    std::vector<int> screenGray(
-        static_cast<size_t>(availableWidth) * availableHeight
+    const PixelRect area = region ? *region : PixelRect{0, 0, screen.width, screen.height};
+    const auto clampInt = [](std::int64_t value, int low, int high) -> int {
+        if (value < low) return low;
+        if (value > high) return high;
+        return static_cast<int>(value);
+    };
+    const int left = clampInt(area.left, 0, screen.width);
+    const int top = clampInt(area.top, 0, screen.height);
+    const int right = clampInt(
+        static_cast<std::int64_t>(area.left) + area.width,
+        0,
+        screen.width
     );
-    for (int y = 0; y < availableHeight; ++y) {
-        const size_t sourceOffset =
-            static_cast<size_t>(top + y) * screen.width + left;
-        const size_t targetOffset = static_cast<size_t>(y) * availableWidth;
-        for (int x = 0; x < availableWidth; ++x) {
-            screenGray[targetOffset + x] = gray(screen.pixels[sourceOffset + x]);
-        }
-    }
+    const int bottom = clampInt(
+        static_cast<std::int64_t>(area.top) + area.height,
+        0,
+        screen.height
+    );
+    const int availableWidth = right - left;
+    const int availableHeight = bottom - top;
+    if (availableWidth <= 0 || availableHeight <= 0) return std::nullopt;
 
-    std::vector<int> colorPlanes;
+    if (controlStopped(control)) return std::nullopt;
+
+    PreparedRegion prepared;
+    prepared.left = left;
+    prepared.top = top;
+    prepared.width = availableWidth;
+    prepared.height = availableHeight;
+    const size_t planeSize =
+        static_cast<size_t>(availableWidth) * static_cast<size_t>(availableHeight);
     if (color) {
-        colorPlanes.resize(screenGray.size() * 3);
+        prepared.color.resize(planeSize * 3);
         for (int y = 0; y < availableHeight; ++y) {
-            const size_t sourceOffset = static_cast<size_t>(top + y) * screen.width + left;
-            const size_t targetOffset = static_cast<size_t>(y) * availableWidth;
+            if ((y & 63) == 0 && controlStopped(control)) return std::nullopt;
+            const size_t sourceOffset =
+                static_cast<size_t>(top + y) * static_cast<size_t>(screen.width) +
+                static_cast<size_t>(left);
+            const size_t targetOffset = static_cast<size_t>(y) * static_cast<size_t>(availableWidth);
             for (int x = 0; x < availableWidth; ++x) {
-                const std::uint32_t pixel = screen.pixels[sourceOffset + x];
-                colorPlanes[targetOffset + x] = static_cast<int>((pixel >> 16) & 0xFFu);
-                colorPlanes[screenGray.size() + targetOffset + x] =
+                const std::uint32_t pixel = screen.pixels[sourceOffset + static_cast<size_t>(x)];
+                prepared.color[targetOffset + static_cast<size_t>(x)] =
+                    static_cast<int>((pixel >> 16) & 0xFFu);
+                prepared.color[planeSize + targetOffset + static_cast<size_t>(x)] =
                     static_cast<int>((pixel >> 8) & 0xFFu);
-                colorPlanes[screenGray.size() * 2 + targetOffset + x] =
+                prepared.color[planeSize * 2 + targetOffset + static_cast<size_t>(x)] =
                     static_cast<int>(pixel & 0xFFu);
             }
         }
+    } else {
+        prepared.gray.resize(planeSize);
+        for (int y = 0; y < availableHeight; ++y) {
+            if ((y & 63) == 0 && controlStopped(control)) return std::nullopt;
+            const size_t sourceOffset =
+                static_cast<size_t>(top + y) * static_cast<size_t>(screen.width) +
+                static_cast<size_t>(left);
+            const size_t targetOffset = static_cast<size_t>(y) * static_cast<size_t>(availableWidth);
+            for (int x = 0; x < availableWidth; ++x) {
+                prepared.gray[targetOffset + static_cast<size_t>(x)] =
+                    gray(screen.pixels[sourceOffset + static_cast<size_t>(x)]);
+            }
+        }
     }
+    return prepared;
+}
 
-    const int positionsX = availableWidth - image.width() + 1;
-    const int positionsY = availableHeight - image.height() + 1;
-    const double candidates = static_cast<double>(positionsX) * positionsY;
+TemplateMatcher::SearchData TemplateMatcher::makeSearchData(
+    const PreparedRegion& region,
+    const Template& image
+) const {
+    SearchData search;
+    search.region = &region;
+    search.positionsX = region.width - image.width() + 1;
+    search.positionsY = region.height - image.height() + 1;
+    if (search.positionsX <= 0 || search.positionsY <= 0) {
+        search.positionsX = 0;
+        search.positionsY = 0;
+        return search;
+    }
+    const double candidates =
+        static_cast<double>(search.positionsX) * static_cast<double>(search.positionsY);
     const size_t candidateLimit = std::max<size_t>(1, maxCandidates_);
-    const int coarseStep = std::max(
+    search.coarseStep = std::max(
         1,
-        static_cast<int>(std::ceil(std::sqrt(candidates / candidateLimit)))
+        static_cast<int>(std::ceil(std::sqrt(candidates / static_cast<double>(candidateLimit))))
     );
-    return SearchData{
-        left,
-        top,
-        availableWidth,
-        availableHeight,
-        positionsX,
-        positionsY,
-        coarseStep,
-        std::move(screenGray),
-        std::move(colorPlanes)
-    };
+    return search;
 }
 
 PixelMatch TemplateMatcher::refineMatch(
@@ -152,11 +224,14 @@ PixelMatch TemplateMatcher::refineMatch(
     const Template& image,
     int candidateX,
     int candidateY,
-    double initialScore
+    double initialScore,
+    SearchControl* control,
+    bool* stopped
 ) const {
     int bestX = candidateX;
     int bestY = candidateY;
     double bestScore = initialScore;
+    if (stopped) *stopped = false;
     if (search.coarseStep > 1) {
         const int refineLeft = std::max(0, candidateX - search.coarseStep);
         const int refineTop = std::max(0, candidateY - search.coarseStep);
@@ -168,8 +243,13 @@ PixelMatch TemplateMatcher::refineMatch(
             search.positionsY - 1,
             candidateY + search.coarseStep
         );
+        size_t evalCounter = 0;
         for (int y = refineTop; y <= refineBottom; ++y) {
             for (int x = refineLeft; x <= refineRight; ++x) {
+                if ((evalCounter++ & 63u) == 0 && controlStopped(control)) {
+                    if (stopped) *stopped = true;
+                    break;
+                }
                 const double score = scoreAt(search, image, x, y);
                 if (score > bestScore) {
                     bestScore = score;
@@ -177,15 +257,269 @@ PixelMatch TemplateMatcher::refineMatch(
                     bestY = y;
                 }
             }
+            if (stopped && *stopped) break;
         }
     }
     return PixelMatch{
-        search.left + bestX,
-        search.top + bestY,
+        search.region->left + bestX,
+        search.region->top + bestY,
         image.width(),
         image.height(),
         bestScore
     };
+}
+
+SearchResult TemplateMatcher::findBest(
+    const PreparedRegion& region,
+    const Template& image,
+    double threshold,
+    SearchControl* control
+) const {
+    SearchResult result;
+    if (image.sampleCount() == 0 || image.width() > region.width ||
+        image.height() > region.height) {
+        return result;
+    }
+    const bool usesColor = image.channels() > 1;
+    if (usesColor) {
+        if (region.color.size() < static_cast<size_t>(region.width) * region.height * 3) {
+            return result;
+        }
+    } else if (region.gray.size() < static_cast<size_t>(region.width) * region.height) {
+        return result;
+    }
+
+    const SearchData search = makeSearchData(region, image);
+    if (search.positionsX <= 0 || search.positionsY <= 0) return result;
+
+    const std::vector<int> xs = axisPositions(search.positionsX, search.coarseStep);
+    const std::vector<int> ys = axisPositions(search.positionsY, search.coarseStep);
+    std::vector<CoarseCandidate> candidates;
+    candidates.reserve(xs.size() * ys.size());
+    size_t evalCounter = 0;
+    bool stopped = false;
+    for (int y : ys) {
+        for (int x : xs) {
+            if ((evalCounter++ & 255u) == 0 && controlStopped(control)) {
+                stopped = true;
+                break;
+            }
+            const double score = scoreAt(search, image, x, y);
+            if (score > result.bestScore) result.bestScore = score;
+            candidates.push_back(CoarseCandidate{x, y, score});
+        }
+        if (stopped) break;
+    }
+    if (stopped) {
+        result.complete = false;
+        result.timedOut = control && control->timedOut();
+        result.cancelled = control && control->cancelled();
+    }
+
+    PixelMatch best{region.left, region.top, image.width(), image.height(), -1.0};
+    bool hasBest = false;
+    if (search.coarseStep == 1) {
+        if (!stopped && !candidates.empty()) {
+            const auto it = std::max_element(
+                candidates.begin(),
+                candidates.end(),
+                [](const CoarseCandidate& a, const CoarseCandidate& b) {
+                    return a.score < b.score;
+                }
+            );
+            best = PixelMatch{
+                region.left + it->x,
+                region.top + it->y,
+                image.width(),
+                image.height(),
+                it->score
+            };
+            hasBest = true;
+        }
+    } else if (!stopped && !candidates.empty()) {
+        std::sort(
+            candidates.begin(),
+            candidates.end(),
+            [](const CoarseCandidate& a, const CoarseCandidate& b) { return a.score > b.score; }
+        );
+        std::vector<CoarseCandidate> selected;
+        selected.reserve(kTopCoarseCandidates);
+        for (const CoarseCandidate& candidate : candidates) {
+            bool dispersed = true;
+            for (const CoarseCandidate& picked : selected) {
+                if (std::abs(candidate.x - picked.x) < search.coarseStep &&
+                    std::abs(candidate.y - picked.y) < search.coarseStep) {
+                    dispersed = false;
+                    break;
+                }
+            }
+            if (!dispersed) continue;
+            selected.push_back(candidate);
+            if (selected.size() >= kTopCoarseCandidates) break;
+        }
+        for (const CoarseCandidate& candidate : selected) {
+            bool refineStopped = false;
+            const PixelMatch match = refineMatch(
+                search,
+                image,
+                candidate.x,
+                candidate.y,
+                candidate.score,
+                control,
+                &refineStopped
+            );
+            if (match.score > result.bestScore) result.bestScore = match.score;
+            if (!hasBest || match.score > best.score) {
+                best = match;
+                hasBest = true;
+            }
+            if (refineStopped) {
+                stopped = true;
+                result.complete = false;
+                result.timedOut = control && control->timedOut();
+                result.cancelled = control && control->cancelled();
+                break;
+            }
+        }
+    }
+
+    if (hasBest && best.score >= threshold) {
+        result.matches.push_back(best);
+    }
+    return result;
+}
+
+SearchResult TemplateMatcher::findAllIn(
+    const PreparedRegion& region,
+    const Template& image,
+    double threshold,
+    size_t maxResults,
+    SearchControl* control
+) const {
+    SearchResult result;
+    if (maxResults == 0) return result;
+    if (image.sampleCount() == 0 || image.width() > region.width ||
+        image.height() > region.height) {
+        return result;
+    }
+    const bool usesColor = image.channels() > 1;
+    if (usesColor) {
+        if (region.color.size() < static_cast<size_t>(region.width) * region.height * 3) {
+            return result;
+        }
+    } else if (region.gray.size() < static_cast<size_t>(region.width) * region.height) {
+        return result;
+    }
+
+    const SearchData search = makeSearchData(region, image);
+    if (search.positionsX <= 0 || search.positionsY <= 0) return result;
+
+    const std::vector<int> xs = axisPositions(search.positionsX, search.coarseStep);
+    const std::vector<int> ys = axisPositions(search.positionsY, search.coarseStep);
+    std::vector<CoarseCandidate> coarse;
+    coarse.reserve(xs.size() * ys.size());
+    size_t evalCounter = 0;
+    bool stopped = false;
+    for (int y : ys) {
+        for (int x : xs) {
+            if ((evalCounter++ & 255u) == 0 && controlStopped(control)) {
+                stopped = true;
+                break;
+            }
+            const double score = scoreAt(search, image, x, y);
+            if (score > result.bestScore) result.bestScore = score;
+            coarse.push_back(CoarseCandidate{x, y, score});
+        }
+        if (stopped) break;
+    }
+    if (stopped) {
+        result.complete = false;
+        result.timedOut = control && control->timedOut();
+        result.cancelled = control && control->cancelled();
+        result.matches.clear();
+        return result;
+    }
+
+    std::sort(
+        coarse.begin(),
+        coarse.end(),
+        [](const CoarseCandidate& a, const CoarseCandidate& b) { return a.score > b.score; }
+    );
+
+    std::vector<PixelMatch> refined;
+    if (search.coarseStep == 1) {
+        for (const CoarseCandidate& candidate : coarse) {
+            if (candidate.score < threshold) break;
+            refined.push_back(PixelMatch{
+                region.left + candidate.x,
+                region.top + candidate.y,
+                image.width(),
+                image.height(),
+                candidate.score
+            });
+        }
+    } else {
+        const size_t poolLimit = std::max<size_t>(
+            kMaxRefineCandidates,
+            std::min<size_t>(1024, maxResults * 16)
+        );
+        std::vector<CoarseCandidate> selected;
+        selected.reserve(std::min(coarse.size(), poolLimit));
+        for (const CoarseCandidate& candidate : coarse) {
+            bool dispersed = true;
+            for (const CoarseCandidate& picked : selected) {
+                if (std::abs(candidate.x - picked.x) < search.coarseStep &&
+                    std::abs(candidate.y - picked.y) < search.coarseStep) {
+                    dispersed = false;
+                    break;
+                }
+            }
+            if (!dispersed) continue;
+            selected.push_back(candidate);
+            if (selected.size() >= poolLimit) break;
+        }
+        for (const CoarseCandidate& candidate : selected) {
+            bool refineStopped = false;
+            const PixelMatch match = refineMatch(
+                search,
+                image,
+                candidate.x,
+                candidate.y,
+                candidate.score,
+                control,
+                &refineStopped
+            );
+            if (match.score > result.bestScore) result.bestScore = match.score;
+            if (match.score >= threshold) refined.push_back(match);
+            if (refineStopped) {
+                result.complete = false;
+                result.timedOut = control && control->timedOut();
+                result.cancelled = control && control->cancelled();
+                break;
+            }
+        }
+    }
+
+    std::sort(
+        refined.begin(),
+        refined.end(),
+        [](const PixelMatch& a, const PixelMatch& b) { return a.score > b.score; }
+    );
+    const double templateArea = static_cast<double>(image.width()) * image.height();
+    for (const PixelMatch& match : refined) {
+        bool duplicate = false;
+        for (const PixelMatch& existing : result.matches) {
+            if (overlapsEnough(match, existing, templateArea)) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) {
+            result.matches.push_back(match);
+            if (result.matches.size() >= maxResults) break;
+        }
+    }
+    return result;
 }
 
 std::optional<PixelMatch> TemplateMatcher::find(
@@ -195,27 +529,14 @@ std::optional<PixelMatch> TemplateMatcher::find(
     double threshold,
     bool color
 ) const {
-    const auto prepared = prepareSearch(screen, image, region, color);
+    // 模板准备时的通道数决定像素平面；忽略与之矛盾的 color 参数以保持旧调用兼容。
+    const bool useColor = image.channels() > 1;
+    (void)color;
+    const auto prepared = prepareRegion(screen, region, useColor, nullptr);
     if (!prepared) return std::nullopt;
-    const SearchData& search = *prepared;
-
-    int bestX = 0;
-    int bestY = 0;
-    double bestScore = -1.0;
-    for (int y = 0; y < search.positionsY; y += search.coarseStep) {
-        for (int x = 0; x < search.positionsX; x += search.coarseStep) {
-            const double score = scoreAt(search, image, x, y);
-            if (score > bestScore) {
-                bestScore = score;
-                bestX = x;
-                bestY = y;
-            }
-        }
-    }
-
-    PixelMatch match = refineMatch(search, image, bestX, bestY, bestScore);
-    if (match.score < threshold) return std::nullopt;
-    return match;
+    const SearchResult result = findBest(*prepared, image, threshold, nullptr);
+    if (!result.complete || result.matches.empty()) return std::nullopt;
+    return result.matches.front();
 }
 
 std::vector<PixelMatch> TemplateMatcher::findAll(
@@ -226,75 +547,11 @@ std::vector<PixelMatch> TemplateMatcher::findAll(
     size_t maxResults,
     bool color
 ) const {
-    if (maxResults == 0) return {};
-    const auto prepared = prepareSearch(screen, image, region, color);
+    const bool useColor = image.channels() > 1;
+    (void)color;
+    const auto prepared = prepareRegion(screen, region, useColor, nullptr);
     if (!prepared) return {};
-    const SearchData& search = *prepared;
-
-    struct Candidate {
-        int x;
-        int y;
-        double score;
-    };
-    std::vector<Candidate> candidates;
-    const double coarseFloor = std::max(0.0, threshold - 0.08);
-    for (int y = 0; y < search.positionsY; y += search.coarseStep) {
-        for (int x = 0; x < search.positionsX; x += search.coarseStep) {
-            const double score = scoreAt(search, image, x, y);
-            if (score >= coarseFloor) candidates.push_back(Candidate{x, y, score});
-        }
-    }
-    std::sort(
-        candidates.begin(),
-        candidates.end(),
-        [](const Candidate& left, const Candidate& right) {
-            return left.score > right.score;
-        }
-    );
-
-    const size_t refineLimit = std::min(
-        candidates.size(),
-        std::max<size_t>(128, maxResults * 12)
-    );
-    const double templateArea = static_cast<double>(image.width()) * image.height();
-    std::vector<PixelMatch> matches;
-    for (size_t i = 0; i < refineLimit && matches.size() < maxResults; ++i) {
-        const Candidate& candidate = candidates[i];
-        PixelMatch match = refineMatch(
-            search,
-            image,
-            candidate.x,
-            candidate.y,
-            candidate.score
-        );
-        if (match.score < threshold) continue;
-        const bool duplicate = std::any_of(
-            matches.begin(),
-            matches.end(),
-            [&](const PixelMatch& existing) {
-                const int overlapWidth = std::max(
-                    0,
-                    std::min(match.left + match.width, existing.left + existing.width) -
-                        std::max(match.left, existing.left)
-                );
-                const int overlapHeight = std::max(
-                    0,
-                    std::min(match.top + match.height, existing.top + existing.height) -
-                        std::max(match.top, existing.top)
-                );
-                return overlapWidth * overlapHeight > templateArea * 0.4;
-            }
-        );
-        if (!duplicate) matches.push_back(match);
-    }
-    std::sort(
-        matches.begin(),
-        matches.end(),
-        [](const PixelMatch& left, const PixelMatch& right) {
-            return left.score > right.score;
-        }
-    );
-    return matches;
+    return findAllIn(*prepared, image, threshold, maxResults, nullptr).matches;
 }
 
 double TemplateMatcher::scoreAt(
@@ -305,57 +562,44 @@ double TemplateMatcher::scoreAt(
 ) const {
     const double count = static_cast<double>(image.samples_.size());
     std::array<double, 3> sx{};
-    std::array<double, 3> sy{};
+    const std::array<double, 3>& sy = image.sums_;
     std::array<double, 3> sxx{};
-    std::array<double, 3> syy{};
+    const std::array<double, 3>& syy = image.sumSquares_;
     std::array<double, 3> sxy{};
     const bool color = image.channels_ > 1;
-    const size_t planeSize = search.gray.size();
+    const PreparedRegion& region = *search.region;
+    const size_t planeSize =
+        static_cast<size_t>(region.width) * static_cast<size_t>(region.height);
+    constexpr int kScreenChannels = 3;
+    double screenValues[kScreenChannels] = {0.0, 0.0, 0.0};
+    double templateValues[kScreenChannels] = {0.0, 0.0, 0.0};
     for (const Sample& sample : image.samples_) {
         const size_t offset =
-            static_cast<size_t>(top + sample.y) * search.width + left + sample.x;
+            static_cast<size_t>(top + sample.y) * static_cast<size_t>(region.width) +
+            static_cast<size_t>(left + sample.x);
         if (!color) {
-            const double value = search.gray[offset];
+            const double value = static_cast<double>(region.gray[offset]);
             sx[0] += value;
             sxx[0] += value * value;
-            sy[0] += sample.gray;
-            syy[0] += sample.gray * sample.gray;
             sxy[0] += value * sample.gray;
             continue;
         }
-        const int screenValues[3] = {
-            search.color[offset],
-            search.color[planeSize + offset],
-            search.color[planeSize * 2 + offset]
-        };
-        const double templateValues[3] = {sample.red, sample.green, sample.blue};
+        screenValues[0] = region.color[offset];
+        screenValues[1] = region.color[planeSize + offset];
+        screenValues[2] = region.color[planeSize * 2 + offset];
+        templateValues[0] = sample.red;
+        templateValues[1] = sample.green;
+        templateValues[2] = sample.blue;
         for (int c = 0; c < 3; c++) {
             const double value = screenValues[c];
             const double target = templateValues[c];
             const size_t index = static_cast<size_t>(c);
             sx[index] += value;
             sxx[index] += value * value;
-            sy[index] += target;
-            syy[index] += target * target;
             sxy[index] += value * target;
         }
     }
-
-    double numerator = 0.0;
-    double varianceX = 0.0;
-    double varianceY = 0.0;
-    const int channels = color ? 3 : 1;
-    for (int c = 0; c < channels; c++) {
-        const size_t index = static_cast<size_t>(c);
-        numerator += count * sxy[index] - sx[index] * sy[index];
-        varianceX += count * sxx[index] - sx[index] * sx[index];
-        varianceY += count * syy[index] - sy[index] * sy[index];
-    }
-    const double den = std::sqrt(std::max(0.0, varianceX) * std::max(0.0, varianceY));
-    if (den < 1e-9) {
-        return std::fabs(sx[0] - sy[0]) < count * 8 ? 1.0 : 0.0;
-    }
-    return numerator / den;
+    return robustScore(count, image.channels_, sx, sy, sxx, syy, sxy);
 }
 
 int TemplateMatcher::gray(std::uint32_t pixel) {

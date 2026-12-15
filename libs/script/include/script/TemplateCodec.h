@@ -21,11 +21,66 @@
  */
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "script/TemplateMatcher.h"
 
 namespace pcp::script {
+
+/**
+ * @brief 视觉流程对外暴露的结构化状态码（与 Kotlin 侧 VisionStatusCode 保持一致）。
+ */
+enum class VisionStatusCode : int {
+    Ok = 0,
+    SearchIncomplete = 1,
+    InvalidTemplate = 2,
+    DecodeFailed = 3,
+    InvalidRoi = 4,
+    TemplateTooLarge = 5,
+    InvalidFrame = 6,
+    CaptureFailed = 7,
+    RateLimited = 8,
+    ServiceUnavailable = 9,
+    SecureWindow = 10,
+    Timeout = 11,
+    Cancelled = 12,
+    NativeError = 13
+};
+
+/**
+ * @brief 模板编码结果报告。
+ */
+struct TemplateEncodeReport {
+    std::string text;
+    double similarity = 0.0;
+    bool achieved = false;
+    int level = -1;
+    int thumbWidth = 0;
+    int thumbHeight = 0;
+};
+
+/**
+ * @brief 单个候选尺寸的搜索诊断结果。
+ */
+struct ScaleSearchOutcome {
+    int width = 0;
+    int height = 0;
+    double bestScore = -2.0;  ///< 实际最高分；未搜索该尺寸时为 -2
+    bool complete = false;
+    std::vector<PixelMatch> matches;
+};
+
+/**
+ * @brief 批量多尺度搜索结果。
+ */
+struct MultiScaleSearchResult {
+    VisionStatusCode status = VisionStatusCode::Ok;
+    std::vector<ScaleSearchOutcome> scales;
+};
 
 /**
  * @brief 把模板图片编码成文本。
@@ -36,6 +91,19 @@ namespace pcp::script {
  * @return 编码后的文本。
  */
 std::string encodeTemplateImage(
+    const RgbaImage& image,
+    double minScore = 0.82,
+    bool color = false,
+    int referenceHeight = 0
+);
+
+/**
+ * @brief 编码模板并返回重建质量报告。
+ *
+ * 始终返回可用文本；achieved 表示是否达到 minScore 质量目标。
+ * 低质量结果由调用方明确提示，不再静默输出。
+ */
+TemplateEncodeReport encodeTemplateImageReport(
     const RgbaImage& image,
     double minScore = 0.82,
     bool color = false,
@@ -76,5 +144,30 @@ bool templateSize(const std::string& text, int* width, int* height);
  * @return 0 到 1 的评分。
  */
 double templateSimilarity(const RgbaImage& original, const RgbaImage& decoded, bool color = false);
+
+/**
+ * @brief 一次解码模板、一次预处理 ROI，执行多候选尺寸搜索。
+ * @param templateText 模板编码文本。
+ * @param roi 已裁剪的搜索区域像素。
+ * @param candidateSizes 候选模板目标尺寸 (宽, 高) 列表。
+ * @param color 是否比较颜色。
+ * @param threshold 命中最低评分。
+ * @param findAll 是否执行多目标搜索。
+ * @param maxResults findAll 时单尺度最多返回的匹配数。
+ * @param budgetMillis 剩余毫秒预算；<=0 表示不启用截止时间。
+ * @param cancelFlag 可选的会话取消标志。
+ * @return 结构化结果；所有尺寸都会在 scales 中占位，未搜索的尺寸 bestScore 为 -1。
+ */
+MultiScaleSearchResult searchMultiScale(
+    const std::string& templateText,
+    const RgbaImage& roi,
+    const std::vector<std::pair<int, int>>& candidateSizes,
+    bool color,
+    double threshold,
+    bool findAll,
+    size_t maxResults,
+    int64_t budgetMillis,
+    const std::atomic<bool>* cancelFlag = nullptr
+);
 
 }  // namespace pcp::script

@@ -22,13 +22,37 @@
 
 #include "script/Ast.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace pcp::script {
+
+/**
+ * @brief 视觉匹配状态码（与 Kotlin VisionStatusCode 及原生状态值一致）。
+ */
+enum class MatchStatus : int {
+    Found = 0,
+    BelowThreshold = 1,
+    InvalidTemplate = 2,
+    DecodeFailed = 3,
+    InvalidRoi = 4,
+    TemplateTooLarge = 5,
+    InvalidFrame = 6,
+    CaptureFailed = 7,
+    RateLimited = 8,
+    ServiceUnavailable = 9,
+    SecureWindow = 10,
+    Timeout = 11,
+    Cancelled = 12,
+    NativeError = 13,
+    SearchIncomplete = 14
+};
 
 /**
  * @brief 以 0 至 1 的比例坐标表示的屏幕区域。
@@ -50,6 +74,7 @@ struct MatchResult {
     double width = 0.0;
     double height = 0.0;
     double score = 0.0;
+    int status = static_cast<int>(MatchStatus::BelowThreshold);
 };
 
 /**
@@ -138,7 +163,9 @@ public:
         std::string_view templateText,
         bool color,
         const NormalizedRect& region,
-        double threshold
+        double threshold,
+        int64_t budgetMillis,
+        int64_t requestId
     ) = 0;
 
     /**
@@ -149,7 +176,9 @@ public:
         std::string_view templateText,
         bool color,
         const NormalizedRect& region,
-        double threshold
+        double threshold,
+        int64_t budgetMillis,
+        int64_t requestId
     ) = 0;
 };
 
@@ -188,6 +217,7 @@ private:
     int maxSteps_;
     int steps_ = 0;
     int loopDepth_ = 0;
+    int64_t visionRequestId_ = 0;
     bool found_ = false;
     double matchLeft_ = 0.0;
     double matchTop_ = 0.0;
@@ -256,18 +286,33 @@ private:
      * @param accept 判断采样结果是否可以返回。
      * @return 最后一次采样结果。
      */
-    template <class Fetch, class Accept>
-    auto pollUntil(int64_t timeout, Fetch fetch, Accept accept) -> decltype(fetch()) {
-        const int64_t deadline = host_.nowMillis() + timeout;
-        auto value = fetch();
-        while (!accept(value)) {
+    template <class Fetch, class Accept, class Permanent>
+    auto pollUntil(
+        int64_t timeout,
+        Fetch fetch,
+        Accept accept,
+        Permanent permanent
+    ) -> decltype(fetch(int64_t{})) {
+        using Result = decltype(fetch(int64_t{}));
+        const int64_t start = host_.nowMillis();
+        const int64_t maxTime = std::numeric_limits<int64_t>::max();
+        const int64_t deadline = timeout > maxTime - start ? maxTime : start + timeout;
+        const auto remaining = [&]() -> int64_t {
+            const int64_t now = host_.nowMillis();
+            if (now >= deadline) return 0;
+            return deadline - now;
+        };
+        for (;;) {
             checkCancelled();
-            const int64_t remaining = deadline - host_.nowMillis();
-            if (remaining <= 0) break;
-            host_.sleep(std::min<int64_t>(100, remaining));
-            value = fetch();
+            const int64_t left = remaining();
+            if (left <= 0) return Result{};
+            Result value = fetch(left);
+            checkCancelled();
+            if (permanent(value)) return value;
+            if (remaining() <= 0) return Result{};
+            if (accept(value)) return value;
+            host_.sleep(std::min<int64_t>(100, remaining()));
         }
-        return value;
     }
 
     /**
@@ -278,7 +323,8 @@ private:
         bool color,
         const NormalizedRect& rect,
         int64_t timeout,
-        double threshold
+        double threshold,
+        int64_t requestId
     );
 
     /**
@@ -289,7 +335,8 @@ private:
         bool color,
         const NormalizedRect& rect,
         int64_t timeout,
-        double threshold
+        double threshold,
+        int64_t requestId
     );
 
     /**

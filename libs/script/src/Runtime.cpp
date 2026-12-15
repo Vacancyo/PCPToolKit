@@ -105,6 +105,32 @@ const std::unordered_set<std::string> kBuiltIns{
     "MATCH_SCORE"
 };
 
+/** 无 timeout/0 timeout 时单次尝试的独立安全上限（毫秒）。 */
+constexpr int64_t kSingleAttemptBudgetMillis = 5'000;
+
+/** 脚本时长参数上限，避免转 int64 或 deadline 加法溢出。 */
+constexpr int64_t kMaxDurationMillis = std::numeric_limits<int32_t>::max();
+
+/**
+ * @brief 判断状态是否为不可重试的永久错误。
+ */
+bool isPermanentStatus(int status) {
+    switch (static_cast<MatchStatus>(status)) {
+        case MatchStatus::InvalidTemplate:
+        case MatchStatus::DecodeFailed:
+        case MatchStatus::InvalidRoi:
+        case MatchStatus::TemplateTooLarge:
+        case MatchStatus::ServiceUnavailable:
+        case MatchStatus::SecureWindow:
+        case MatchStatus::NativeError:
+            return true;
+        case MatchStatus::Cancelled:
+            throw ScriptCancelled();
+        default:
+            return false;
+    }
+}
+
 }  // namespace
 
 ScriptRuntime::ScriptRuntime(Host& host, int maxSteps)
@@ -296,9 +322,19 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
         );
     }
 
+    const int64_t requestId = ++visionRequestId_;
     if (statement.findAll) {
         if (!statement.timeout) {
-            applyMatches(host_.matchAll(image.templateText(), statement.color, rect, threshold));
+            auto results = host_.matchAll(
+                image.templateText(),
+                statement.color,
+                rect,
+                threshold,
+                kSingleAttemptBudgetMillis,
+                requestId
+            );
+            checkCancelled();
+            applyMatches(std::move(results));
             return;
         }
         const int64_t timeout = duration(
@@ -306,21 +342,69 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
             statement.timeout->line,
             "match_all timeout"
         );
-        applyMatches(matchAllWithTimeout(image.templateText(), statement.color, rect, timeout, threshold));
+        if (timeout <= 0) {
+            auto results = host_.matchAll(
+                image.templateText(),
+                statement.color,
+                rect,
+                threshold,
+                kSingleAttemptBudgetMillis,
+                requestId
+            );
+            checkCancelled();
+            applyMatches(std::move(results));
+            return;
+        }
+        applyMatches(matchAllWithTimeout(
+            image.templateText(),
+            statement.color,
+            rect,
+            timeout,
+            threshold,
+            requestId
+        ));
         return;
     }
 
     MatchResult result;
     if (!statement.timeout) {
-        result = host_.match(image.templateText(), statement.color, rect, threshold);
+        result = host_.match(
+            image.templateText(),
+            statement.color,
+            rect,
+            threshold,
+            kSingleAttemptBudgetMillis,
+            requestId
+        );
+        checkCancelled();
     } else {
         const int64_t timeout = duration(
             number(evaluate(*statement.timeout), statement.timeout->line),
             statement.timeout->line,
             "match timeout"
         );
-        result = matchWithTimeout(image.templateText(), statement.color, rect, timeout, threshold);
+        if (timeout <= 0) {
+            result = host_.match(
+                image.templateText(),
+                statement.color,
+                rect,
+                threshold,
+                kSingleAttemptBudgetMillis,
+                requestId
+            );
+            checkCancelled();
+        } else {
+            result = matchWithTimeout(
+                image.templateText(),
+                statement.color,
+                rect,
+                timeout,
+                threshold,
+                requestId
+            );
+        }
     }
+    if (result.status == static_cast<int>(MatchStatus::Cancelled)) throw ScriptCancelled();
     applyMatch(result);
 }
 
@@ -329,12 +413,16 @@ std::vector<MatchResult> ScriptRuntime::matchAllWithTimeout(
     bool color,
     const NormalizedRect& rect,
     int64_t timeout,
-    double threshold
+    double threshold,
+    int64_t requestId
 ) {
     return pollUntil(
         timeout,
-        [&] { return host_.matchAll(templateText, color, rect, threshold); },
-        [](const std::vector<MatchResult>& results) { return !results.empty(); }
+        [&](int64_t budget) {
+            return host_.matchAll(templateText, color, rect, threshold, budget, requestId);
+        },
+        [](const std::vector<MatchResult>& results) { return !results.empty(); },
+        [](const std::vector<MatchResult>&) { return false; }
     );
 }
 
@@ -343,12 +431,16 @@ MatchResult ScriptRuntime::matchWithTimeout(
     bool color,
     const NormalizedRect& rect,
     int64_t timeout,
-    double threshold
+    double threshold,
+    int64_t requestId
 ) {
     return pollUntil(
         timeout,
-        [&] { return host_.match(templateText, color, rect, threshold); },
-        [](const MatchResult& result) { return result.found; }
+        [&](int64_t budget) {
+            return host_.match(templateText, color, rect, threshold, budget, requestId);
+        },
+        [](const MatchResult& result) { return result.found; },
+        [](const MatchResult& result) { return isPermanentStatus(result.status); }
     );
 }
 
@@ -752,7 +844,8 @@ double ScriptRuntime::unit(const Value& value, int line) const {
 }
 
 int64_t ScriptRuntime::duration(double value, int line, std::string_view label) const {
-    if (!std::isfinite(value) || value < 0.0) {
+    if (!std::isfinite(value) || value < 0.0 ||
+        value > static_cast<double>(kMaxDurationMillis)) {
         throw ScriptRuntimeError(std::string(label) + " must be a non-negative duration", line);
     }
     return static_cast<int64_t>(value);

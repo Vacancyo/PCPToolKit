@@ -25,6 +25,8 @@
 #include <optional>
 #include <vector>
 
+#include "script/VisionControl.h"
+
 namespace pcp::script {
 
 /**
@@ -78,13 +80,24 @@ struct PixelMatch {
 };
 
 /**
- * @brief 执行带采样和区域限制的灰度模板匹配。
+ * @brief 单次搜索的完整结果与诊断信息。
+ */
+struct SearchResult {
+    std::vector<PixelMatch> matches;
+    double bestScore = -1.0;  ///< 实际评估到的最高分；未搜索任何位置时为 -1
+    bool complete = true;     ///< 是否完成整个候选搜索
+    bool timedOut = false;
+    bool cancelled = false;
+};
+
+/**
+ * @brief 执行带采样和区域限制的模板匹配。
  */
 class TemplateMatcher {
 private:
 
     /**
-     * @brief 模板中的一个灰度采样点。
+     * @brief 模板中的一个采样点。
      */
     struct Sample {
         int x;
@@ -115,17 +128,19 @@ public:
          */
         int height() const { return height_; }
 
+        /**
+         * @brief 获取通道数量（1 为灰度，3 为彩色）。
+         */
+        int channels() const { return channels_; }
+
+        /**
+         * @brief 获取采样点数量。
+         */
+        size_t sampleCount() const { return samples_.size(); }
+
     private:
         friend class TemplateMatcher;
 
-        /**
-         * @brief 构造预处理后的模板图像。
-         * @param width 模板宽度。
-         * @param height 模板高度。
-         * @param samples 模板采样点。
-         * @param sum 采样灰度值之和。
-         * @param sumSquares 采样灰度值平方和。
-         */
         Template(
             int width,
             int height,
@@ -150,6 +165,18 @@ public:
     };
 
     /**
+     * @brief 预处理后的搜索区域像素平面，可被多个模板尺度共享。
+     */
+    struct PreparedRegion {
+        int left = 0;
+        int top = 0;
+        int width = 0;
+        int height = 0;
+        std::vector<int> gray;   ///< 灰度模式下的灰度平面
+        std::vector<int> color;  ///< 彩色模式下按 R/G/B 平面展开的数据
+    };
+
+    /**
      * @brief 构造模板匹配器。
      * @param maxSamples 模板最多保留的采样点数量。
      * @param maxCandidates 粗搜索最多评估的候选位置数量。
@@ -161,17 +188,53 @@ public:
         : maxSamples_(maxSamples), maxCandidates_(maxCandidates) {}
 
     /**
-     * @brief 校验模板图像并生成采样数据。
-     * @param image 模板图像。
-     * @return 可供匹配使用的预处理模板。
-     */
-    /**
      * @brief 校验模板图像并按灰度或彩色生成采样数据。
      * @param image 模板图像。
      * @param color 是否保留颜色。
      * @return 可供匹配使用的预处理模板。
      */
     Template prepare(const RgbaImage& image, bool color) const;
+
+    /**
+     * @brief 预处理搜索区域，生成共享像素平面。
+     * @param screen 待搜索图像。
+     * @param region 可选的像素区域限制。
+     * @param color 是否生成彩色平面。
+     * @param control 可选的预算/取消控制。
+     * @return 预处理区域，参数非法或中途停止时返回空。
+     */
+    std::optional<PreparedRegion> prepareRegion(
+        const RgbaImage& screen,
+        const PixelRect* region,
+        bool color,
+        SearchControl* control = nullptr
+    ) const;
+
+    /**
+     * @brief 在已预处理的区域中查找单目标最高分结果。
+     * @param region 预处理后的搜索区域。
+     * @param image 预处理后的模板。
+     * @param threshold 命中所需的最低评分。
+     * @param control 可选的预算/取消控制。
+     * @return 搜索成功时 matches 最多包含一项，bestScore 为实际最高分。
+     */
+    SearchResult findBest(
+        const PreparedRegion& region,
+        const Template& image,
+        double threshold = 0.82,
+        SearchControl* control = nullptr
+    ) const;
+
+    /**
+     * @brief 在已预处理的区域中查找全部达到阈值的非重叠匹配。
+     */
+    SearchResult findAllIn(
+        const PreparedRegion& region,
+        const Template& image,
+        double threshold = 0.82,
+        size_t maxResults = 64,
+        SearchControl* control = nullptr
+    ) const;
 
     /**
      * @brief 在屏幕图像中查找模板。
@@ -210,28 +273,21 @@ public:
 private:
 
     /**
-     * @brief 单次模板搜索共用的灰度图和候选网格。
+     * @brief 单次模板搜索共用的候选网格。
      */
     struct SearchData {
-        int left;
-        int top;
-        int width;
-        int height;
-        int positionsX;
-        int positionsY;
-        int coarseStep;
-        std::vector<int> gray;
-        std::vector<int> color;  ///< 彩色模式下按 ARGB 平面展开的 3 通道数据
+        const PreparedRegion* region = nullptr;
+        int positionsX = 0;
+        int positionsY = 0;
+        int coarseStep = 1;
     };
 
     /**
-     * @brief 准备搜索区域、灰度图和粗搜索步长。
+     * @brief 为给定模板构造候选网格。
      */
-    std::optional<SearchData> prepareSearch(
-        const RgbaImage& screen,
-        const Template& image,
-        const PixelRect* region,
-        bool color
+    SearchData makeSearchData(
+        const PreparedRegion& region,
+        const Template& image
     ) const;
 
     /**
@@ -242,16 +298,17 @@ private:
         const Template& image,
         int candidateX,
         int candidateY,
-        double initialScore
+        double initialScore,
+        SearchControl* control,
+        bool* stopped
     ) const;
 
     /**
-     * @brief 计算模板在指定屏幕位置的归一化匹配评分。
-     * @param screenGray 屏幕灰度图。
-     * @param grayWidth 灰度图宽度。
+     * @brief 计算模板在指定屏幕位置的稳健评分。
+     * @param search 搜索网格。
      * @param image 预处理后的模板图像。
-     * @param left 候选位置左侧坐标。
-     * @param top 候选位置顶部坐标。
+     * @param left 候选位置在区域内的横坐标。
+     * @param top 候选位置在区域内的纵坐标。
      * @return 匹配评分。
      */
     double scoreAt(
