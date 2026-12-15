@@ -1,17 +1,18 @@
-# PCP Toolkit（PCP）
+<div align="center">
+![image](./docs/assets/icon.png)
+</div>
 
 **简体中文** | [English](README.en-US.md)
 
 > 面向《植物大战僵尸2》中国版的安卓游戏工具箱
 
-PCP Toolkit（简称 PCP）是一个处于早期开发阶段的安卓游戏辅助/工具箱应用，专注于手机游戏《植物大战僵尸2》中国版（简称 pvz2）。当前版本提供 PopCap Games 使用的二进制序列化格式 **RTON** 与 **JSON** 的互相转换，以及一个用于导入和运行独立 APK 的基础沙箱。
+PCP Toolkit（简称 PCP）是一个安卓游戏辅助兼工具箱应用，专注于手机游戏《植物大战僵尸2》中国版（简称 pvz2）。
 
 > PCP 仍在早期开发中。格式支持、界面和项目结构可能发生变化。
 
 ## 当前功能
 
-- **双向转换**：`RTON → JSON`、`JSON → RTON`。
-- **批量处理**：一次选择多个文件，并将结果写入指定文件夹。
+- **游戏文件的格式转换**：`RTON → JSON`、`JSON → RTON`。
 - **自动判断方向**：自动模式下，`.rton` 转为 `.json`，`.json` 转为 `.RTON`。
 - **可选加密**：编码时填写 `RTONKey` 可输出加密 RTON；解码加密 RTON 时需要提供正确密钥。
 - **任务反馈**：显示当前阶段、处理进度、成功/失败统计和逐项结果，并支持取消。
@@ -20,16 +21,6 @@ PCP Toolkit（简称 PCP）是一个处于早期开发阶段的安卓游戏辅�
 - **基础沙箱**：从系统文件选择器导入 APK，在 PCP 私有目录中隔离安装、列出、启动和卸载。
 
 当前支持 Android 7.0（API 24）及以上版本，构建目标包含 `arm64-v8a` 与 `x86_64`。
-
-## 已知限制
-
-- PCP 尚未发布稳定版本，需要从源码构建。
-- RTON 格式支持仍在完善，部分 RTON 值类型暂未实现；遇到不支持的数据时会返回错误。
-- 取消操作会等待当前文件处理完成后再停止。
-- 目前没有桌面版、游戏自动化、关卡编辑器或脚本分享功能。
-- 沙箱内核目前只打包 ARM64/ARMv7 原生库，不支持 x86_64 模拟器运行沙箱应用。
-- 大型 APK 首次导入会复制到私有存储，需要额外空间且可能耗时数分钟。
-- 沙箱基于通用应用容器实现，尚未针对 pvz2 的 64 位原生引擎、子进程和 SDK 做专门兼容，实际兼容性需要在真机上验证。
 
 ## 计划功能
 
@@ -41,17 +32,6 @@ PCP Toolkit（简称 PCP）是一个处于早期开发阶段的安卓游戏辅�
 - 建立脚本分享社区。
 - 全面完善界面 UI。
 
-## 使用方法
-
-1. 在 Android 设备上安装并打开 PCP。
-2. 点击“选择文件”，选择一个或多个 `.RTON` 或 `.json` 文件。
-3. 点击“选择输出文件夹”，指定转换结果保存位置。
-4. 选择“自动”“RTON → JSON”或“JSON → RTON”。
-5. 如需加密或解密 RTON，填写 `RTONKey`。
-6. 点击“开始转换”，等待处理完成。
-
-转换使用应用缓存中的副本，不会直接修改所选源文件。仍建议在操作重要游戏文件前做好备份。
-
 ## 从源码构建
 
 ### 环境要求
@@ -62,7 +42,7 @@ PCP Toolkit（简称 PCP）是一个处于早期开发阶段的安卓游戏辅�
 - CMake 3.22.1 或更高版本
 - JDK 25
 
-首次构建需要联网下载 Gradle 和 Android 依赖。项目通过 Foojay Toolchain Resolver 配置 JDK 25，Android Studio 或 Gradle 可在环境允许时自动获取。
+首次构建需要联网下载 Gradle 和 Android 依赖。
 
 ### 构建 Android 应用
 
@@ -71,13 +51,6 @@ Windows：
 ```powershell
 cd apps/android
 .\gradlew.bat :app:assembleDebug
-```
-
-Linux 或 macOS：
-
-```bash
-cd apps/android
-./gradlew :app:assembleDebug
 ```
 
 生成的调试 APK 位于：
@@ -94,8 +67,6 @@ apps/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### 构建原生核心
-
-仓库根目录的 CMake 工程会构建公共库、RTON 转换库和脚本运行库，目前不生成桌面可执行程序。
 
 ```powershell
 cmake -S . -B build/core -DCMAKE_BUILD_TYPE=Release

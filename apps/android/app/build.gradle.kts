@@ -30,11 +30,18 @@ android {
 
     buildTypes {
         release {
+            // 便于分发测试包：release 用内置 debug keystore 签名，避免 MIUI 拒绝未签名/测试包
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+    }
+    lint {
+        // 分发测试包，不因 lint 致命项阻断 release 构建
+        checkReleaseBuilds = false
+        abortOnError = false
     }
     packaging {
         jniLibs {

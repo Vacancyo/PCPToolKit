@@ -15,7 +15,9 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,22 +25,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -47,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,23 +62,45 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -93,9 +123,16 @@ import com.pcptoolkit.app.R
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * @brief 可被全局文本编辑器打开的文件目标。
@@ -298,6 +335,7 @@ fun TextEditorPage(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
+            .imePadding()
     ) {
         EditorActionBar(
             canUndo = undoStack.isNotEmpty(),
@@ -494,9 +532,7 @@ private fun EditorSearchPanel(
     val blue = Color(0xFF2563EB)
     val disabledBlue = blue.copy(alpha = 0.35f)
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .imePadding(),
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 4.dp
     ) {
@@ -677,6 +713,7 @@ private fun SearchTextAction(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditorTextArea(
     value: TextFieldValue,
@@ -684,35 +721,201 @@ private fun EditorTextArea(
     scrollSelectionRequest: Int,
     modifier: Modifier = Modifier
 ) {
-    val horizontalScroll = rememberScrollState()
-    val verticalScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val lineCount = value.text.count { it == '\n' } + 1
+    // 缩放始终由图层完成，不改字号：不重排，松手也没有落字号的跳变。
+    var previewScale by remember { mutableStateOf(1f) }
+    var offsetX by remember { mutableStateOf(0f) }
+    var offsetY by remember { mutableStateOf(0f) }
+    var contentWidth by remember { mutableIntStateOf(0) }
+    var contentHeight by remember { mutableIntStateOf(0) }
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    // 键盘动画期间视口会逐帧变小，文本最小高度不能跟着变，否则整篇文本每帧重排。
+    var maxViewportHeight by remember { mutableIntStateOf(0) }
+    var pinching by remember { mutableStateOf(false) }
+    var caretRevealTick by remember { mutableIntStateOf(0) }
+    var areaBottomInWindow by remember { mutableIntStateOf(0) }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
+    var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var handlesVisible by remember { mutableStateOf(false) }
+    var textFocused by remember { mutableStateOf(false) }
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val imeInsets = WindowInsets.ime
+
+    val lineCount = remember(value.text) { value.text.count { it == '\n' } + 1 }
     val digits = lineCount.toString().length.coerceAtLeast(1)
+    val gutterText = remember(lineCount) {
+        buildString {
+            for (line in 1..lineCount) {
+                if (line > 1) append('\n')
+                append(line)
+            }
+        }
+    }
+    val fontSize = 13.sp
+    val lineHeight = 20.sp
     val gutterWidth = (digits * 10 + 14).dp
     val textStyle = TextStyle(
         color = MaterialTheme.colorScheme.onSurface,
         fontFamily = FontFamily.Monospace,
-        fontSize = 13.sp,
-        lineHeight = 20.sp
+        fontSize = fontSize,
+        lineHeight = lineHeight
     )
+    val lineHeightPx = with(density) { lineHeight.toPx() }
+    val textPaddingPx = with(density) { 8.dp.toPx() }
+
+    fun maxScrollX() = (contentWidth * previewScale - viewportWidth).coerceAtLeast(0f)
+    fun maxScrollY() = (contentHeight * previewScale - viewportHeight).coerceAtLeast(0f)
+
+    // 以视口中心为锚点缩放；已经贴边的一侧保持贴边，画面不会越过内容边缘。
+    fun zoomBy(factor: Float) {
+        if (!factor.isFinite() || factor <= 0f) return
+        flingJob?.cancel()
+        val total = previewScale
+        val nextTotal = (total * factor).coerceIn(MIN_EDITOR_ZOOM, MAX_EDITOR_ZOOM)
+        if (nextTotal == total) return
+        val applied = nextTotal / total
+        val maxXOld = maxScrollX()
+        val maxYOld = maxScrollY()
+        previewScale *= applied
+        offsetX = zoomedOffset(offsetX, viewportWidth / 2f, applied, maxXOld, maxScrollX())
+        offsetY = zoomedOffset(offsetY, viewportHeight / 2f, applied, maxYOld, maxScrollY())
+    }
+
+    fun startFling(velocityX: Float, velocityY: Float) {
+        flingJob?.cancel()
+        flingJob = scope.launch {
+            var vx = velocityX
+            var vy = velocityY
+            var lastFrame = 0L
+            while (isActive && (abs(vx) > 60f || abs(vy) > 60f)) {
+                val frame = withFrameNanos { it }
+                val elapsed = if (lastFrame == 0L) 0f else (frame - lastFrame) / 1_000_000f
+                lastFrame = frame
+                if (elapsed > 0f) {
+                    offsetX = (offsetX - vx * elapsed / 1000f).coerceIn(0f, maxScrollX())
+                    offsetY = (offsetY - vy * elapsed / 1000f).coerceIn(0f, maxScrollY())
+                    val decay = 0.9985f.pow(elapsed)
+                    vx *= decay
+                    vy *= decay
+                }
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned {
+                areaBottomInWindow = it.boundsInWindow().bottom.roundToInt()
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var gesturePinching = false
+                    var referenceDistance = 0f
+                    var panning = false
+                    var slop = 0f
+                    var lastPosition = down.position
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    flingJob?.cancel()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.size >= 2) {
+                            val first = pressed[0]
+                            val second = pressed[1]
+                            val distance = (first.position - second.position).getDistance()
+                            if (!gesturePinching) {
+                                gesturePinching = true
+                                panning = false
+                                pinching = true
+                                referenceDistance = distance
+                            } else if (referenceDistance > 1f && distance > 1f) {
+                                val factor = distance / referenceDistance
+                                if (abs(factor - 1f) >= ZOOM_STEP_THRESHOLD) {
+                                    zoomBy(factor)
+                                    referenceDistance = distance
+                                }
+                            }
+                            event.changes.forEach { it.consume() }
+                        } else if (pressed.size == 1) {
+                            val change = pressed[0]
+                            val delta = change.position - lastPosition
+                            lastPosition = change.position
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            if (!gesturePinching) {
+                                if (!panning && !change.isConsumed) {
+                                    slop += delta.getDistance()
+                                    if (slop > viewConfiguration.touchSlop) {
+                                        panning = true
+                                    }
+                                }
+                                if (panning && !change.isConsumed) {
+                                    offsetX = (offsetX - delta.x).coerceIn(0f, maxScrollX())
+                                    offsetY = (offsetY - delta.y).coerceIn(0f, maxScrollY())
+                                    change.consume()
+                                }
+                            }
+                        }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                    if (gesturePinching) {
+                        pinching = false
+                        caretRevealTick++
+                    } else if (panning) {
+                        val velocity = tracker.calculateVelocity()
+                        if (abs(velocity.x) > 80f || abs(velocity.y) > 80f) {
+                            startFling(velocity.x, velocity.y)
+                        }
+                    }
+                }
+            }
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        val viewportHeight = maxHeight
-        val minimumTextWidth = (maxWidth - gutterWidth).coerceAtLeast(1.dp)
-        val dividerOffset = gutterWidth - with(density) {
-            horizontalScroll.value.toDp()
+        val gutterWidthPx = with(density) { gutterWidth.toPx() }
+        val minimumTextWidth = (with(density) { viewportWidth.toDp() } - gutterWidth)
+            .coerceAtLeast(1.dp)
+        val dividerOffset = gutterWidth * previewScale - with(density) {
+            offsetX.toDp()
         }
+        // 正文下方留一截空档：最后一行不贴屏幕底边，也留出缩放的余量。
+        val trailingSpace = if (lineCount * lineHeightPx > maxViewportHeight) {
+            with(density) { maxViewportHeight.toDp() } * 0.4f
+        } else {
+            0.dp
+        }
+        val caretBottomMargin = with(density) { 8.dp.toPx() }
+        val textOriginX = gutterWidthPx + textPaddingPx
+        val textOriginY = textPaddingPx
+        // 光标竖杠默认 2dp 粗、从 rect.left 往右画，中心在 left + 1dp。
+        val cursorHalfWidthPx = with(density) { 1.dp.toPx() }
+
+        // 文本下标 -> 屏幕坐标（光标行底部）。
+        fun anchorOf(index: Int, centerOnBar: Boolean = false): Offset? {
+            val result = layoutResult ?: return null
+            val target = index.coerceIn(0, value.text.length)
+            val rect = result.getCursorRect(target)
+            val barCenter = if (centerOnBar) cursorHalfWidthPx else 0f
+            return Offset(
+                (textOriginX + rect.left + barCenter) * previewScale - offsetX,
+                (textOriginY + rect.bottom) * previewScale - offsetY
+            )
+        }
+
+        // 屏幕坐标 -> 文本下标。
+        fun indexAt(screen: Offset): Int? {
+            val result = layoutResult ?: return null
+            val x = (screen.x + offsetX) / previewScale - textOriginX
+            val y = (screen.y + offsetY) / previewScale - textOriginY - lineHeightPx / 2f
+            return result.getOffsetForPosition(Offset(x, y))
+        }
+
         LaunchedEffect(scrollSelectionRequest) {
-            if (scrollSelectionRequest <= 0 ||
-                value.selection.collapsed ||
-                value.text.isEmpty()
-            ) {
+            if (scrollSelectionRequest <= 0 || value.selection.collapsed || value.text.isEmpty()) {
                 return@LaunchedEffect
             }
             val textLayout = textMeasurer.measure(
@@ -722,68 +925,192 @@ private fun EditorTextArea(
                 maxLines = Int.MAX_VALUE,
                 constraints = Constraints()
             )
-            val offset = minOf(value.selection.start, value.selection.end)
+            val start = minOf(value.selection.start, value.selection.end)
                 .coerceIn(0, value.text.lastIndex)
-            val box = textLayout.getBoundingBox(offset)
-            val viewportWidthPx = with(density) { maxWidth.toPx() }
-            val viewportHeightPx = with(density) { viewportHeight.toPx() }
-            val textStartPx = with(density) { (gutterWidth + 8.dp).toPx() }
-            horizontalScroll.animateScrollTo(
-                (textStartPx + box.left - viewportWidthPx / 3f)
-                    .roundToInt()
-                    .coerceIn(0, horizontalScroll.maxValue)
-            )
-            verticalScroll.animateScrollTo(
-                (with(density) { 8.dp.toPx() } + box.top - viewportHeightPx / 3f)
-                    .roundToInt()
-                    .coerceIn(0, verticalScroll.maxValue)
-            )
+            val box = textLayout.getBoundingBox(start)
+            val textStartPx = (gutterWidthPx + textPaddingPx) * previewScale
+            offsetX = (textStartPx + box.left * previewScale - viewportWidth / 3f)
+                .coerceIn(0f, maxScrollX())
+            offsetY = (textPaddingPx * previewScale + box.top * previewScale -
+                viewportHeight / 3f).coerceIn(0f, maxScrollY())
         }
-        Row(
+        // 输入法遮住光标所在行时，让文本随键盘一起上移；双指缩放期间不参与。
+        // 常驻协程跟随键盘动画，每帧只做 O(1) 计算，不重启、不遍历文本。
+        val imeVisible = WindowInsets.isImeVisible
+        val latestSelection by rememberUpdatedState(value.selection)
+        val latestTextLength by rememberUpdatedState(value.text.length)
+
+        fun revealCaret() {
+            if (pinching || viewportHeight <= 0) return
+            val result = layoutResult ?: return
+            val bottomInset = imeInsets.getBottom(density)
+            if (bottomInset <= 0) return
+            val coveredBottom = (areaBottomInWindow - (windowHeight - bottomInset)).coerceAtLeast(0)
+            val paneBottom = viewportHeight - caretBottomMargin
+            // 文本区本身也会被 imePadding 压缩，取两者中更靠上的可视底边。
+            val visibleBottom = minOf(paneBottom, viewportHeight - coveredBottom - caretBottomMargin)
+            if (visibleBottom <= 0f) return
+            val caret = latestSelection.end.coerceIn(0, latestTextLength)
+            val caretBottom = (textOriginY + result.getCursorRect(caret).bottom) * previewScale
+            if (caretBottom - offsetY <= visibleBottom) return
+            offsetY = (caretBottom - visibleBottom).coerceIn(0f, maxScrollY())
+        }
+
+        LaunchedEffect(imeVisible) {
+            if (!imeVisible) return@LaunchedEffect
+            snapshotFlow { imeInsets.getBottom(density) }.collect { revealCaret() }
+        }
+
+        LaunchedEffect(value.selection, caretRevealTick) {
+            revealCaret()
+            withFrameNanos { }
+            if (!pinching) {
+                revealCaret()
+            }
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .horizontalScroll(horizontalScroll)
-                .verticalScroll(verticalScroll)
+                .onSizeChanged {
+                    viewportWidth = it.width
+                    viewportHeight = it.height
+                    if (it.height > maxViewportHeight) {
+                        maxViewportHeight = it.height
+                    }
+                    // 键盘收起时视口变高、滚动上限变小，把越界的偏移逐帧收回来。
+                    offsetX = offsetX.coerceIn(0f, maxScrollX())
+                    offsetY = offsetY.coerceIn(0f, maxScrollY())
+                }
+                .clipToBounds()
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .width(gutterWidth)
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.End
+                    .wrapContentSize(Alignment.TopStart, unbounded = true)
+                    .graphicsLayer {
+                        scaleX = previewScale
+                        scaleY = previewScale
+                        translationX = -offsetX
+                        translationY = -offsetY
+                        transformOrigin = TransformOrigin(0f, 0f)
+                    }
             ) {
-                repeat(lineCount) { index ->
-                    Text(
-                        text = (index + 1).toString(),
+                Column(
+                    modifier = Modifier
+                        .onSizeChanged { size ->
+                            contentWidth = size.width
+                            contentHeight = size.height
+                            offsetX = offsetX.coerceIn(0f, maxScrollX())
+                            offsetY = offsetY.coerceIn(0f, maxScrollY())
+                        }
+                ) {
+                Row {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 7.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        textAlign = TextAlign.End,
-                        maxLines = 1
+                            .width(gutterWidth)
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        // 行号用单个 Text 绘制：缩放时只重排一次，而不是每行一个组合项。
+                        Text(
+                            text = gutterText,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 7.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                            textAlign = TextAlign.End,
+                            softWrap = false
+                        )
+                    }
+                    val selectionColors = LocalTextSelectionColors.current
+                    CompositionLocalProvider(
+                        // 原生手柄按未缩放的排版坐标摆放，缩放后必然错位；统一隐藏，改用自绘手柄。
+                        LocalTextSelectionColors provides TextSelectionColors(
+                            handleColor = Color.Transparent,
+                            backgroundColor = selectionColors.backgroundColor
+                        )
+                    ) {
+                        BasicTextField(
+                            value = value,
+                            onValueChange = { next ->
+                                // 选区变化（点击/拖选）时显示手柄，打字时收起。
+                                handlesVisible = textFocused && next.text == value.text
+                                onValueChange(next)
+                            },
+                            onTextLayout = { layoutResult = it },
+                            modifier = Modifier
+                                .onFocusChanged { textFocused = it.isFocused }
+                                .widthIn(min = minimumTextWidth)
+                                .heightIn(min = with(density) { maxViewportHeight.toDp() })
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            textStyle = textStyle,
+                            cursorBrush = if (pinching) {
+                                SolidColor(Color.Transparent)
+                            } else {
+                                SolidColor(MaterialTheme.colorScheme.primary)
+                            }
+                        )
+                    }
+                }
+                if (trailingSpace > 0.dp) {
+                    Spacer(Modifier.height(trailingSpace))
+                }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .offset(x = dividerOffset - 1.dp)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+            )
+            val showHandles = handlesVisible && textFocused && !pinching
+            if (showHandles) {
+                val handleColor = MaterialTheme.colorScheme.primary
+                if (value.selection.collapsed) {
+                    EditorHandle(
+                        kind = HandleKind.CURSOR,
+                        color = handleColor,
+                        anchor = { anchorOf(value.selection.end, centerOnBar = true) },
+                        onDragTo = { position ->
+                            indexAt(position)?.let { index ->
+                                onValueChange(value.copy(selection = TextRange(index)))
+                            }
+                        }
+                    )
+                } else {
+                    val selStart = minOf(value.selection.start, value.selection.end)
+                    val selEnd = maxOf(value.selection.start, value.selection.end)
+                    EditorHandle(
+                        kind = HandleKind.LEFT,
+                        color = handleColor,
+                        anchor = { anchorOf(selStart) },
+                        onDragTo = { position ->
+                            indexAt(position)?.let { index ->
+                                onValueChange(
+                                    value.copy(selection = TextRange(minOf(index, selEnd), selEnd))
+                                )
+                            }
+                        }
+                    )
+                    EditorHandle(
+                        kind = HandleKind.RIGHT,
+                        color = handleColor,
+                        anchor = { anchorOf(selEnd) },
+                        onDragTo = { position ->
+                            indexAt(position)?.let { index ->
+                                onValueChange(
+                                    value.copy(selection = TextRange(selStart, maxOf(index, selStart)))
+                                )
+                            }
+                        }
                     )
                 }
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .widthIn(min = minimumTextWidth)
-                    .heightIn(min = viewportHeight)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                textStyle = textStyle,
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)
-            )
         }
-        Box(
-            modifier = Modifier
-                .offset(x = dividerOffset - 1.dp)
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outlineVariant)
-        )
     }
 }
 
@@ -808,37 +1135,8 @@ private fun EditorIconButton(
         Canvas(Modifier.size(24.dp)) {
             val stroke = 2.dp.toPx()
             when (icon) {
-                EditorIcon.UNDO, EditorIcon.REDO -> {
-                    val reverse = icon == EditorIcon.REDO
-                    drawLine(
-                        color = color,
-                        start = Offset(size.width * 0.24f, size.height * 0.5f),
-                        end = Offset(size.width * 0.76f, size.height * 0.5f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    val tipX = if (reverse) size.width * 0.76f else size.width * 0.24f
-                    drawLine(
-                        color,
-                        Offset(tipX, size.height * 0.5f),
-                        Offset(
-                            if (reverse) size.width * 0.57f else size.width * 0.43f,
-                            size.height * 0.3f
-                        ),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color,
-                        Offset(tipX, size.height * 0.5f),
-                        Offset(
-                            if (reverse) size.width * 0.57f else size.width * 0.43f,
-                            size.height * 0.7f
-                        ),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                }
+                EditorIcon.UNDO -> drawCurvedArrow(color, stroke, mirrored = false)
+                EditorIcon.REDO -> drawCurvedArrow(color, stroke, mirrored = true)
                 EditorIcon.SAVE -> {
                     drawRoundRect(
                         color = color,
@@ -891,6 +1189,161 @@ private fun EditorIconButton(
                         cap = StrokeCap.Round
                     )
                 }
+            }
+        }
+    }
+}
+
+private const val ARROW_HEAD_ANGLE = 0.6f
+private const val MIN_EDITOR_ZOOM = 0.5f
+private const val MAX_EDITOR_ZOOM = 2.0f
+private const val ZOOM_STEP_THRESHOLD = 0.008f
+
+/** 缩放时判定是否已贴边的容差（像素）。 */
+private const val EDGE_TOLERANCE = 1f
+
+/**
+ * @brief 计算以 [center] 为锚点缩放后的滚动偏移。
+ *
+ * 已经贴边的一侧保持贴边（不会越过内容边缘），其余情况让锚点处的内容停在原地。
+ * @param offset 当前滚动偏移。
+ * @param center 视口中心（锚点）。
+ * @param appliedScale 本次实际生效的缩放比例。
+ * @param maxOld 缩放前可滚动的上限。
+ * @param maxNew 缩放后可滚动的上限。
+ * @return 新的滚动偏移。
+ */
+internal fun zoomedOffset(
+    offset: Float,
+    center: Float,
+    appliedScale: Float,
+    maxOld: Float,
+    maxNew: Float
+): Float = when {
+    offset <= EDGE_TOLERANCE -> 0f
+    offset >= maxOld - EDGE_TOLERANCE -> maxNew
+    else -> ((offset + center) * appliedScale - center).coerceIn(0f, maxNew)
+}
+
+/**
+ * @brief 绘制拱形弯曲箭头，用于撤销/重做。
+ * @param color 线条颜色。
+ * @param stroke 线宽（像素）。
+ * @param mirrored 是否水平镜像（重做方向）。
+ */
+private fun DrawScope.drawCurvedArrow(color: Color, stroke: Float, mirrored: Boolean) {
+    fun x(fraction: Float) = (if (mirrored) 1f - fraction else fraction) * size.width
+    fun y(fraction: Float) = fraction * size.height
+    val tip = Offset(x(0.24f), y(0.56f))
+    val control = Offset(x(0.54f), y(0.18f))
+    val path = Path().apply {
+        moveTo(x(0.80f), y(0.76f))
+        cubicTo(x(0.80f), y(0.26f), control.x, control.y, tip.x, tip.y)
+    }
+    drawPath(path, color, style = Stroke(width = stroke, cap = StrokeCap.Round))
+    val dx = tip.x - control.x
+    val dy = tip.y - control.y
+    val length = sqrt(dx * dx + dy * dy).coerceAtLeast(0.001f)
+    val backX = -dx / length
+    val backY = -dy / length
+    val cosAngle = cos(ARROW_HEAD_ANGLE)
+    val sinAngle = sin(ARROW_HEAD_ANGLE)
+    val barbLength = size.minDimension * 0.3f
+    val barb1 = Offset(backX * cosAngle - backY * sinAngle, backX * sinAngle + backY * cosAngle)
+    val barb2 = Offset(backX * cosAngle + backY * sinAngle, -backX * sinAngle + backY * cosAngle)
+    drawLine(color, tip, tip + barb1 * barbLength, stroke, StrokeCap.Round)
+    drawLine(color, tip, tip + barb2 * barbLength, stroke, StrokeCap.Round)
+}
+
+private enum class HandleKind { CURSOR, LEFT, RIGHT }
+
+/**
+ * @brief 自绘光标/选择手柄。
+ *
+ * 位置由文本排版坐标换算成屏幕坐标（含缩放与滚动），因此和闪烁的光标始终一致；
+ * 手柄大小固定，不随缩放变化。
+ * @param kind 手柄类型。
+ * @param color 手柄颜色。
+ * @param anchor 手柄尖角应贴住的屏幕坐标（光标行底部）。
+ * @param onDragTo 拖动到的屏幕坐标。
+ */
+@Composable
+private fun EditorHandle(
+    kind: HandleKind,
+    color: Color,
+    anchor: () -> Offset?,
+    onDragTo: (Offset) -> Unit
+) {
+    val density = LocalDensity.current
+    val radius = with(density) { 10.dp.toPx() }
+    val currentAnchor by rememberUpdatedState(anchor)
+    val currentDrag by rememberUpdatedState(onDragTo)
+    Box(
+        modifier = Modifier
+            .offset {
+                val point = currentAnchor()
+                if (point == null) {
+                    IntOffset(-100000, -100000)
+                } else {
+                    IntOffset((point.x - 2 * radius).roundToInt(), point.y.roundToInt())
+                }
+            }
+            .size(with(density) { 40.dp })
+            .pointerInput(Unit) {
+                var dragStart = Offset.Zero
+                var moved = Offset.Zero
+                detectDragGestures(
+                    onDragStart = {
+                        dragStart = currentAnchor() ?: Offset.Zero
+                        moved = Offset.Zero
+                    },
+                    onDrag = { change, delta ->
+                        change.consume()
+                        moved += delta
+                        currentDrag(dragStart + moved)
+                    }
+                )
+            }
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = radius
+            val square = CornerRadius.Zero
+            val rounded = CornerRadius(r, r)
+            when (kind) {
+                HandleKind.CURSOR -> {
+                    val cx = 2 * r
+                    val cy = r * 1.4142f
+                    // 正方形旋转 45°，左上角变成朝上的尖角，正好落在光标行底部。
+                    rotate(45f, pivot = Offset(cx, cy)) {
+                        drawPath(
+                            Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        cx - r, cy - r, cx + r, cy + r,
+                                        square, rounded, rounded, rounded
+                                    )
+                                )
+                            },
+                            color
+                        )
+                    }
+                }
+                HandleKind.LEFT -> drawPath(
+                    Path().apply {
+                        addRoundRect(
+                            RoundRect(0f, 0f, 2 * r, 2 * r, rounded, square, rounded, rounded)
+                        )
+                    },
+                    color
+                )
+                HandleKind.RIGHT -> drawPath(
+                    Path().apply {
+                        addRoundRect(
+                            RoundRect(2 * r, 0f, 4 * r, 2 * r, square, rounded, rounded, rounded)
+                        )
+                    },
+                    color
+                )
             }
         }
     }
