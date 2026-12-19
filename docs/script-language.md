@@ -758,7 +758,7 @@ $\\color{#ff5555}{\textsf{高级操作}}$
 
   | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
   | :--- | :--- | :--- |
-  | path | str | 目录或文件的路径 |
+  | path | str | 目录或文件路径 |
   | text | str | 写入的文本 |
 
 - 备注
