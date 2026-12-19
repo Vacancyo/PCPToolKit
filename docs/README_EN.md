@@ -61,6 +61,7 @@
 - Provides script APIs for simulated taps and image recognition. The scripting syntax is comprehensive and works much like general-purpose programming
 - Encodes images into text data that can be embedded in scripts, so users can create and manage their own image recognition templates
 - Executes custom action flows based on on-screen recognition results
+- See [Script Language Introduction Document](script-document_EN.md)
 
 ### Level Editor (In Development)
 

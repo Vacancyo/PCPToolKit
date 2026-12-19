@@ -116,26 +116,26 @@ match grey coord &IMG 0 0 1 1 1000 0.8
 
 | 接口 | 种类 | 描述 |
 | --- | --- | --- |
-| [let](script-language.md#let) | $\\color{#55aa55}{\textsf{声明}}$ | 创建变量并赋值 |
-| [print](script-language.md#print) | $\\color{#5588aa}{\textsf{流程}}$ | 向日志输出表达式的值 |
-| [if](script-language.md#if) | $\\color{#5588aa}{\textsf{流程}}$ | 条件分支语句 |
-| [in](script-language.md#in) | $\\color{#aa55ff}{\textsf{表达式}}$ | 判断元素是否在数组中，或子串是否在字符串中 |
-| [for](script-language.md#for) | $\\color{#5588aa}{\textsf{流程}}$ | 遍历数组 |
-| [range](script-language.md#range) | $\\color{#aa55ff}{\textsf{表达式}}$ | 生成整数序列 |
-| [len](script-language.md#len) | $\\color{#aa55ff}{\textsf{表达式}}$ | 返回数组元素个数或字符串长度 |
-| [while](script-language.md#while) | $\\color{#5588aa}{\textsf{流程}}$ | 条件循环语句 |
-| [break](script-language.md#break) | $\\color{#5588aa}{\textsf{流程}}$ | 跳出当前循环 |
-| [continue](script-language.md#continue) | $\\color{#5588aa}{\textsf{流程}}$ | 跳过本次循环的剩余语句，进入下一次循环 |
-| [stop](script-language.md#stop) | $\\color{#5588aa}{\textsf{流程}}$ | 立即结束脚本 |
-| [wait](script-language.md#wait) | $\\color{#5588aa}{\textsf{流程}}$ | 等待指定时间 |
-| [tap](script-language.md#tap) | $\\color{#5588ff}{\textsf{操作}}$ | 模拟点击屏幕 |
-| [swipe](script-language.md#swipe) | $\\color{#5588ff}{\textsf{操作}}$ | 模拟滑动 |
-| [define](script-language.md#define) | $\\color{#55aa55}{\textsf{声明}}$ | 按模板图片的编码文本创建图像对象 |
-| [match](script-language.md#match) | $\\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回最佳命中 |
-| [match_all](script-language.md#match_all) | $\\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回所有非重叠命中 |
-| [speed](script-language.md#speed) | $\\color{#ff5555}{\textsf{高级操作}}$ | 设置沙箱内应用的速度 |
-| [create](script-language.md#create) | $\\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内创建目录或文件 |
-| [delete](script-language.md#delete) | $\\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内删除目录或文件 |
+| [let](script-document_EN.md#let) | $\\color{#55aa55}{\textsf{声明}}$ | 创建变量并赋值 |
+| [print](script-document_EN.md#print) | $\\color{#5588aa}{\textsf{流程}}$ | 向日志输出表达式的值 |
+| [if](script-document_EN.md#if) | $\\color{#5588aa}{\textsf{流程}}$ | 条件分支语句 |
+| [in](script-document_EN.md#in) | $\\color{#aa55ff}{\textsf{表达式}}$ | 判断元素是否在数组中，或子串是否在字符串中 |
+| [for](script-document_EN.md#for) | $\\color{#5588aa}{\textsf{流程}}$ | 遍历数组 |
+| [range](script-document_EN.md#range) | $\\color{#aa55ff}{\textsf{表达式}}$ | 生成整数序列 |
+| [len](script-document_EN.md#len) | $\\color{#aa55ff}{\textsf{表达式}}$ | 返回数组元素个数或字符串长度 |
+| [while](script-document_EN.md#while) | $\\color{#5588aa}{\textsf{流程}}$ | 条件循环语句 |
+| [break](script-document_EN.md#break) | $\\color{#5588aa}{\textsf{流程}}$ | 跳出当前循环 |
+| [continue](script-document_EN.md#continue) | $\\color{#5588aa}{\textsf{流程}}$ | 跳过本次循环的剩余语句，进入下一次循环 |
+| [stop](script-document_EN.md#stop) | $\\color{#5588aa}{\textsf{流程}}$ | 立即结束脚本 |
+| [wait](script-document_EN.md#wait) | $\\color{#5588aa}{\textsf{流程}}$ | 等待指定时间 |
+| [tap](script-document_EN.md#tap) | $\\color{#5588ff}{\textsf{操作}}$ | 模拟点击屏幕 |
+| [swipe](script-document_EN.md#swipe) | $\\color{#5588ff}{\textsf{操作}}$ | 模拟滑动 |
+| [define](script-document_EN.md#define) | $\\color{#55aa55}{\textsf{声明}}$ | 按模板图片的编码文本创建图像对象 |
+| [match](script-document_EN.md#match) | $\\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回最佳命中 |
+| [match_all](script-document_EN.md#match_all) | $\\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回所有非重叠命中 |
+| [speed](script-document_EN.md#speed) | $\\color{#ff5555}{\textsf{高级操作}}$ | 设置沙箱内应用的速度 |
+| [create](script-document_EN.md#create) | $\\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内创建目录或文件 |
+| [delete](script-document_EN.md#delete) | $\\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内删除目录或文件 |
 
 ## let
 
@@ -638,7 +638,7 @@ $\\color{#ff9900}{\textsf{图像识别}}$
 - 备注
   - `grey` 为灰度比较模式，`color` 为颜色 (红绿蓝三通道) 比较模式；
   - Android 无障碍截图受系统频率限制，实际截图请求需至少间隔 350 毫秒；
-  - 识别结果写入[内置变量](script-language.md#内置变量)。
+  - 识别结果写入[内置变量](script-document_EN.md#内置变量)。
 
 - 示例
 
@@ -693,7 +693,7 @@ $\\color{#ff9900}{\textsf{图像识别}}$
 - 备注
   - 默认丢弃不完整搜索的部分结果；
   - 命中数量上限为 64；
-  - 识别结果写入[内置变量](script-language.md#内置变量)。
+  - 识别结果写入[内置变量](script-document_EN.md#内置变量)。
 
 - 示例
 
