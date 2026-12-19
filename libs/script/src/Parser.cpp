@@ -270,7 +270,7 @@ ExprPtr ScriptParser::parseExpression() {
 
 ExprPtr ScriptParser::parseOr() {
     auto expression = parseAnd();
-    while (match(TokenKind::OrOr) || matchKeyword("or")) {
+    while (match(TokenKind::OrOr)) {
         const Token& op = previous();
         expression = std::make_unique<BinaryExpr>(
             op.line,
@@ -284,7 +284,7 @@ ExprPtr ScriptParser::parseOr() {
 
 ExprPtr ScriptParser::parseAnd() {
     auto expression = parseNot();
-    while (match(TokenKind::AndAnd) || matchKeyword("and")) {
+    while (match(TokenKind::AndAnd)) {
         const Token& op = previous();
         expression = std::make_unique<BinaryExpr>(
             op.line,
@@ -297,7 +297,7 @@ ExprPtr ScriptParser::parseAnd() {
 }
 
 ExprPtr ScriptParser::parseNot() {
-    if (match(TokenKind::Bang) || matchKeyword("not")) {
+    if (match(TokenKind::Bang)) {
         const Token& op = previous();
         return std::make_unique<UnaryExpr>(op.line, "not", parseNot());
     }

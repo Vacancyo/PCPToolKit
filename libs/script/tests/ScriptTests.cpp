@@ -592,14 +592,12 @@ print "text=" + $text
 }
 
 /**
- * @brief 测试多行字符串与文件、目录操作。
+ * @brief 测试字符串与文件、目录操作。
  */
-void testFilesAndMultilineStrings() {
+void testFiles() {
     FakeHost host(MatchResult{});
     const std::string source =
-        "let $str = '''test1\n"
-        "test2\n"
-        "  test3'''\n"
+        "let $str = \"test1\\ntest2\\n  test3\"\n"
         "let $path = \"/data/app/a.json\"\n"
         "create file $path $str\n"
         "create folder \"/data/app/test\"\n"
@@ -1118,7 +1116,7 @@ int main() {
         testLogicalOperators();
         testTemplateMatcher();
         testBuiltinsAndAssignment();
-        testFilesAndMultilineStrings();
+        testFiles();
         testTemplateCodecScale();
         testRobustScoring();
         testTransparentSampling();

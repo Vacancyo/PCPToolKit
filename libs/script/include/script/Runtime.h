@@ -191,9 +191,8 @@ public:
     /**
      * @brief 构造脚本运行时。
      * @param host 脚本宿主。
-     * @param maxSteps 允许执行的最大语句步数。
      */
-    explicit ScriptRuntime(Host& host, int maxSteps = 1'000'000);
+    explicit ScriptRuntime(Host& host);
 
     /**
      * @brief 执行完整的脚本程序。
@@ -214,8 +213,6 @@ private:
     };
 
     Host& host_;
-    int maxSteps_;
-    int steps_ = 0;
     int loopDepth_ = 0;
     int64_t visionRequestId_ = 0;
     bool found_ = false;
@@ -433,12 +430,6 @@ private:
      * @return 毫秒数。
      */
     int64_t duration(double value, int line, std::string_view label) const;
-
-    /**
-     * @brief 记录执行步数并检查取消状态。
-     * @param line 当前脚本行号。
-     */
-    void tick(int line);
 
     /**
      * @brief 检查脚本是否已被取消。

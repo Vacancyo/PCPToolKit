@@ -10,11 +10,8 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="7dd309f2-e862-420c-abf6-1803e4d0c772" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/../../README.zh-CN.md" beforeDir="false" afterPath="$PROJECT_DIR$/../../README.zh-CN.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/build.gradle.kts" beforeDir="false" afterPath="$PROJECT_DIR$/app/build.gradle.kts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/editor/TextEditorPage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/com/pcptoolkit/app/feature/editor/TextEditorPage.kt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

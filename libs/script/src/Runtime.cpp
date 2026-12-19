@@ -16,7 +16,7 @@
  * @file Runtime.cpp
  * @brief 脚本运行时实现。
  *
- * 该代码文件实现脚本语句执行、表达式求值、视觉匹配等待、宿主调用、步数限制和取消检查。
+ * 该代码文件实现脚本语句执行、表达式求值、视觉匹配等待、宿主调用和取消检查。
  */
 #include "script/Runtime.h"
 
@@ -133,8 +133,7 @@ bool isPermanentStatus(int status) {
 
 }  // namespace
 
-ScriptRuntime::ScriptRuntime(Host& host, int maxSteps)
-    : host_(host), maxSteps_(maxSteps) {}
+ScriptRuntime::ScriptRuntime(Host& host) : host_(host) {}
 
 void ScriptRuntime::execute(const Program& program) {
     executeBlock(program.statements);
@@ -142,7 +141,7 @@ void ScriptRuntime::execute(const Program& program) {
 
 ScriptRuntime::Flow ScriptRuntime::executeBlock(const Block& statements) {
     for (const auto& statement : statements) {
-        tick(statement->line);
+        checkCancelled();
         const Flow flow = executeStatement(*statement);
         if (flow != Flow::Normal) return flow;
     }
@@ -849,14 +848,6 @@ int64_t ScriptRuntime::duration(double value, int line, std::string_view label) 
         throw ScriptRuntimeError(std::string(label) + " must be a non-negative duration", line);
     }
     return static_cast<int64_t>(value);
-}
-
-void ScriptRuntime::tick(int line) {
-    ++steps_;
-    if (steps_ > maxSteps_) {
-        throw ScriptRuntimeError("Step limit of " + std::to_string(maxSteps_) + " exceeded", line);
-    }
-    checkCancelled();
 }
 
 void ScriptRuntime::checkCancelled() const {
