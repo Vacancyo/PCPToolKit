@@ -116,30 +116,30 @@ match grey coord &IMG 0 0 1 1 1000 0.8
 
 | 接口 | 种类 | 描述 |
 | --- | --- | --- |
-| [let](script-language.md#let) | <span style="display:inline;color:#55aa55">声明</span> | 创建变量并赋值 |
-| [print](script-language.md#print) | <span style="display:inline;color:#5588aa">流程</span> | 向日志输出表达式的值 |
-| [if](script-language.md#if) | <span style="display:inline;color:#5588aa">流程</span> | 条件分支语句 |
-| [in](script-language.md#in) | <span style="display:inline;color:#aa55ff">表达式</span> | 判断元素是否在数组中，或子串是否在字符串中 |
-| [for](script-language.md#for) | <span style="display:inline;color:#5588aa">流程</span> | 遍历数组 |
-| [range](script-language.md#range) | <span style="display:inline;color:#aa55ff">表达式</span> | 生成整数序列 |
-| [len](script-language.md#len) | <span style="display:inline;color:#aa55ff">表达式</span> | 返回数组元素个数或字符串长度 |
-| [while](script-language.md#while) | <span style="display:inline;color:#5588aa">流程</span> | 条件循环语句 |
-| [break](script-language.md#break) | <span style="display:inline;color:#5588aa">流程</span> | 跳出当前循环 |
-| [continue](script-language.md#continue) | <span style="display:inline;color:#5588aa">流程</span> | 跳过本次循环的剩余语句，进入下一次循环 |
-| [stop](script-language.md#stop) | <span style="display:inline;color:#5588aa">流程</span> | 立即结束脚本 |
-| [wait](script-language.md#wait) | <span style="display:inline;color:#5588aa">流程</span> | 等待指定时间 |
-| [tap](script-language.md#tap) | <span style="display:inline;color:#5588ff">操作</span> | 模拟点击屏幕 |
-| [swipe](script-language.md#swipe) | <span style="display:inline;color:#5588ff">操作</span> | 模拟滑动 |
-| [define](script-language.md#define) | <span style="display:inline;color:#55aa55">声明</span> | 按模板图片的编码文本创建图像对象 |
-| [match](script-language.md#match) | <span style="display:inline;color:#ff9900">图像识别</span> | 在指定矩形区域内识别模板，返回最佳命中 |
-| [match_all](script-language.md#match_all) | <span style="display:inline;color:#ff9900">图像识别</span> | 在指定矩形区域内识别模板，返回所有非重叠命中 |
-| [speed](script-language.md#speed) | <span style="display:inline;color:#ff5555">高级操作</span> | 设置沙箱内应用的速度 |
-| [create](script-language.md#create) | <span style="display:inline;color:#ff5555">高级操作</span> | 在沙箱内创建目录或文件 |
-| [delete](script-language.md#delete) | <span style="display:inline;color:#ff5555">高级操作</span> | 在沙箱内删除目录或文件 |
+| [let](script-language.md#let) | <font color="#55aa55">声明</font> | 创建变量并赋值 |
+| [print](script-language.md#print) | <font color="#5588aa">流程</font> | 向日志输出表达式的值 |
+| [if](script-language.md#if) | <font color="#5588aa">流程</font> | 条件分支语句 |
+| [in](script-language.md#in) | <font color="#aa55ff">表达式</font> | 判断元素是否在数组中，或子串是否在字符串中 |
+| [for](script-language.md#for) | <font color="#5588aa">流程</font> | 遍历数组 |
+| [range](script-language.md#range) | <font color="#aa55ff">表达式</font> | 生成整数序列 |
+| [len](script-language.md#len) | <font color="#aa55ff">表达式</font> | 返回数组元素个数或字符串长度 |
+| [while](script-language.md#while) | <font color="#5588aa">流程</font> | 条件循环语句 |
+| [break](script-language.md#break) | <font color="#5588aa">流程</font> | 跳出当前循环 |
+| [continue](script-language.md#continue) | <font color="#5588aa">流程</font> | 跳过本次循环的剩余语句，进入下一次循环 |
+| [stop](script-language.md#stop) | <font color="#5588aa">流程</font> | 立即结束脚本 |
+| [wait](script-language.md#wait) | <font color="#5588aa">流程</font> | 等待指定时间 |
+| [tap](script-language.md#tap) | <font color="#5588ff">操作</font> | 模拟点击屏幕 |
+| [swipe](script-language.md#swipe) | <font color="#5588ff">操作</font> | 模拟滑动 |
+| [define](script-language.md#define) | <font color="#55aa55">声明</font> | 按模板图片的编码文本创建图像对象 |
+| [match](script-language.md#match) | <font color="#ff9900">图像识别</font> | 在指定矩形区域内识别模板，返回最佳命中 |
+| [match_all](script-language.md#match_all) | <font color="#ff9900">图像识别</font> | 在指定矩形区域内识别模板，返回所有非重叠命中 |
+| [speed](script-language.md#speed) | <font color="#ff5555">高级操作</font> | 设置沙箱内应用的速度 |
+| [create](script-language.md#create) | <font color="#ff5555">高级操作</font> | 在沙箱内创建目录或文件 |
+| [delete](script-language.md#delete) | <font color="#ff5555">高级操作</font> | 在沙箱内删除目录或文件 |
 
 ## let
 
-<span style="display:inline;color:#55aa55">变量</span>
+<font color="#55aa55">变量</font>
 
 - 描述
 
@@ -173,7 +173,7 @@ $list[0] = true
 
 ## print
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -200,7 +200,7 @@ print "count=" + $MATCH_COUNT
 
 ## if
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -237,7 +237,7 @@ else:
 
 ## in
 
-<span style="display:inline;color:#aa55ff">表达式</span>
+<font color="#aa55ff">表达式</font>
 
 - 描述
 
@@ -270,7 +270,7 @@ $i in [1, 2, 3]
 
 ## for
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -300,7 +300,7 @@ for $i in range(len($MATCHES)):
 
 ## range
 
-<span style="display:inline;color:#aa55ff">表达式</span>
+<font color="#aa55ff">表达式</font>
 
 - 描述
 
@@ -340,7 +340,7 @@ for $i in range(5):
 
 ## len
 
-<span style="display:inline;color:#aa55ff">表达式</span>
+<font color="#aa55ff">表达式</font>
 
 - 描述
 
@@ -372,7 +372,7 @@ for $i in range(len($MATCHES)):
 
 ## while
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -401,7 +401,7 @@ while $count < 10:
 
 ## break
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -429,7 +429,7 @@ for $i in range(10):
 
 ## continue
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -456,7 +456,7 @@ for $i in range(6):
 
 ## stop
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -478,7 +478,7 @@ if $FOUND:
 
 ## wait
 
-<span style="display:inline;color:#5588aa">流程</span>
+<font color="#5588aa">流程</font>
 
 - 描述
 
@@ -505,7 +505,7 @@ wait 500
 
 ## tap
 
-<span style="display:inline;color:#5588ff">操作</span>
+<font color="#5588ff">操作</font>
 
 - 描述
 
@@ -533,7 +533,7 @@ tap 0.5 0.5
 
 ## swipe
 
-<span style="display:inline;color:#5588ff">操作</span>
+<font color="#5588ff">操作</font>
 
 - 描述
 
@@ -564,7 +564,7 @@ swipe 0.8 0.5 0.2 0.5 300
 
 ## define
 
-<span style="display:inline;color:#55aa55">声明</span>
+<font color="#55aa55">声明</font>
 
 - 描述
 
@@ -597,7 +597,7 @@ match grey rect &IMG 0 0 1 1 1000 0.81
 
 ## match
 
-<span style="display:inline;color:#ff9900">图像识别</span>
+<font color="#ff9900">图像识别</font>
 
 - 描述
 
@@ -652,7 +652,7 @@ if $FOUND:
 
 ## match_all
 
-<span style="display:inline;color:#ff9900">图像识别</span>
+<font color="#ff9900">图像识别</font>
 
 - 描述
 
@@ -709,7 +709,7 @@ for $item in $MATCHES:
 
 ## speed
 
-<span style="display:inline;color:#ff5555">高级操作</span>
+<font color="#ff5555">高级操作</font>
 
 - 描述
 
@@ -738,7 +738,7 @@ speed $slow
 
 ## create
 
-<span style="display:inline;color:#ff5555">高级操作</span>
+<font color="#ff5555">高级操作</font>
 
 - 描述
 
@@ -777,7 +777,7 @@ create file "/data/app/a.json" $text   # 创建 a.json
 
 ## delete
 
-<span style="display:inline;color:#ff5555">高级操作</span>
+<font color="#ff5555">高级操作</font>
 
 - 描述
 
