@@ -172,11 +172,11 @@ std::optional<TemplateMatcher::PreparedRegion> TemplateMatcher::prepareRegion(
             for (int x = 0; x < availableWidth; ++x) {
                 const std::uint32_t pixel = screen.pixels[sourceOffset + static_cast<size_t>(x)];
                 prepared.color[targetOffset + static_cast<size_t>(x)] =
-                    static_cast<int>((pixel >> 16) & 0xFFu);
+                    static_cast<std::uint8_t>((pixel >> 16) & 0xFFu);
                 prepared.color[planeSize + targetOffset + static_cast<size_t>(x)] =
-                    static_cast<int>((pixel >> 8) & 0xFFu);
+                    static_cast<std::uint8_t>((pixel >> 8) & 0xFFu);
                 prepared.color[planeSize * 2 + targetOffset + static_cast<size_t>(x)] =
-                    static_cast<int>(pixel & 0xFFu);
+                    static_cast<std::uint8_t>(pixel & 0xFFu);
             }
         }
     } else {
@@ -189,7 +189,9 @@ std::optional<TemplateMatcher::PreparedRegion> TemplateMatcher::prepareRegion(
             const size_t targetOffset = static_cast<size_t>(y) * static_cast<size_t>(availableWidth);
             for (int x = 0; x < availableWidth; ++x) {
                 prepared.gray[targetOffset + static_cast<size_t>(x)] =
-                    gray(screen.pixels[sourceOffset + static_cast<size_t>(x)]);
+                    static_cast<std::uint8_t>(
+                        gray(screen.pixels[sourceOffset + static_cast<size_t>(x)])
+                    );
             }
         }
     }

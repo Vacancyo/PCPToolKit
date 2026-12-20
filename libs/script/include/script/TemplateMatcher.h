@@ -172,8 +172,8 @@ public:
         int top = 0;
         int width = 0;
         int height = 0;
-        std::vector<int> gray;   ///< 灰度模式下的灰度平面
-        std::vector<int> color;  ///< 彩色模式下按 R/G/B 平面展开的数据
+        std::vector<std::uint8_t> gray;   ///< 灰度模式下的灰度平面
+        std::vector<std::uint8_t> color;  ///< 彩色模式下按 R/G/B 平面展开的数据
     };
 
     /**
