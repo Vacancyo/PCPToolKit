@@ -137,6 +137,21 @@ int templateReferenceHeight(const std::string& text);
 bool templateSize(const std::string& text, int* width, int* height);
 
 /**
+ * @brief 一次解析模板文本并读取宽、高和录制内容区高度。
+ * @param text 编码文本。
+ * @param width 输出宽度。
+ * @param height 输出高度。
+ * @param referenceHeight 输出录制高度（未知为 0）。
+ * @return 头部合法返回 true。
+ */
+bool templateInfo(
+    const std::string& text,
+    int* width,
+    int* height,
+    int* referenceHeight
+);
+
+/**
  * @brief 按模板匹配的口径计算原图与解码图的评分。
  * @param original 原图。
  * @param decoded 解码图，尺寸需与原图一致。

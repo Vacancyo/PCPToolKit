@@ -247,4 +247,29 @@ class VisionGeometryTest {
         cache.store(key.copy(generation = 3L), 1.0)
         assertTrue(cache.size() <= 2)
     }
+
+    @Test
+    fun templateInfoValidationAndBoundedCache() {
+        assertNull(parseTemplateInfo(null))
+        assertNull(parseTemplateInfo(intArrayOf(10, 10)))
+        assertNull(parseTemplateInfo(intArrayOf(0, 10, 0)))
+        assertNull(parseTemplateInfo(intArrayOf(10, -1, 0)))
+        assertNull(parseTemplateInfo(intArrayOf(10, 10, -1)))
+        assertEquals(TemplateInfo(32, 39, 0), parseTemplateInfo(intArrayOf(32, 39, 0)))
+        assertEquals(TemplateInfo(32, 39, 1236), parseTemplateInfo(intArrayOf(32, 39, 1236)))
+
+        val cache = TemplateInfoCache(maxEntries = 2, maxBytes = 1024)
+        val a = TemplateInfo(10, 20, 1080)
+        val b = TemplateInfo(30, 40, 0)
+        cache.put("a", a)
+        cache.put("b", b)
+        assertEquals(a, cache.get("a"))
+        cache.put("c", a)
+        assertNull(cache.get("b"))
+        assertEquals(a, cache.get("a"))
+        assertEquals(a, cache.get("c"))
+        assertTrue(cache.size <= 2)
+        cache.clear()
+        assertNull(cache.get("a"))
+    }
 }

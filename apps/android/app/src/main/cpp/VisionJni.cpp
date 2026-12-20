@@ -208,35 +208,24 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_encodeTemplateInfo(
 }
 
 /**
- * @brief 读取模板文本记录的录制内容区高度。
+ * @brief 一次解析模板文本并返回 [宽，高，录制内容区高度]。
  */
-JNIEXPORT jint JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_templateReferenceHeight(
-        JNIEnv* env, jclass, jstring text) {
-    try {
-        std::string value;
-        if (!toUtf8Limited(env, text, kMaxTextChars, value)) return 0;
-        return pcp::script::templateReferenceHeight(value);
-    } catch (...) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        return 0;
-    }
-}
-
-/**
- * @brief 读取模板文本记录的原始尺寸。
- */
-JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_templateSize(
+JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_templateInfoRaw(
         JNIEnv* env, jclass, jstring text) {
     try {
         std::string value;
         if (!toUtf8Limited(env, text, kMaxTextChars, value)) return nullptr;
         int width = 0;
         int height = 0;
-        if (!pcp::script::templateSize(value, &width, &height)) return nullptr;
-        jintArray out = env->NewIntArray(2);
+        int referenceHeight = 0;
+        if (!pcp::script::templateInfo(value, &width, &height, &referenceHeight)) {
+            return nullptr;
+        }
+        if (width <= 0 || height <= 0 || referenceHeight < 0) return nullptr;
+        jintArray out = env->NewIntArray(3);
         if (!out) return nullptr;
-        const jint values[2] = {width, height};
-        env->SetIntArrayRegion(out, 0, 2, values);
+        const jint values[3] = {width, height, referenceHeight};
+        env->SetIntArrayRegion(out, 0, 3, values);
         if (env->ExceptionCheck()) return nullptr;
         return out;
     } catch (...) {

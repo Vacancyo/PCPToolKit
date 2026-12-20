@@ -1247,6 +1247,7 @@ class FloatingWindowService : Service() {
 
         cancelRequested = false
         loadContentCalibration()
+        ScriptVision.clearTemplateInfoCache()
         geometryGeneration.incrementAndGet()
         lastGeometry = null
         frameSnapshot = null
@@ -1835,17 +1836,13 @@ class FloatingWindowService : Service() {
                 return FindOutcome(status, normalized, message)
             }
 
-            val templateSize = runCatching { ScriptVision.templateSize(templateText) }.getOrNull()
-            if (templateSize == null || templateSize.size < 2 ||
-                templateSize[0] <= 0 || templateSize[1] <= 0
-            ) {
+            val templateInfo = ScriptVision.templateInfo(templateText)
+            if (templateInfo == null) {
                 return finish(VisionStatusCode.INVALID_TEMPLATE, message = "模板文本无法解码")
             }
-            templateWidth = templateSize[0]
-            templateHeight = templateSize[1]
-            referenceHeight = runCatching {
-                ScriptVision.templateReferenceHeight(templateText)
-            }.getOrDefault(0)
+            templateWidth = templateInfo.width
+            templateHeight = templateInfo.height
+            referenceHeight = templateInfo.referenceHeight
 
             // 1. 获取足够新、几何一致的画面帧（可跨模板共享，但同一视觉请求不复用旧帧）。
             while (frame == null) {

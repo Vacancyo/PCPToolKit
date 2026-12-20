@@ -28,6 +28,32 @@ object ScriptVision {
         System.loadLibrary("pcpjni")
     }
 
+    private val templateInfoCache = TemplateInfoCache()
+
+    /**
+     * @brief 读取原生模板头部元信息 [宽，高，录制内容区高度]。
+     */
+    private external fun templateInfoRaw(text: String): IntArray?
+
+    /**
+     * @brief 一次解析并缓存模板元信息；非法模板返回 null，未知参考高度保留为 0。
+     */
+    fun templateInfo(text: String): TemplateInfo? {
+        if (text.isEmpty()) return null
+        templateInfoCache.get(text)?.let { return it }
+        val raw = runCatching { templateInfoRaw(text) }.getOrNull()
+        val info = parseTemplateInfo(raw) ?: return null
+        templateInfoCache.put(text, info)
+        return info
+    }
+
+    /**
+     * @brief 清空当前会话的模板元信息缓存。
+     */
+    fun clearTemplateInfoCache() {
+        templateInfoCache.clear()
+    }
+
     /**
      * @brief 编码模板并返回质量信息。
      * @return [文本, 相似度字符串, 是否达标("1"/"0"), 文本长度]；失败返回 null。
@@ -41,13 +67,6 @@ object ScriptVision {
     ): Array<String>?
 
     /**
-     * @brief 读取模板文本记录的录制内容区高度。
-     * @param text 模板文本。
-     * @return 录制高度，未知时返回 0。
-     */
-    external fun templateReferenceHeight(text: String): Int
-
-    /**
      * @brief 按目标尺寸解码模板文本。
      * @param text 模板文本。
      * @param width 目标宽度。
@@ -55,13 +74,6 @@ object ScriptVision {
      * @return [宽，高，像素...]，失败时返回 null。
      */
     external fun decodeTemplateScaled(text: String, width: Int, height: Int): IntArray?
-
-    /**
-     * @brief 读取模板文本记录的原始尺寸。
-     * @param text 模板文本。
-     * @return [宽，高]，文本非法时返回 null。
-     */
-    external fun templateSize(text: String): IntArray?
 
     /**
      * @brief 创建原生搜索会话，用于跨线程取消正在执行的搜索。

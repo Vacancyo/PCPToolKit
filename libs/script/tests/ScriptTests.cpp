@@ -1087,10 +1087,15 @@ void testTemplateCodecRobustness() {
     CHECK(pcp::script::templateReferenceHeight(report.text) == 0);
 
     auto expectInvalid = [](const std::string& text) {
-        bool invalid = false;
-        if (!pcp::script::templateSize(text, nullptr, nullptr)) {
-            invalid = true;
-        } else {
+        const bool sizeOk = pcp::script::templateSize(text, nullptr, nullptr);
+        int infoWidth = 0;
+        int infoHeight = 0;
+        int infoReference = -1;
+        const bool infoOk =
+            pcp::script::templateInfo(text, &infoWidth, &infoHeight, &infoReference);
+        CHECK(sizeOk == infoOk);
+        bool invalid = !sizeOk;
+        if (sizeOk) {
             try {
                 (void)pcp::script::decodeTemplateImage(text);
             } catch (const std::exception&) {
@@ -1103,6 +1108,13 @@ void testTemplateCodecRobustness() {
     expectInvalid("0");
     expectInvalid("0!!!!");
     expectInvalid(std::string(2'000'002, '0'));
+    {
+        int width = 0;
+        int height = 0;
+        int referenceHeight = -1;
+        CHECK(pcp::script::templateInfo(report.text, &width, &height, &referenceHeight));
+        CHECK(width == 32 && height == 32 && referenceHeight == 0);
+    }
 
     // 固定截断与伪随机输入均不得崩溃或分配失控。
     for (size_t length = 0; length < report.text.size(); length += 3) {
@@ -1146,6 +1158,12 @@ void testLegacyTemplateCorpus() {
         int height = 0;
         CHECK(pcp::script::templateSize(text, &width, &height));
         CHECK(width > 0 && height > 0);
+        int infoWidth = 0;
+        int infoHeight = 0;
+        int infoReference = 0;
+        CHECK(pcp::script::templateInfo(text, &infoWidth, &infoHeight, &infoReference));
+        CHECK(infoWidth == width && infoHeight == height);
+        CHECK(infoReference == pcp::script::templateReferenceHeight(text));
         bool decodedOk = true;
         try {
             const pcp::script::RgbaImage image = pcp::script::decodeTemplateImage(text);

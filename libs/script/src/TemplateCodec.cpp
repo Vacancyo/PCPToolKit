@@ -601,41 +601,67 @@ struct Header {
 };
 
 /**
- * @brief 解析模板文本的版本字符与头部。
+ * @brief 已解析的模板文本：头部与完整 payload，供解码/base 缓存复用。
  */
-std::optional<Header> readHeader(const std::string& text) {
+struct ParsedTemplate {
+    Header header;
+    Bytes payload;
+};
+
+/**
+ * @brief 校验并解析已经完成 Base81 转换的 payload 头部。
+ */
+std::optional<Header> parseHeader(size_t version, const Bytes& payload) {
+    if (payload.size() > kMaxTextLength) return std::nullopt;
+    size_t p = 0;
+    Header header;
+    header.color = (version & 2) != 0;
+    header.hasMask = (version & 1) != 0;
+    header.w = getVar(payload, p);
+    header.h = getVar(payload, p);
+    header.referenceHeight = readReferenceHeight(payload, p);
+    if (p + 2 > payload.size()) return std::nullopt;
+    const int first = payload[p++];
+    const int second = payload[p++];
+    header.lvl = (first >> 6) & 3;
+    header.thumbWidth = (first & 63) + 1;
+    header.thumbHeight = second + 1;
+    if (header.w <= 0 || header.h <= 0 || header.lvl > 2 ||
+        header.w > kMaxTemplateDimension || header.h > kMaxTemplateDimension) {
+        return std::nullopt;
+    }
+    const std::uint64_t pixels =
+        static_cast<std::uint64_t>(header.w) * static_cast<std::uint64_t>(header.h);
+    if (pixels > kMaxTemplatePixels) return std::nullopt;
+    if (header.thumbWidth > 64 || header.thumbHeight > 64) return std::nullopt;
+    header.payloadOffset = p;
+    return header;
+}
+
+/**
+ * @brief 一次性完成版本字符校验、Base81 转换与头部解析。
+ */
+std::optional<ParsedTemplate> parseTemplateText(const std::string& text) {
     if (text.size() < 2 || text.size() > kMaxTextLength + 1) return std::nullopt;
     const size_t version = kAlpha.find(text[0]);
     if (version == std::string::npos || version > 3) return std::nullopt;
     try {
-        const Bytes payload = fromText(text.substr(1));
-        if (payload.size() > kMaxTextLength) return std::nullopt;
-        size_t p = 0;
-        Header header;
-        header.color = (version & 2) != 0;
-        header.hasMask = (version & 1) != 0;
-        header.w = getVar(payload, p);
-        header.h = getVar(payload, p);
-        header.referenceHeight = readReferenceHeight(payload, p);
-        if (p + 2 > payload.size()) return std::nullopt;
-        const int first = payload[p++];
-        const int second = payload[p++];
-        header.lvl = (first >> 6) & 3;
-        header.thumbWidth = (first & 63) + 1;
-        header.thumbHeight = second + 1;
-        if (header.w <= 0 || header.h <= 0 || header.lvl > 2 ||
-            header.w > kMaxTemplateDimension || header.h > kMaxTemplateDimension) {
-            return std::nullopt;
-        }
-        const std::uint64_t pixels =
-            static_cast<std::uint64_t>(header.w) * static_cast<std::uint64_t>(header.h);
-        if (pixels > kMaxTemplatePixels) return std::nullopt;
-        if (header.thumbWidth > 64 || header.thumbHeight > 64) return std::nullopt;
-        header.payloadOffset = p;
-        return header;
+        Bytes payload = fromText(text.substr(1));
+        auto header = parseHeader(version, payload);
+        if (!header) return std::nullopt;
+        return ParsedTemplate{*header, std::move(payload)};
     } catch (...) {
         return std::nullopt;
     }
+}
+
+/**
+ * @brief 解析模板文本的版本字符与头部（公开兼容入口）。
+ */
+std::optional<Header> readHeader(const std::string& text) {
+    auto parsed = parseTemplateText(text);
+    if (!parsed) return std::nullopt;
+    return parsed->header;
 }
 
 /**
@@ -652,15 +678,14 @@ struct DecodedBase {
 /**
  * @brief 解析模板文本一次并还原缩略图层。
  */
-DecodedBase decodeBase(const std::string& text) {
-    const auto header = readHeader(text);
-    if (!header) throw std::invalid_argument("invalid template text");
-    const Bytes payload = fromText(text.substr(1));
-    const int channels = header->color ? 3 : 1;
-    const int sw = header->thumbWidth;
-    const int sh = header->thumbHeight;
-    const int L = kLevels[header->lvl];
-    size_t p = header->payloadOffset;
+DecodedBase decodeBase(const ParsedTemplate& parsed) {
+    const Header& header = parsed.header;
+    const Bytes& payload = parsed.payload;
+    const int channels = header.color ? 3 : 1;
+    const int sw = header.thumbWidth;
+    const int sh = header.thumbHeight;
+    const int L = kLevels[header.lvl];
+    size_t p = header.payloadOffset;
 
     std::array<int, kMaxChannels> lo{}, hi{};
     if (p + static_cast<size_t>(2 * channels) > payload.size()) {
@@ -679,7 +704,7 @@ DecodedBase decodeBase(const std::string& text) {
         static_cast<std::uint64_t>(payloadBytes) * 8 + maxSymbols * 40 + 4096;
     Dec d(payload.data() + p, payloadBytes, bitBudget);
     std::vector<std::uint8_t> mask;
-    if (header->hasMask) {
+    if (header.hasMask) {
         mask = decodeMask(d, size_t(sw) * sh);
     } else {
         mask.assign(size_t(sw) * sh, 1);
@@ -696,7 +721,7 @@ DecodedBase decodeBase(const std::string& text) {
         }
     }
     DecodedBase base;
-    base.header = *header;
+    base.header = header;
     base.thumb = std::move(thumb);
     base.mask = std::move(mask);
     base.sw = sw;
@@ -729,7 +754,11 @@ size_t estimateBaseBytes(const DecodedBase& base, const std::string& text) {
     return bytes;
 }
 
-std::shared_ptr<const DecodedBase> decodeBaseCached(const std::string& text) {
+std::shared_ptr<const DecodedBase> decodeBaseCached(
+    const std::string& text,
+    bool* invalidTemplate = nullptr
+) {
+    if (invalidTemplate) *invalidTemplate = false;
     {
         std::lock_guard<std::mutex> lock(gBaseCacheMutex);
         const auto it = gBaseCache.find(text);
@@ -738,7 +767,12 @@ std::shared_ptr<const DecodedBase> decodeBaseCached(const std::string& text) {
             return it->second.base;
         }
     }
-    auto decoded = std::make_shared<const DecodedBase>(decodeBase(text));
+    auto parsed = parseTemplateText(text);
+    if (!parsed) {
+        if (invalidTemplate) *invalidTemplate = true;
+        return nullptr;
+    }
+    auto decoded = std::make_shared<const DecodedBase>(decodeBase(*parsed));
     const size_t bytes = estimateBaseBytes(*decoded, text);
     if (bytes <= kMaxBaseCacheBytes) {
         std::lock_guard<std::mutex> lock(gBaseCacheMutex);
@@ -844,7 +878,9 @@ Layers resampleBase(const DecodedBase& base, int targetWidth, int targetHeight) 
  * @brief 把文本解码成原始（或指定）尺寸的分层图像。
  */
 Layers decodeLayers(const std::string& text, int targetWidth, int targetHeight) {
-    const DecodedBase base = decodeBase(text);
+    auto parsed = parseTemplateText(text);
+    if (!parsed) throw std::invalid_argument("invalid template text");
+    const DecodedBase base = decodeBase(*parsed);
     return resampleBase(base, targetWidth, targetHeight);
 }
 
@@ -1078,6 +1114,20 @@ bool templateSize(const std::string& text, int* width, int* height) {
     return true;
 }
 
+bool templateInfo(
+    const std::string& text,
+    int* width,
+    int* height,
+    int* referenceHeight
+) {
+    const auto header = readHeader(text);
+    if (!header) return false;
+    if (width) *width = header->w;
+    if (height) *height = header->h;
+    if (referenceHeight) *referenceHeight = header->referenceHeight;
+    return true;
+}
+
 MultiScaleSearchResult searchMultiScale(
     const std::string& templateText,
     const RgbaImage& roi,
@@ -1101,17 +1151,23 @@ MultiScaleSearchResult searchMultiScale(
             output.status = VisionStatusCode::InvalidRoi;
             return output;
         }
-        if (templateText.empty() || templateText.size() > kMaxTextLength + 1 ||
-            !readHeader(templateText)) {
+        if (templateText.empty() || templateText.size() > kMaxTextLength + 1) {
             output.status = VisionStatusCode::InvalidTemplate;
             return output;
         }
         SearchControl control = makeSearchControl(budgetMillis, cancelFlag);
         std::shared_ptr<const DecodedBase> base;
+        bool invalidTemplate = false;
         try {
-            base = decodeBaseCached(templateText);
+            base = decodeBaseCached(templateText, &invalidTemplate);
         } catch (const std::exception&) {
             output.status = VisionStatusCode::DecodeFailed;
+            return output;
+        }
+        if (!base) {
+            output.status = invalidTemplate
+                ? VisionStatusCode::InvalidTemplate
+                : VisionStatusCode::DecodeFailed;
             return output;
         }
 
