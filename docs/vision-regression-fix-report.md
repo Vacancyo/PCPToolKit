@@ -23,10 +23,10 @@
    - 返回前校验 `geometryGeneration` 与当前帧几何一致；过期帧返回 `INVALID_FRAME`。
    - `match` 仍取最高分；常规 `match_all` 返回完整首选尺度的全部匹配；穷举未命中才写失败缓存。
    - 截图限流等待计入 `captureWaitMs`，不做假未命中；350 ms 系统限流未取消。
-   - 诊断补充字段：`bestScore`、`searchScope`、`allScalesComplete`、`strategyComplete`、`nativeStatus`、`captureWaitMs`，保留 `candidates`/`scales`/`captureMs`/`searchMs`/`screenshotSize`/`content`。
+   - 诊断补充字段：`bestScore`、`searchScope`、`allScalesComplete`、`strategyComplete`、`nativeStatus`、`captureWaitMs`，保留 `candidates`/`scales`/`captureMs`/`searchMs`/`screenshotSize`/`content`（后续重构提交 `ef77ad9` 已按用户要求删除视觉调试诊断实现及其设置开关，DebugLogExporter 恢复原文本导出）。
 
 4. **调试开关入口**（`apps/android/app/src/main/java/com/pcptoolkit/app/ui/PcpShell.kt`、`assets/lang/zh_CN.json`、`en_US.json`）
-   - 设置页开发者工具新增“视觉调试诊断”开关，读写 `settings` 的 `vision_debug`，默认 `false`；开启后限额记录 JSONL、并在用户主动导出调试日志时附带最近截图/ROI/模板/候选图片与模板原文。
+   - 设置页开发者工具新增“视觉调试诊断”开关，读写 `settings` 的 `vision_debug`，默认 `false`；开启后限额记录 JSONL、并在用户主动导出调试日志时附带最近截图/ROI/模板/候选图片与模板原文（后续重构提交 `ef77ad9` 已整体删除，详见 `vision-refactoring-report.md`）。
 
 5. **文档**（`docs/script-document_ZH.md`、`docs/script-document_EN.md`）
    - 更新 timeout 说明：轮询窗口 + 5000 ms 单次安全上限 + 首选尺度短路 + 可选严格模式；说明未完成尺度默认不采纳、已完成尺度可返回、跨尺度全量策略。
