@@ -34,6 +34,13 @@
 namespace pcp::script {
 
 /**
+ * @brief 单次视觉识别尝试的独立安全上限（毫秒）。
+ *
+ * 默认兼容模式下，PCS timeout 是轮询窗口，单次 fetch 仍可有界完成。
+ */
+constexpr int64_t kSingleAttemptBudgetMillis = 5'000;
+
+/**
  * @brief 视觉匹配状态码（与 Kotlin VisionStatusCode 及原生状态值一致）。
  */
 enum class MatchStatus : int {
@@ -180,6 +187,15 @@ public:
         int64_t budgetMillis,
         int64_t requestId
     ) = 0;
+
+    /**
+     * @brief 是否启用严格的视觉全链路总预算模式。
+     *
+     * 默认 false 保持 PCS 兼容语义：timeout 仅限制开始新的轮询，单次识别在
+     * kSingleAttemptBudgetMillis 内可完成；设为 true 时 timeout 同时作为每次
+     * fetch 的剩余预算并丢弃超过截止时间的迟到结果（显式可选模式）。
+     */
+    virtual bool strictVisionBudget() const { return false; }
 };
 
 /**
@@ -299,17 +315,39 @@ private:
             if (now >= deadline) return 0;
             return deadline - now;
         };
+        if (host_.strictVisionBudget()) {
+            // 显式严格模式：timeout 是整次 fetch 的剩余预算，迟到成功不采纳。
+            for (;;) {
+                checkCancelled();
+                const int64_t left = remaining();
+                if (left <= 0) return Result{};
+                Result value = fetch(left);
+                checkCancelled();
+                if (permanent(value)) return value;
+                if (remaining() <= 0) return Result{};
+                if (accept(value)) return value;
+                host_.sleep(std::min<int64_t>(100, remaining()));
+            }
+        }
+        // 旧 PCS 兼容模式：timeout 是继续轮询的窗口；首次 fetch 无条件获得一次尝试。
+        bool first = true;
         for (;;) {
             checkCancelled();
-            const int64_t left = remaining();
-            if (left <= 0) return Result{};
-            Result value = fetch(left);
+            const int64_t now = host_.nowMillis();
+            const int64_t elapsed = now >= start ? now - start : 0;
+            if (!first && elapsed >= timeout) break;
+            first = false;
+            Result value = fetch(kSingleAttemptBudgetMillis);
             checkCancelled();
             if (permanent(value)) return value;
-            if (remaining() <= 0) return Result{};
             if (accept(value)) return value;
-            host_.sleep(std::min<int64_t>(100, remaining()));
+            const int64_t after = host_.nowMillis();
+            const int64_t elapsedAfter = after >= start ? after - start : 0;
+            const int64_t left = timeout > elapsedAfter ? timeout - elapsedAfter : 0;
+            if (left <= 0) break;
+            host_.sleep(std::min<int64_t>(100, left));
         }
+        return Result{};
     }
 
     /**

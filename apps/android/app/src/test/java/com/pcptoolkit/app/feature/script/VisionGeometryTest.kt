@@ -118,6 +118,29 @@ class VisionGeometryTest {
     }
 
     @Test
+    fun stagedCandidateOrderPrefersCachedOrBaseThenAnchorsAndFallbacks() {
+        // 缓存命中优先短路。
+        val cachedFirst = candidateSizes(32, 39, 1125, 48, 1.0, 0.95)
+        assertEquals(30 to 37, cachedFirst.first())
+        assertEquals(32 to 39, cachedFirst[1])
+
+        // 无缓存时优先可信参考高度计算的 base，再回退到 1.0 原始尺寸。
+        val baseFirst = candidateSizes(100, 40, 2000, 2000, 1.25, null)
+        assertEquals(125 to 50, baseFirst[0])
+        assertEquals(100 to 40, baseFirst[1])
+        assertTrue(baseFirst.contains(119 to 48))  // base * 0.95
+        assertTrue(baseFirst.contains(95 to 38))   // 1.0 * 0.95
+        assertEquals(baseFirst.size, baseFirst.distinct().size)
+
+        // 当前设备 base=1.0 时直接优先原始尺寸，备用偏移按实际像素去重。
+        val originalFirst = candidateSizes(32, 39, 1125, 48, 1.0, null)
+        assertEquals(32 to 39, originalFirst.first())
+        assertTrue(originalFirst.contains(30 to 37))
+        assertTrue(originalFirst.contains(34 to 41))
+        assertEquals(originalFirst.size, originalFirst.distinct().size)
+    }
+
+    @Test
     fun mergeCrossScaleDeduplicatesSameTargetAndKeepsAdjacentTargets() {
         val roi = IntRect(0, 0, 200, 100)
         val content = IntRect(0, 0, 200, 100)

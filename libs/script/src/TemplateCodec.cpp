@@ -1087,7 +1087,8 @@ MultiScaleSearchResult searchMultiScale(
     bool findAll,
     size_t maxResults,
     int64_t budgetMillis,
-    const std::atomic<bool>* cancelFlag
+    const std::atomic<bool>* cancelFlag,
+    bool allScales
 ) {
     MultiScaleSearchResult output;
     try {
@@ -1128,12 +1129,23 @@ MultiScaleSearchResult searchMultiScale(
         }
 
         output.scales.reserve(candidateSizes.size());
+        std::vector<std::pair<int, int>> searchedSizes;
+        searchedSizes.reserve(candidateSizes.size());
+        bool selectedHit = false;
         for (const auto& size : candidateSizes) {
             ScaleSearchOutcome outcome;
             outcome.width = size.first;
             outcome.height = size.second;
             outcome.bestScore = -2.0;
             outcome.complete = false;
+            if (!allScales && selectedHit) {
+                output.scales.push_back(std::move(outcome));
+                continue;
+            }
+            if (std::find(searchedSizes.begin(), searchedSizes.end(), size) != searchedSizes.end()) {
+                output.scales.push_back(std::move(outcome));
+                continue;
+            }
             if (control.stopped()) {
                 output.scales.push_back(std::move(outcome));
                 continue;
@@ -1143,6 +1155,7 @@ MultiScaleSearchResult searchMultiScale(
                 output.scales.push_back(std::move(outcome));
                 continue;
             }
+            searchedSizes.push_back(size);
             try {
                 const Layers scaled = resampleBase(*base, size.first, size.second);
                 const RgbaImage image = toRgba(scaled);
@@ -1157,7 +1170,9 @@ MultiScaleSearchResult searchMultiScale(
                 outcome.complete = false;
                 outcome.bestScore = -2.0;
             }
+            const bool hit = outcome.complete && !outcome.matches.empty();
             output.scales.push_back(std::move(outcome));
+            if (hit && !allScales) selectedHit = true;
         }
 
         bool allComplete = true;
@@ -1168,6 +1183,8 @@ MultiScaleSearchResult searchMultiScale(
             output.status = VisionStatusCode::Cancelled;
         } else if (control.timedOut()) {
             output.status = VisionStatusCode::Timeout;
+        } else if (selectedHit) {
+            output.status = VisionStatusCode::Ok;
         } else if (!allComplete) {
             output.status = VisionStatusCode::SearchIncomplete;
         } else {

@@ -105,9 +105,6 @@ const std::unordered_set<std::string> kBuiltIns{
     "MATCH_SCORE"
 };
 
-/** 无 timeout/0 timeout 时单次尝试的独立安全上限（毫秒）。 */
-constexpr int64_t kSingleAttemptBudgetMillis = 5'000;
-
 /** 脚本时长参数上限，避免转 int64 或 deadline 加法溢出。 */
 constexpr int64_t kMaxDurationMillis = std::numeric_limits<int32_t>::max();
 

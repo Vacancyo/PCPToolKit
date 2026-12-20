@@ -116,44 +116,41 @@ match grey coord &IMG 0 0 1 1 1000 0.8
 
 | 接口 | 种类 | 描述 |
 | --- | --- | --- |
-| [let](script-document_ZH.md#let) | $\\color{#55aa55}{\textsf{声明}}$ | 创建变量并赋值 |
-| [print](script-document_ZH.md#print) | $\\color{#5588aa}{\textsf{流程}}$ | 向日志输出表达式的值 |
-| [if](script-document_ZH.md#if) | $\\color{#5588aa}{\textsf{流程}}$ | 条件分支语句 |
-| [in](script-document_ZH.md#in) | $\\color{#aa55ff}{\textsf{表达式}}$ | 判断元素是否在数组中，或子串是否在字符串中 |
-| [for](script-document_ZH.md#for) | $\\color{#5588aa}{\textsf{流程}}$ | 遍历数组 |
-| [range](script-document_ZH.md#range) | $\\color{#aa55ff}{\textsf{表达式}}$ | 生成整数序列 |
-| [len](script-document_ZH.md#len) | $\\color{#aa55ff}{\textsf{表达式}}$ | 返回数组元素个数或字符串长度 |
-| [while](script-document_ZH.md#while) | $\\color{#5588aa}{\textsf{流程}}$ | 条件循环语句 |
-| [break](script-document_ZH.md#break) | $\\color{#5588aa}{\textsf{流程}}$ | 跳出当前循环 |
-| [continue](script-document_ZH.md#continue) | $\\color{#5588aa}{\textsf{流程}}$ | 跳过本次循环的剩余语句，进入下一次循环 |
-| [stop](script-document_ZH.md#stop) | $\\color{#5588aa}{\textsf{流程}}$ | 立即结束脚本 |
-| [wait](script-document_ZH.md#wait) | $\\color{#5588aa}{\textsf{流程}}$ | 等待指定时间 |
-| [tap](script-document_ZH.md#tap) | $\\color{#5588ff}{\textsf{操作}}$ | 模拟点击屏幕 |
-| [swipe](script-document_ZH.md#swipe) | $\\color{#5588ff}{\textsf{操作}}$ | 模拟滑动 |
-| [define](script-document_ZH.md#define) | $\\color{#55aa55}{\textsf{声明}}$ | 按模板图片的编码文本创建图像对象 |
-| [match](script-document_ZH.md#match) | $\\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回最佳命中 |
-| [match_all](script-document_ZH.md#match_all) | $\\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回所有非重叠命中 |
-| [speed](script-document_ZH.md#speed) | $\\color{#ff5555}{\textsf{高级操作}}$ | 设置沙箱内应用的速度 |
-| [create](script-document_ZH.md#create) | $\\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内创建目录或文件 |
-| [delete](script-document_ZH.md#delete) | $\\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内删除目录或文件 |
+| [let](script-document_ZH.md#let) | $\color{#55aa55}{\textsf{声明}}$ | 创建变量并赋值 |
+| [print](script-document_ZH.md#print) | $\color{#5588aa}{\textsf{流程}}$ | 向日志输出表达式的值 |
+| [if](script-document_ZH.md#if) | $\color{#5588aa}{\textsf{流程}}$ | 条件分支语句 |
+| [in](script-document_ZH.md#in) | $\color{#aa55ff}{\textsf{表达式}}$ | 判断元素是否在数组中，或子串是否在字符串中 |
+| [for](script-document_ZH.md#for) | $\color{#5588aa}{\textsf{流程}}$ | 遍历数组 |
+| [range](script-document_ZH.md#range) | $\color{#aa55ff}{\textsf{表达式}}$ | 生成整数序列 |
+| [len](script-document_ZH.md#len) | $\color{#aa55ff}{\textsf{表达式}}$ | 返回数组元素个数或字符串长度 |
+| [while](script-document_ZH.md#while) | $\color{#5588aa}{\textsf{流程}}$ | 条件循环语句 |
+| [break](script-document_ZH.md#break) | $\color{#5588aa}{\textsf{流程}}$ | 跳出当前循环 |
+| [continue](script-document_ZH.md#continue) | $\color{#5588aa}{\textsf{流程}}$ | 跳过本次循环的剩余语句，进入下一次循环 |
+| [stop](script-document_ZH.md#stop) | $\color{#5588aa}{\textsf{流程}}$ | 立即结束脚本 |
+| [wait](script-document_ZH.md#wait) | $\color{#5588aa}{\textsf{流程}}$ | 等待指定时间 |
+| [tap](script-document_ZH.md#tap) | $\color{#5588ff}{\textsf{操作}}$ | 模拟点击屏幕 |
+| [swipe](script-document_ZH.md#swipe) | $\color{#5588ff}{\textsf{操作}}$ | 模拟滑动 |
+| [define](script-document_ZH.md#define) | $\color{#55aa55}{\textsf{声明}}$ | 按模板图片的编码文本创建图像对象 |
+| [match](script-document_ZH.md#match) | $\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回最佳命中 |
+| [match_all](script-document_ZH.md#match_all) | $\color{#ff9900}{\textsf{图像识别}}$ | 在指定矩形区域内识别模板，返回所有非重叠命中 |
+| [speed](script-document_ZH.md#speed) | $\color{#ff5555}{\textsf{高级操作}}$ | 设置沙箱内应用的速度 |
+| [create](script-document_ZH.md#create) | $\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内创建目录或文件 |
+| [delete](script-document_ZH.md#delete) | $\color{#ff5555}{\textsf{高级操作}}$ | 在沙箱内删除目录或文件 |
 
 ## let
-
-$\\color{#55aa55}{\textsf{变量}}$
+$\color{#55aa55}{\textsf{变量}}$
 
 - 描述
 
   创建变量并赋值。
 
 - 语法
-
   ```text
   let <var> = <expr>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | var | 变量 | 变量名 |
   | expr | 表达式 | 要赋的值 |
@@ -163,51 +160,42 @@ $\\color{#55aa55}{\textsf{变量}}$
   - 内置变量（常量）是只读的，`let` 声明和赋值操作无效。
 
 - 示例
-
 ```text
 let $count = 0
 $count = $count + 1
 $list[0] = true
 ```
 
-
 ## print
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   向日志输出表达式的值。
 
 - 语法
-
   ```text
   print <expr>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | expr | 表达式 | 要输出的内容 |
 
 - 示例
-
 ```text
 print "count=" + $MATCH_COUNT
 ```
 
-
 ## if
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   条件分支语句。
 
 - 语法
-
   ```text
   if <expr>:
     ...
@@ -218,13 +206,11 @@ $\\color{#5588aa}{\textsf{流程}}$
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | expr | 表达式 | 条件 |
 
 - 示例
-
 ```text
 if $a == 1:
   print "one"
@@ -234,24 +220,20 @@ else:
   print "other"
 ```
 
-
 ## in
-
-$\\color{#aa55ff}{\textsf{表达式}}$
+$\color{#aa55ff}{\textsf{表达式}}$
 
 - 描述
 
   判断元素是否在数组中，或子串是否在字符串中。
 
 - 语法
-
   ```text
   <element> in <iterable>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | element | 任意 | 要查找的元素或子串 |
   | iterable | list \| str | 数组或字符串 |
@@ -261,60 +243,50 @@ $\\color{#aa55ff}{\textsf{表达式}}$
   若判断为真，返回 `true`，否则返回 `false`。
 
 - 示例
-
 ```text
 $i in [1, 2, 3]
 "bc" in "abcd"
 ```
 
-
 ## for
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   遍历数组。
 
 - 语法
-
   ```text
   for <iterator> in <iterable>:
     ...
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | iterator | 变量 | 循环变量 |
   | iterable | list | 要遍历的数组 |
 
 - 示例
-
 ```text
 for $i in range(len($MATCHES)):
   print $MATCHES[$i][4]
 ```
 
-
 ## range
-
-$\\color{#aa55ff}{\textsf{表达式}}$
+$\color{#aa55ff}{\textsf{表达式}}$
 
 - 描述
 
   生成整数序列。
 
 - 语法
-
   ```text
-  range([<start>], <end>, [<step>])
+  range([<start>, ]<end>[, <step>])
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | start | int | 起点，默认 0，可选 |
   | end | int | 终点 (不含) |
@@ -329,7 +301,6 @@ $\\color{#aa55ff}{\textsf{表达式}}$
   - `range(5, 0, -2)` 得到 `[5, 3, 1]`
 
 - 示例
-
 ```text
 let $lst1 = range(5)          # [0, 1, 2, 3, 4]
 let $lst2 = range(5, 0, -2)   # [5, 3, 1]
@@ -337,24 +308,20 @@ for $i in range(5):
   print $i
 ```
 
-
 ## len
-
-$\\color{#aa55ff}{\textsf{表达式}}$
+$\color{#aa55ff}{\textsf{表达式}}$
 
 - 描述
 
   返回数组元素个数或字符串长度。
 
 - 语法
-
   ```text
   len(<iterable>)
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | iterable | list \| str | 数组或字符串 |
 
@@ -363,52 +330,43 @@ $\\color{#aa55ff}{\textsf{表达式}}$
   `int`，代表数组元素个数或字符串长度数。
 
 - 示例
-
 ```text
 for $i in range(len($MATCHES)):
   print $MATCHES[$i][4]
 ```
 
-
 ## while
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   条件循环语句。
 
 - 语法
-
   ```text
   while <expr>:
     ...
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | expr | 表达式 | 循环条件 |
 
 - 示例
-
 ```text
 while $count < 10:
   $count = $count + 1
 ```
 
-
 ## break
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   跳出当前循环。
 
 - 语法
-
   ```text
   break
   ```
@@ -418,7 +376,6 @@ $\\color{#5588aa}{\textsf{流程}}$
   - 嵌套循环中，只跳出 `break` 所在的那一层循环。
 
 - 示例
-
 ```text
 for $i in range(10):
   if $i == 5:
@@ -426,17 +383,14 @@ for $i in range(10):
   print $i   # 分别输出 0 1 2 3 4
 ```
 
-
 ## continue
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   跳过本次循环的剩余语句，进入下一次循环。
 
 - 语法
-
   ```text
   continue
   ```
@@ -445,7 +399,6 @@ $\\color{#5588aa}{\textsf{流程}}$
   - 只能出现在 `for` 或 `while` 循环内，在循环外使用会报错。
 
 - 示例
-
 ```text
 for $i in range(6):
   if $i == 3:
@@ -453,101 +406,83 @@ for $i in range(6):
   print $i   # 输出 0 1 2 4 5
 ```
 
-
 ## stop
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   立即结束脚本。
 
 - 语法
-
   ```text
   stop
   ```
 
 - 示例
-
 ```text
 if $FOUND:
   stop
 ```
 
-
 ## wait
-
-$\\color{#5588aa}{\textsf{流程}}$
+$\color{#5588aa}{\textsf{流程}}$
 
 - 描述
 
   等待指定时间。
 
 - 语法
-
   ```text
   wait <duration>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | duration | int | 等待毫秒数 |
 
 - 示例
-
 ```text
 wait 500
 ```
 
-
 ## tap
-
-$\\color{#5588ff}{\textsf{操作}}$
+$\color{#5588ff}{\textsf{操作}}$
 
 - 描述
 
   模拟点击屏幕。
 
 - 语法
-
   ```text
   tap <x> <y>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | x | float | x 坐标 |
   | y | float | y 坐标 |
 
 - 示例
-
 ```text
 tap 0.5 0.5
 ```
 
-
 ## swipe
-
-$\\color{#5588ff}{\textsf{操作}}$
+$\color{#5588ff}{\textsf{操作}}$
 
 - 描述
 
   模拟滑动。
 
 - 语法
-
   ```text
   swipe <x1> <y1> <x2> <y2> <duration>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | x1 | float | 起点 x 坐标 |
   | y1 | float | 起点 y 坐标 |
@@ -556,29 +491,24 @@ $\\color{#5588ff}{\textsf{操作}}$
   | duration | int | 持续毫秒数 |
 
 - 示例
-
 ```text
 swipe 0.8 0.5 0.2 0.5 300
 ```
 
-
 ## define
-
-$\\color{#55aa55}{\textsf{声明}}$
+$\color{#55aa55}{\textsf{声明}}$
 
 - 描述
 
   按模板图片的编码文本创建图像对象。
 
 - 语法
-
   ```text
   define <obj> = <text>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | obj | imgobj | 图像对象名 |
   | text | str | 由图像编码工具生成的模板文本 |
@@ -588,42 +518,34 @@ $\\color{#55aa55}{\textsf{声明}}$
   - 内置变量不能用作 `define` 的名字。
 
 - 示例
-
 ```text
 define IMG = "NW~e9zpjwdZ^QD9^oneV@bGB9WGRtaO:QNcXo.AzN~._k_BgDn"
 match grey rect &IMG 0 0 1 1 1000 0.81
 ```
 
-
 ## match
-
-$\\color{#ff9900}{\textsf{图像识别}}$
+$\color{#ff9900}{\textsf{图像识别}}$
 
 - 描述
 
   在指定矩形区域内识别模板，返回最佳命中。
 
 - 语法
-
   ```text
   match grey rect <obj> <x0> <y0> <width> <height> [<timeout>] [<threshold>]
   ```
-
   ```text
   match color rect <obj> <x0> <y0> <width> <height> [<timeout>] [<threshold>]
   ```
-
   ```text
   match grey coord <obj> <x0> <y0> <x1> <y1> [<timeout>] [<threshold>]
   ```
-
   ```text
   match color coord <obj> <x0> <y0> <x1> <y1> [<timeout>] [<threshold>]
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | x0 | float | 区域左上角 x 坐标 |
   | y0 | float | 区域左上角 y 坐标 |
@@ -632,16 +554,16 @@ $\\color{#ff9900}{\textsf{图像识别}}$
   | width | float | 区域相对宽度 |
   | height | float | 区域相对高度 |
   | obj | imgobj | 图像对象模板 |
-  | timeout | int | 超时毫秒数，可选，默认为 0 (即刻识别一次) |
+  | timeout | int | 轮询窗口毫秒数，可选，默认为 0 (只尝试一次)；正数表示允许在该窗口内继续轮询，不强行中断正在进行的一次识别 |
   | threshold | float | 相似度阈值，可选，默认 0.82，范围 [0, 1] |
 
 - 备注
   - `grey` 为灰度比较模式，`color` 为颜色 (红绿蓝三通道) 比较模式；
   - Android 无障碍截图受系统频率限制，实际截图请求需至少间隔 350 毫秒；
+  - 默认兼容语义下，一次实际识别有独立安全上限（当前 5000 毫秒），可等待限流并完成首选尺度；首选尺度命中即返回，不继续穷举备用尺度，未命中才逐步回退 ±5%/±10%/±20%/±30% 候选；显式 `Host.strictVisionBudget()` 模式才把 timeout 作为全链路总预算并丢弃迟到结果；
   - 识别结果写入[内置变量](script-document_ZH.md#内置变量)。
 
 - 示例
-
 ```text
 match color coord &IMG 0 0 0.5 0.5 1000 0.9   # 在以两个角定义的区域内识别
 match grey rect &IMG 0 0 1 1 1000             # 在以相对宽高定义的区域内识别
@@ -649,36 +571,29 @@ if $FOUND:
   tap $MATCH_CX $MATCH_CY
 ```
 
-
 ## match_all
-
-$\\color{#ff9900}{\textsf{图像识别}}$
+$\color{#ff9900}{\textsf{图像识别}}$
 
 - 描述
 
   在指定矩形区域内识别模板，返回所有非重叠命中。
 
 - 语法
-
   ```text
   match_all grey rect <obj> <x0> <y0> <width> <height> [<timeout>] [<threshold>]
   ```
-
   ```text
   match_all color rect <obj> <x0> <y0> <width> <height> [<timeout>] [<threshold>]
   ```
-
   ```text
   match_all grey coord <obj> <x0> <y0> <x1> <y1> [<timeout>] [<threshold>]
   ```
-
   ```text
   match_all color coord <obj> <x0> <y0> <x1> <y1> [<timeout>] [<threshold>]
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | x0 | float | 区域左上角 x 坐标 |
   | y0 | float | 区域左上角 y 坐标 |
@@ -687,16 +602,16 @@ $\\color{#ff9900}{\textsf{图像识别}}$
   | width | float | 区域相对宽度 |
   | height | float | 区域相对高度 |
   | obj | imgobj | 图像对象模板 |
-  | timeout | int | 超时毫秒数，可选，默认为 0 (即刻识别一次) |
+  | timeout | int | 轮询窗口毫秒数，可选，默认为 0 (只尝试一次)；正数表示允许在该窗口内继续轮询，不强行中断正在进行的一次识别 |
   | threshold | float | 相似度阈值，可选，默认 0.82，范围 [0, 1] |
 
 - 备注
-  - 默认丢弃不完整搜索的部分结果；
+  - 默认返回完整搜索的首选尺度全部命中；首选尺度未命中时才回退其他候选尺度；已完成尺度中的有效命中可在截断或超时后返回，未完成的单尺度结果不作为命中；
+  - 不完整搜索的未完成尺度结果默认不采纳；跨尺度穷举与 NMS 合并为显式策略；
   - 命中数量上限为 64；
   - 识别结果写入[内置变量](script-document_ZH.md#内置变量)。
 
 - 示例
-
 ```text
 match_all grey rect &IMG 0 0 1 1 1000 0.88
 print "count=" + $MATCH_COUNT
@@ -706,57 +621,47 @@ for $item in $MATCHES:
   tap $centerX $centerY
 ```
 
-
 ## speed
-
-$\\color{#ff5555}{\textsf{高级操作}}$
+$\color{#ff5555}{\textsf{高级操作}}$
 
 - 描述
 
   设置沙箱内应用的速度。
 
 - 语法
-
   ```text
   speed <multiplier>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | multiplier | float | 变速倍率，范围为 0.05 至 10 |
 
 - 示例
-
 ```text
 speed 2
 let $slow = 0.5
 speed $slow
 ```
 
-
 ## create
-
-$\\color{#ff5555}{\textsf{高级操作}}$
+$\color{#ff5555}{\textsf{高级操作}}$
 
 - 描述
 
   在沙箱内创建目录或文件。
 
 - 语法
-
   ```text
   create folder <path>
   ```
-
   ```text
   create file <path> <text>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | path | str | 目录或文件路径 |
   | text | str | 写入的文本 |
@@ -767,40 +672,33 @@ $\\color{#ff5555}{\textsf{高级操作}}$
   - 父目录不存在会自动创建。同名文件会直接覆盖。
 
 - 示例
-
 ```text
 create folder "/data/app/test"         # 创建 test 文件夹
 let $text = "hello world"
 create file "/data/app/a.json" $text   # 创建 a.json
 ```
 
-
 ## delete
-
-$\\color{#ff5555}{\textsf{高级操作}}$
+$\color{#ff5555}{\textsf{高级操作}}$
 
 - 描述
 
   在沙箱内删除目录或文件。
 
 - 语法
-
   ```text
   delete folder <path>
   ```
-
   ```text
   delete file <path>
   ```
 
 - 参数
-
-  | 参数名 | <div style="width: 4em">数据类型</div> | 说明 |
+  | 参数名 | 数据类型 | 说明 |
   | :--- | :--- | :--- |
   | path | str | 目录或文件路径 |
 
 - 示例
-
 ```text
 delete folder "/data/app/test"
 delete file "/data/app/a.json"

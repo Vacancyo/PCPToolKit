@@ -154,6 +154,8 @@
   "settings.dev_tools": "Developer tools",
   "settings.rton_key": "RTON key",
   "settings.rton_key_hint": "Supply a key to decrypt encrypted RTON",
+  "settings.vision_debug": "Vision debug diagnostics",
+  "settings.vision_debug_desc": "Off by default. Records bounded vision JSONL and attaches the latest screenshot, ROI, decoded template and best candidate to exported debug logs",
   "rton.change": "Change",
   "scripts.list": "Scripts",
   "scripts.no_scripts": "No scripts yet",

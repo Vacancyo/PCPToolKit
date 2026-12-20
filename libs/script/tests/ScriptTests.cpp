@@ -145,7 +145,12 @@ public:
         requestIds.push_back(requestId);
         ++matchCalls;
         now_ += matchAdvanceMs;
-        return result_;
+        if (matchSequence.empty()) return result_;
+        const size_t index = matchSequenceIndex < matchSequence.size()
+            ? matchSequenceIndex
+            : matchSequence.size() - 1;
+        ++matchSequenceIndex;
+        return matchSequence[index];
     }
 
     /**
@@ -183,6 +188,8 @@ public:
         deletedPaths.emplace_back(std::string(path), folder);
     }
 
+    bool strictVisionBudget() const override { return strictBudget; }
+
     /**
      * @brief 记录一次滑动输入。
      */
@@ -213,6 +220,9 @@ public:
     int matchAllCalls = 0;
     int64_t matchAdvanceMs = 0;
     bool cancelOnSleep = false;
+    bool strictBudget = false;
+    std::vector<MatchResult> matchSequence;
+    size_t matchSequenceIndex = 0;
     std::vector<MatchResult> allResults;
 };
 
@@ -872,6 +882,184 @@ void testMultiScaleSearch() {
         }
         // 未命中的尺度仍记录真实最佳分，不用 0 冒充。
         CHECK(result.scales[0].bestScore > -1.0);
+        // 24x24 命中后不再穷举后续备用尺度。
+        CHECK(!result.scales[2].complete);
+        CHECK(result.scales[2].bestScore == -2.0);
+    }
+
+    // 首选尺度命中即短路，备用尺度只占位。
+    const std::vector<std::pair<int, int>> preferredFirst = {
+        {24, 24}, {16, 16}, {8, 8}
+    };
+    const auto preferredResult = pcp::script::searchMultiScale(
+        report.text, screen, preferredFirst, false, 0.85, false, 1, 5'000, nullptr
+    );
+    CHECK(preferredResult.status == pcp::script::VisionStatusCode::Ok);
+    CHECK(preferredResult.scales.size() == preferredFirst.size());
+    if (preferredResult.scales.size() == preferredFirst.size()) {
+        CHECK(preferredResult.scales[0].complete);
+        CHECK(!preferredResult.scales[0].matches.empty());
+        CHECK(!preferredResult.scales[1].complete);
+        CHECK(preferredResult.scales[1].bestScore == -2.0);
+        CHECK(!preferredResult.scales[2].complete);
+    }
+
+    // 首选尺度未命中时才回退到后续候选尺度（错误参考高度场景）。
+    const std::vector<std::pair<int, int>> fallbackSizes = {{16, 16}, {24, 24}};
+    const auto fallbackResult = pcp::script::searchMultiScale(
+        report.text, screen, fallbackSizes, false, 0.85, false, 1, 5'000, nullptr
+    );
+    CHECK(fallbackResult.status == pcp::script::VisionStatusCode::Ok);
+    if (fallbackResult.scales.size() == fallbackSizes.size()) {
+        CHECK(fallbackResult.scales[0].complete);
+        CHECK(fallbackResult.scales[0].matches.empty());
+        CHECK(fallbackResult.scales[0].bestScore > -2.0);
+        CHECK(fallbackResult.scales[1].complete);
+        CHECK(!fallbackResult.scales[1].matches.empty());
+    }
+
+    // 负样本：全部候选完整搜索无命中，状态仍为 Ok 且所有尺度 complete。
+    const pcp::script::RgbaImage blank(
+        screenWidth, screenHeight,
+        std::vector<std::uint32_t>(
+            static_cast<size_t>(screenWidth) * screenHeight, 0xFF303840u)
+    );
+    const auto missResult = pcp::script::searchMultiScale(
+        report.text, blank, fallbackSizes, false, 0.95, false, 1, 5'000, nullptr
+    );
+    CHECK(missResult.status == pcp::script::VisionStatusCode::Ok);
+    if (missResult.scales.size() == fallbackSizes.size()) {
+        CHECK(missResult.scales[0].complete && missResult.scales[1].complete);
+        CHECK(missResult.scales[0].matches.empty());
+        CHECK(missResult.scales[1].matches.empty());
+    }
+
+    // 显式全量策略：allScales=true 时完整搜索所有候选并保留各尺度结果。
+    const auto fullResult = pcp::script::searchMultiScale(
+        report.text, screen, preferredFirst, false, 0.85, false, 1, 5'000, nullptr, true
+    );
+    CHECK(fullResult.status == pcp::script::VisionStatusCode::Ok);
+    if (fullResult.scales.size() == preferredFirst.size()) {
+        CHECK(fullResult.scales[0].complete);
+        CHECK(fullResult.scales[1].complete);
+        CHECK(fullResult.scales[2].complete);
+    }
+
+    // RGB 模式首选命中与灰度模式同样短路。
+    {
+        const auto colorReport = pcp::script::encodeTemplateImageReport(base, 0.82, true, 120);
+        CHECK(!colorReport.text.empty());
+        const pcp::script::RgbaImage colorScaled =
+            pcp::script::decodeTemplateImage(colorReport.text, 24, 24);
+        std::vector<std::uint32_t> colorPixels(
+            static_cast<size_t>(screenWidth) * screenHeight, 0xFF303840u
+        );
+        drawOver(colorPixels, screenWidth, 30, 40, colorScaled);
+        const pcp::script::RgbaImage colorScreen(
+            screenWidth, screenHeight, std::move(colorPixels)
+        );
+        const auto colorResult = pcp::script::searchMultiScale(
+            colorReport.text,
+            colorScreen,
+            preferredFirst,
+            true,
+            0.85,
+            false,
+            1,
+            5'000,
+            nullptr
+        );
+        CHECK(colorResult.status == pcp::script::VisionStatusCode::Ok);
+        if (!colorResult.scales.empty()) {
+            CHECK(colorResult.scales[0].complete);
+            CHECK(!colorResult.scales[0].matches.empty());
+            if (!colorResult.scales[0].matches.empty()) {
+                CHECK(colorResult.scales[0].matches[0].left == 30);
+                CHECK(colorResult.scales[0].matches[0].top == 40);
+            }
+        }
+    }
+
+    // 同尺度多目标 match_all：完整返回首选尺度的全部非重叠命中。
+    {
+        constexpr int multiWidth = 140;
+        constexpr int multiHeight = 100;
+        std::vector<std::uint32_t> multiPixels(
+            static_cast<size_t>(multiWidth) * multiHeight, 0xFF303840u
+        );
+        drawOver(multiPixels, multiWidth, 8, 10, scaled);
+        drawOver(multiPixels, multiWidth, 70, 20, scaled);
+        const pcp::script::RgbaImage multiScreen(
+            multiWidth, multiHeight, std::move(multiPixels)
+        );
+        const auto multiResult = pcp::script::searchMultiScale(
+            report.text,
+            multiScreen,
+            preferredFirst,
+            false,
+            0.85,
+            true,
+            64,
+            5'000,
+            nullptr
+        );
+        CHECK(multiResult.status == pcp::script::VisionStatusCode::Ok);
+        if (!multiResult.scales.empty()) {
+            CHECK(multiResult.scales[0].complete);
+            CHECK(multiResult.scales[0].matches.size() == 2);
+            bool firstFound = false;
+            bool secondFound = false;
+            for (const auto& match : multiResult.scales[0].matches) {
+                if (match.left == 8 && match.top == 10) firstFound = true;
+                if (match.left == 70 && match.top == 20) secondFound = true;
+            }
+            CHECK(firstFound && secondFound);
+            CHECK(!multiResult.scales[1].complete);
+        }
+    }
+
+    // 异尺度多目标显式全量策略：各尺度完整搜索并保留跨尺度结果。
+    {
+        constexpr int multiWidth = 160;
+        constexpr int multiHeight = 100;
+        const pcp::script::RgbaImage small =
+            pcp::script::decodeTemplateImage(report.text, 16, 16);
+        std::vector<std::uint32_t> multiPixels(
+            static_cast<size_t>(multiWidth) * multiHeight, 0xFF303840u
+        );
+        drawOver(multiPixels, multiWidth, 10, 10, small);
+        drawOver(multiPixels, multiWidth, 60, 10, scaled);
+        const pcp::script::RgbaImage multiScreen(
+            multiWidth, multiHeight, std::move(multiPixels)
+        );
+        const std::vector<std::pair<int, int>> crossSizes = {{16, 16}, {24, 24}};
+        const auto crossResult = pcp::script::searchMultiScale(
+            report.text,
+            multiScreen,
+            crossSizes,
+            false,
+            0.9,
+            true,
+            64,
+            20'000,
+            nullptr,
+            true
+        );
+        CHECK(crossResult.status == pcp::script::VisionStatusCode::Ok);
+        if (crossResult.scales.size() == crossSizes.size()) {
+            CHECK(crossResult.scales[0].complete);
+            CHECK(crossResult.scales[1].complete);
+            bool smallFound = false;
+            bool largeFound = false;
+            for (const auto& match : crossResult.scales[0].matches) {
+                if (match.left == 10 && match.top == 10) smallFound = true;
+            }
+            for (const auto& match : crossResult.scales[1].matches) {
+                if (match.left == 60 && match.top == 10) largeFound = true;
+            }
+            CHECK(smallFound);
+            CHECK(largeFound);
+        }
     }
 
     std::atomic<bool> cancelled{true};
@@ -1001,7 +1189,7 @@ void testRuntimeBudget() {
         CHECK(host.matchCalls == 1);
         CHECK(host.budgets.size() == 1 && host.budgets[0] == 5'000);
     }
-    // 正 timeout：传给宿主的是严格递减的剩余预算，截止后不再启动新 fetch。
+    // 正 timeout：兼容模式下每次 fetch 使用独立安全上限，截止后不再启动新 fetch。
     {
         FakeHost host(MatchResult{false});
         pcp::script::ScriptRuntime(host).execute(
@@ -1012,9 +1200,9 @@ void testRuntimeBudget() {
         CHECK(host.matchCalls == 3);
         CHECK(host.budgets.size() == 3);
         if (host.budgets.size() == 3) {
-            CHECK(host.budgets[0] == 250);
-            CHECK(host.budgets[1] == 150);
-            CHECK(host.budgets[2] == 50);
+            CHECK(host.budgets[0] == 5'000);
+            CHECK(host.budgets[1] == 5'000);
+            CHECK(host.budgets[2] == 5'000);
         }
         CHECK(host.sleeps.size() == 3);
         CHECK(host.sleeps[2] == 50);
@@ -1030,7 +1218,7 @@ void testRuntimeBudget() {
         CHECK(host.matchCalls == 1);
         CHECK(host.sleeps.size() == 1 && host.sleeps[0] == 50);
     }
-    // 通过/迟到成功超过截止时间不当作完整成功。
+    // 旧 PCS 语义：首次识别可以超过 timeout 轮询窗口完成并成功返回。
     {
         FakeHost host(MatchResult{true, 0.2, 0.3, 0.1, 0.1, 0.95});
         host.matchAdvanceMs = 300;
@@ -1040,7 +1228,65 @@ void testRuntimeBudget() {
             )
         );
         CHECK(host.matchCalls == 1);
+        CHECK(host.logs.size() == 1 && host.logs[0] == "true");
+    }
+    // 100ms/300ms 短 timeout：首次 fetch 未命中且已过窗口后不再新一轮。
+    {
+        FakeHost host(MatchResult{false});
+        host.matchAdvanceMs = 300;
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 100\nprint $FOUND\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.budgets.size() == 1 && host.budgets[0] == 5'000);
+        CHECK(host.sleeps.empty());
         CHECK(host.logs.size() == 1 && host.logs[0] == "false");
+    }
+    // 轮询窗口内首次未命中、后一次命中：窗口到期后不再轮询但已命中可返回。
+    {
+        FakeHost host(MatchResult{false});
+        host.matchAdvanceMs = 100;
+        host.matchSequence = {
+            MatchResult{false},
+            MatchResult{true, 0.2, 0.3, 0.1, 0.1, 0.95}
+        };
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 300\nprint $FOUND\n"
+            )
+        );
+        CHECK(host.matchCalls == 2);
+        CHECK(host.budgets.size() == 2 && host.budgets[1] == 5'000);
+        CHECK(host.logs.size() == 1 && host.logs[0] == "true");
+    }
+    // 可选严格模式：timeout 作为单次 fetch 剩余预算，迟到成功丢弃。
+    {
+        FakeHost host(MatchResult{true, 0.2, 0.3, 0.1, 0.1, 0.95});
+        host.strictBudget = true;
+        host.matchAdvanceMs = 300;
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 200\nprint $FOUND\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.budgets.size() == 1 && host.budgets[0] == 200);
+        CHECK(host.logs.size() == 1 && host.logs[0] == "false");
+    }
+    {
+        FakeHost host(MatchResult{false});
+        host.strictBudget = true;
+        host.matchAdvanceMs = 150;
+        pcp::script::ScriptRuntime(host).execute(
+            pcp::script::parseScript(
+                "define A = \"T\"\nmatch grey rect &A 0 0 1 1 100\n"
+            )
+        );
+        CHECK(host.matchCalls == 1);
+        CHECK(host.budgets.size() == 1 && host.budgets[0] == 100);
+        CHECK(host.sleeps.empty());
     }
     // 永久错误立即退出，不轮询不 sleep。
     {

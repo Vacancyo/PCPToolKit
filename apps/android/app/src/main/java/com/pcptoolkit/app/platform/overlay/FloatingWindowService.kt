@@ -1612,6 +1612,19 @@ class FloatingWindowService : Service() {
         return best
     }
 
+    /**
+     * @brief 判断一个已完成尺度的结果中是否存在达到阈值的命中。
+     */
+    private fun scaleHasMatch(scale: ScaleSearchOutcome, threshold: Double): Boolean {
+        var offset = 0
+        while (offset + 5 <= scale.matches.size) {
+            val score = scale.matches[offset + 4]
+            if (score.isFinite() && score >= threshold) return true
+            offset += 5
+        }
+        return false
+    }
+
     private inner class AndroidScriptHost : ScriptHost {
         @Volatile
         private var session = ScriptVision.createSession()
@@ -1810,11 +1823,16 @@ class FloatingWindowService : Service() {
             var cachedScale: Double? = null
             var triedCachedScale: Double? = null
             var nativeOutcome: MultiScaleOutcome? = null
+            var nativeStatus: Int? = null
+            var searchScope = "none"
+            var allScalesComplete = false
+            var strategyComplete = false
             var captureStatusName: String? = null
             var captureErrorCode: Int? = null
             var bestScore = -2.0
             var templateInfoMs = 0L
             var captureMs = 0L
+            var captureWaitMs = 0L
             var searchMs = 0L
 
             fun finish(
@@ -1849,7 +1867,12 @@ class FloatingWindowService : Service() {
                 fields["totalMs"] = end - requestStart
                 fields["templateInfoMs"] = templateInfoMs
                 fields["captureMs"] = captureMs
+                fields["captureWaitMs"] = captureWaitMs
                 fields["searchMs"] = searchMs
+                fields["nativeStatus"] = nativeStatus?.let { VisionStatusCode.name(it) }
+                fields["searchScope"] = searchScope
+                fields["allScalesComplete"] = allScalesComplete
+                fields["strategyComplete"] = strategyComplete
                 fields["frameId"] = frameId
                 fields["displaySize"] = geo?.let { listOf(it.displayWidth, it.displayHeight) }
                 fields["screenshotSize"] = geo?.let { listOf(it.screenshotWidth, it.screenshotHeight) }
@@ -1872,8 +1895,9 @@ class FloatingWindowService : Service() {
                 fields["color"] = color
                 fields["threshold"] = threshold
                 fields["cacheHit"] = cachedScale != null
+                fields["bestScore"] = if (bestScore <= -1.5) null else bestScore
                 fields["candidates"] = candidates.map { "${it.first}x${it.second}" }
-                fields["searchComplete"] = nativeOutcome?.status == VisionStatusCode.FOUND
+                fields["searchComplete"] = strategyComplete
                 fields["scales"] = nativeOutcome?.scales?.map { scale ->
                     mapOf(
                         "w" to scale.width,
@@ -1979,7 +2003,10 @@ class FloatingWindowService : Service() {
                     (nextCaptureEligibleAt - now).coerceAtLeast(0L)
                 }
                 if (waitMillis > 0L) {
-                    if (!sleepCancellable(min(waitMillis, leftBudget))) {
+                    val waitStart = nowMillis()
+                    val sleepOk = sleepCancellable(min(waitMillis, leftBudget))
+                    captureWaitMs += max(0L, nowMillis() - waitStart)
+                    if (!sleepOk) {
                         return finish(
                             if (cancelRequested) {
                                 VisionStatusCode.CANCELLED
@@ -2236,74 +2263,127 @@ class FloatingWindowService : Service() {
                 return finish(VisionStatusCode.NATIVE_ERROR, message = "原生搜索结果格式非法")
             }
             nativeOutcome = parsed
-            bestScore = parsed.scales.maxOfOrNull { it.bestScore } ?: -2.0
+            nativeStatus = parsed.status
+            bestScore = parsed.scales.maxOfOrNull { scaleActualBest(it) } ?: -2.0
+            val completedScales = parsed.scales.filter { it.complete }
+            allScalesComplete = parsed.scales.isNotEmpty() && parsed.scales.all { it.complete }
+            searchScope = when {
+                allScalesComplete -> "all-scales(${parsed.scales.size}/${parsed.scales.size})"
+                completedScales.isNotEmpty() ->
+                    "staged(${completedScales.size}/${parsed.scales.size})"
+                else -> "none(${parsed.scales.size})"
+            }
             when (parsed.status) {
-                VisionStatusCode.FOUND -> {
-                    // 0 = 原生搜索完整完成。
+                VisionStatusCode.FOUND,
+                VisionStatusCode.TIMEOUT,
+                VisionStatusCode.SEARCH_INCOMPLETE -> {
+                    // 仅接受已完成尺度中的有效命中；未完成的单尺度、取消与过期帧不触发点击。
+                    if (completedScales.isNotEmpty()) {
+                        if (geometryGeneration.get() != frameGeometry.generation) {
+                            frameSnapshot = null
+                            strategyComplete = false
+                            searchScope = "stale-frame"
+                            return finish(
+                                VisionStatusCode.INVALID_FRAME,
+                                message = "搜索期间帧几何失效"
+                            )
+                        }
                     if (findAll) {
-                        val merged = runCatching {
-                            mergeCrossScaleMatches(
-                                parsed.scales,
-                                roiRect,
-                                content,
-                                threshold,
-                                MAX_MATCH_RESULTS
-                            )
-                        }.getOrElse {
-                            return finish(VisionStatusCode.NATIVE_ERROR, message = "结果合并失败")
+                            val completedWithMatches =
+                                completedScales.filter { scaleHasMatch(it, threshold) }
+                            if (completedWithMatches.isNotEmpty()) {
+                                val merged = runCatching {
+                                    mergeCrossScaleMatches(
+                                        completedWithMatches,
+                                        roiRect,
+                                        content,
+                                        threshold,
+                                        MAX_MATCH_RESULTS
+                                    )
+                                }.getOrElse {
+                                    return finish(
+                                        VisionStatusCode.NATIVE_ERROR,
+                                        message = "结果合并失败"
+                                    )
+                                }
+                                if (merged.isNotEmpty()) {
+                                    bestScore = merged[4]
+                                    strategyComplete = true
+                                    updateScalePreference(
+                                        scaleKey,
+                                        parsed,
+                                        templateWidth,
+                                        base,
+                                        threshold,
+                                        triedCachedScale
+                                    )
+                                    return finish(VisionStatusCode.FOUND, merged)
+                                }
+                            }
+                        } else {
+                            val selected = runCatching {
+                                pickBestScaleMatch(
+                                    completedScales,
+                                    roiRect,
+                                    content,
+                                    threshold
+                                )
+                            }.getOrElse {
+                                return finish(
+                                    VisionStatusCode.NATIVE_ERROR,
+                                    message = "结果归一化失败"
+                                )
+                            }
+                            if (selected != null) {
+                                bestScore = selected[4]
+                                strategyComplete = true
+                                updateScalePreference(
+                                    scaleKey,
+                                    parsed,
+                                    templateWidth,
+                                    base,
+                                    threshold,
+                                    triedCachedScale
+                                )
+                                return finish(VisionStatusCode.FOUND, selected)
+                            }
                         }
-                        if (merged.isNotEmpty()) {
-                            bestScore = merged[4]
-                            updateScalePreference(
-                                scaleKey,
-                                parsed,
-                                templateWidth,
-                                base,
-                                threshold,
-                                triedCachedScale
+                    }
+                    when (parsed.status) {
+                        VisionStatusCode.FOUND -> {
+                            if (allScalesComplete) {
+                                strategyComplete = true
+                                scaleCache.recordCompleteMiss(scaleKey, triedCachedScale)
+                                return finish(
+                                    VisionStatusCode.BELOW_THRESHOLD,
+                                    message = "未命中（已完成全部候选尺度）"
+                                )
+                            }
+                            strategyComplete = false
+                            return finish(
+                                VisionStatusCode.SEARCH_INCOMPLETE,
+                                message = "搜索未包含完整命中"
                             )
-                            return finish(VisionStatusCode.FOUND, merged)
                         }
-                        scaleCache.recordCompleteMiss(scaleKey, triedCachedScale)
-                        return finish(
-                            VisionStatusCode.BELOW_THRESHOLD,
-                            message = "未命中（已完成全部候选尺度）"
-                        )
+                        VisionStatusCode.TIMEOUT -> {
+                            strategyComplete = false
+                            return finish(
+                                VisionStatusCode.TIMEOUT,
+                                message = "搜索超时（未完成尺度不作命中）"
+                            )
+                        }
+                        else -> {
+                            strategyComplete = false
+                            return finish(
+                                VisionStatusCode.SEARCH_INCOMPLETE,
+                                message = "搜索未完成（未完成尺度不作命中）"
+                            )
+                        }
                     }
-                    val selected = runCatching {
-                        pickBestScaleMatch(parsed.scales, roiRect, content, threshold)
-                    }.getOrElse {
-                        return finish(VisionStatusCode.NATIVE_ERROR, message = "结果归一化失败")
-                    }
-                    if (selected != null) {
-                        bestScore = selected[4]
-                        updateScalePreference(
-                            scaleKey,
-                            parsed,
-                            templateWidth,
-                            base,
-                            threshold,
-                            triedCachedScale
-                        )
-                        return finish(VisionStatusCode.FOUND, selected)
-                    }
-                    scaleCache.recordCompleteMiss(scaleKey, triedCachedScale)
-                    return finish(
-                        VisionStatusCode.BELOW_THRESHOLD,
-                        message = "未命中（已完成全部候选尺度）"
-                    )
                 }
-                VisionStatusCode.TIMEOUT -> return finish(
-                    VisionStatusCode.TIMEOUT,
-                    message = "搜索超时（部分结果不作完整命中）"
-                )
                 VisionStatusCode.CANCELLED -> return finish(
                     VisionStatusCode.CANCELLED,
                     message = "搜索已取消"
-                )
-                VisionStatusCode.SEARCH_INCOMPLETE -> return finish(
-                    VisionStatusCode.SEARCH_INCOMPLETE,
-                    message = "搜索未完成（部分结果不作完整命中）"
                 )
                 VisionStatusCode.INVALID_TEMPLATE -> return finish(
                     VisionStatusCode.INVALID_TEMPLATE,

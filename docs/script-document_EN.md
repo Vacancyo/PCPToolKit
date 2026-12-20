@@ -632,12 +632,13 @@ $\\color{#ff9900}{\textsf{图像识别}}$
   | width | float | 区域相对宽度 |
   | height | float | 区域相对高度 |
   | obj | imgobj | 图像对象模板 |
-  | timeout | int | 超时毫秒数，可选，默认为 0 (即刻识别一次) |
+  | timeout | int | Polling window in ms, optional, default 0 (single attempt); a positive value keeps polling within the window without interrupting an in-flight recognition |
   | threshold | float | 相似度阈值，可选，默认 0.82，范围 [0, 1] |
 
 - 备注
   - `grey` 为灰度比较模式，`color` 为颜色 (红绿蓝三通道) 比较模式；
   - Android 无障碍截图受系统频率限制，实际截图请求需至少间隔 350 毫秒；
+  - In the default compatible mode each attempt has an independent safety cap (currently 5000 ms), may wait for the screenshot rate limit, and returns immediately when the preferred scale hits instead of exhausting backup scales; on a miss it falls back through ±5%/±10%/±20%/±30% candidates. Only explicit `Host.strictVisionBudget()` mode treats timeout as a strict end-to-end budget and drops late results;
   - 识别结果写入[内置变量](script-document_EN.md#内置变量)。
 
 - 示例
@@ -687,11 +688,12 @@ $\\color{#ff9900}{\textsf{图像识别}}$
   | width | float | 区域相对宽度 |
   | height | float | 区域相对高度 |
   | obj | imgobj | 图像对象模板 |
-  | timeout | int | 超时毫秒数，可选，默认为 0 (即刻识别一次) |
+  | timeout | int | Polling window in ms, optional, default 0 (single attempt); a positive value keeps polling within the window without interrupting an in-flight recognition |
   | threshold | float | 相似度阈值，可选，默认 0.82，范围 [0, 1] |
 
 - 备注
-  - 默认丢弃不完整搜索的部分结果；
+  - By default returns all matches from a complete preferred-scale search; other candidate scales are searched only after a miss; valid matches from a completed scale may be returned after truncation/timeout, while incomplete single-scale results never count as hits;
+  - Incomplete-scale results are not accepted by default; cross-scale exhaustive search with NMS remains an explicit strategy;
   - 命中数量上限为 64；
   - 识别结果写入[内置变量](script-document_EN.md#内置变量)。
 

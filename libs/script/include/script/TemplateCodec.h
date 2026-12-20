@@ -156,7 +156,9 @@ double templateSimilarity(const RgbaImage& original, const RgbaImage& decoded, b
  * @param maxResults findAll 时单尺度最多返回的匹配数。
  * @param budgetMillis 剩余毫秒预算；<=0 表示不启用截止时间。
  * @param cancelFlag 可选的会话取消标志。
- * @return 结构化结果；所有尺寸都会在 scales 中占位，未搜索的尺寸 bestScore 为 -1。
+ * @param allScales 为 true 时穷举全部候选并保留跨尺度结果；默认 false 为分阶段顺序搜索，
+ *        首个完整搜索且命中的尺度出现后即停止，其余备用尺度仅占位（bestScore=-2, complete=false）。
+ * @return 结构化结果；所有尺寸都会在 scales 中占位，未搜索的尺寸 bestScore 为 -2。
  */
 MultiScaleSearchResult searchMultiScale(
     const std::string& templateText,
@@ -167,7 +169,8 @@ MultiScaleSearchResult searchMultiScale(
     bool findAll,
     size_t maxResults,
     int64_t budgetMillis,
-    const std::atomic<bool>* cancelFlag = nullptr
+    const std::atomic<bool>* cancelFlag = nullptr,
+    bool allScales = false
 );
 
 }  // namespace pcp::script
