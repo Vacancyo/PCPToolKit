@@ -19,7 +19,6 @@
 package com.pcptoolkit.app.platform.accessibility
 
 import android.graphics.Bitmap
-import com.pcptoolkit.app.feature.script.VisionStatusCode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -44,30 +43,11 @@ data class CaptureResult(
     val status: CaptureStatus,
     val bitmap: Bitmap? = null,
     val errorCode: Int? = null,
-    val frameTimestamp: Long = 0L,
-    val requestTimeMillis: Long = 0L,
-    val completeTimeMillis: Long = 0L,
     val rotation: Int = 0,
     val displayWidth: Int = 0,
     val displayHeight: Int = 0,
-    val bitmapWidth: Int = 0,
-    val bitmapHeight: Int = 0,
     val message: String = ""
-) {
-    /**
-     * @brief 映射到统一视觉状态码。
-     */
-    fun visionCode(): Int = when (status) {
-        CaptureStatus.SUCCESS -> VisionStatusCode.FOUND
-        CaptureStatus.TIMEOUT -> VisionStatusCode.TIMEOUT
-        CaptureStatus.CANCELLED -> VisionStatusCode.CANCELLED
-        CaptureStatus.RATE_LIMITED -> VisionStatusCode.RATE_LIMITED
-        CaptureStatus.SERVICE_UNAVAILABLE -> VisionStatusCode.SERVICE_UNAVAILABLE
-        CaptureStatus.SECURE_WINDOW -> VisionStatusCode.SECURE_WINDOW
-        CaptureStatus.INVALID_FRAME -> VisionStatusCode.INVALID_FRAME
-        CaptureStatus.FAILED -> VisionStatusCode.CAPTURE_FAILED
-    }
-}
+)
 
 /**
  * @brief 单消费者截图回调交接槽：成功位图交给调用者，失败/迟到位图由生产者回收。

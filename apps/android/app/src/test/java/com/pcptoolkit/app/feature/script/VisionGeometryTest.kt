@@ -91,9 +91,9 @@ class VisionGeometryTest {
     @Test
     fun referenceHeightDoesNotInferFromDevice() {
         assertEquals(0, referenceHeight(null))
-        assertEquals(0, referenceHeight(SourceGeometry(null, 1080)))
-        assertEquals(0, referenceHeight(SourceGeometry(0, 1080)))
-        assertEquals(1080, referenceHeight(SourceGeometry(1080, 1920)))
+        assertEquals(0, referenceHeight(0))
+        assertEquals(0, referenceHeight(-1))
+        assertEquals(1080, referenceHeight(1080))
     }
 
     @Test
@@ -206,35 +206,6 @@ class VisionGeometryTest {
         assertNull(parseMultiScaleResult(doubleArrayOf(0.0, 1.0, 1.0)))
         assertNull(parseMultiScaleResult(doubleArrayOf(0.0, 1.0, 24.0, 24.0, 0.9, 1.0, 2.0)))
         assertNull(parseMultiScaleResult(doubleArrayOf(Double.NaN, 0.0)))
-    }
-
-    @Test
-    fun diagnosticsJsonEscapesAndLimitsLineLength() {
-        val diagnostic = VisionDiagnostic(
-            requestId = 7,
-            frameId = 3,
-            timestampMillis = 1234,
-            status = VisionStatusCode.FOUND,
-            message = "line1\n\"quoted\"\\tail",
-            fields = mapOf(
-                "threshold" to 0.82,
-                "candidates" to listOf("100x50", "95x48"),
-                "ok" to true,
-                "none" to null
-            )
-        )
-        val line = VisionDiagnostics.formatLine(diagnostic)
-        assertTrue(line.startsWith("{"))
-        assertTrue(line.contains("\"requestId\":7"))
-        assertTrue(line.contains("\"status\":\"FOUND\""))
-        assertTrue(line.contains("line1\\n\\\"quoted\\\"\\\\tail"))
-        assertTrue(line.contains("\"candidates\":[\"100x50\",\"95x48\"]"))
-        assertTrue(line.contains("\"none\":null"))
-        assertFalse(line.contains("\n"))
-
-        val longMessage = "x".repeat(10_000)
-        val clipped = VisionDiagnostics.formatLine(diagnostic.copy(message = longMessage))
-        assertTrue(clipped.length <= VisionDiagnostics.MAX_LINE_CHARS)
     }
 
     @Test

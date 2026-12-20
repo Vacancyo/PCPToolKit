@@ -122,7 +122,6 @@ import com.pcptoolkit.app.feature.sandbox.SandboxApp
 import com.pcptoolkit.app.feature.sandbox.SandboxPage
 import com.pcptoolkit.app.feature.script.ImageEncodePage
 import com.pcptoolkit.app.feature.script.ScriptsPage
-import com.pcptoolkit.app.feature.script.VisionDiagnostics
 import com.pcptoolkit.app.platform.diagnostics.DebugLogExporter
 import com.pcptoolkit.app.platform.overlay.FloatingWindowService
 import com.pcptoolkit.app.t
@@ -819,7 +818,6 @@ private fun SettingsPage(
                 HorizontalDivider()
                 SettingsSection(t("settings.dev_tools")) {
                     RtonKeyRow(value = rtonKey, onChange = onRtonKeyChange)
-                    VisionDebugSettingRow()
                 }
                 HorizontalDivider()
                 SettingsSection(t("settings.other")) {
@@ -1131,48 +1129,6 @@ private fun RtonKeyRow(value: String, onChange: (String) -> Unit) {
                 Text("×", style = MaterialTheme.typography.titleLarge)
             }
         }
-    }
-}
-
-/**
- * @brief 视觉调试诊断开关：默认关闭，开启后限额记录 JSONL 与本地调试图片。
- */
-@Composable
-private fun VisionDebugSettingRow() {
-    val context = LocalContext.current
-    val prefs = remember {
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    }
-    var enabled by remember { mutableStateOf(prefs.getBoolean("vision_debug", false)) }
-    fun update(value: Boolean) {
-        enabled = value
-        prefs.edit().putBoolean("vision_debug", value).apply()
-        VisionDiagnostics.enabled = value
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable { update(!enabled) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = t("settings.vision_debug"),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp)
-            )
-            Text(
-                text = t("settings.vision_debug_desc"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = enabled,
-            onCheckedChange = { update(it) }
-        )
     }
 }
 

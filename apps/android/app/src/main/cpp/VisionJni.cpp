@@ -16,11 +16,10 @@
  * @file VisionJni.cpp
  * @brief 图像匹配 JNI 桥。
  *
- * 该代码文件把 Kotlin 像素数组转换为模板匹配所需图像，提供编解码、旧单尺度兼容接口、
- * 批量多尺度接口以及会话级取消标志管理。
+ * 该代码文件把 Kotlin 像素数组转换为模板匹配所需图像，提供编解码、批量多尺度接口
+ * 以及会话级取消标志管理。
  */
 #include "script/TemplateCodec.h"
-#include "script/TemplateMatcher.h"
 
 #include "JniUtils.h"
 
@@ -156,94 +155,9 @@ bool toUtf8Limited(JNIEnv* env, jstring text, int maxChars, std::string& out) {
     return !out.empty();
 }
 
-/**
- * @brief 旧单尺度兼容接口的公共实现。
- */
-std::vector<pcp::script::PixelMatch> runLegacyMatch(
-    JNIEnv* env,
-    jintArray templatePixels,
-    int templateWidth,
-    int templateHeight,
-    jintArray screenPixels,
-    int screenWidth,
-    int screenHeight,
-    int left,
-    int top,
-    int width,
-    int height,
-    double threshold,
-    bool color,
-    bool findAll
-) {
-    if (!std::isfinite(threshold) || threshold < 0.0 || threshold > 1.0) return {};
-    if (width <= 0 || height <= 0) return {};
-    std::vector<std::uint32_t> templateData;
-    std::vector<std::uint32_t> screenData;
-    if (!toPixels(env, templatePixels, templateWidth, templateHeight, templateData)) return {};
-    if (!toPixels(env, screenPixels, screenWidth, screenHeight, screenData)) return {};
-    pcp::script::RgbaImage templateImage(
-        templateWidth,
-        templateHeight,
-        std::move(templateData)
-    );
-    pcp::script::RgbaImage screen(
-        screenWidth,
-        screenHeight,
-        std::move(screenData)
-    );
-    pcp::script::TemplateMatcher matcher;
-    const auto prepared = matcher.prepare(templateImage, color);
-    const pcp::script::PixelRect region{left, top, width, height};
-    const auto preparedRegion = matcher.prepareRegion(screen, &region, color, nullptr);
-    if (!preparedRegion) return {};
-    if (findAll) {
-        return matcher.findAllIn(*preparedRegion, prepared, threshold, 64, nullptr).matches;
-    }
-    const auto result = matcher.findBest(*preparedRegion, prepared, threshold, nullptr);
-    return result.matches;
-}
-
-/**
- * @brief 把匹配列表转换为每项五个数值的 Java 数组。
- */
-jdoubleArray matchesToJava(JNIEnv* env, const std::vector<pcp::script::PixelMatch>& matches) {
-    if (matches.empty()) return nullptr;
-    std::vector<jdouble> values;
-    values.reserve(matches.size() * 5);
-    for (const auto& match : matches) {
-        values.push_back(static_cast<jdouble>(match.left));
-        values.push_back(static_cast<jdouble>(match.top));
-        values.push_back(static_cast<jdouble>(match.width));
-        values.push_back(static_cast<jdouble>(match.height));
-        values.push_back(static_cast<jdouble>(match.score));
-    }
-    return toJavaDoubles(env, values);
-}
-
 }  // namespace
 
 extern "C" {
-
-/**
- * @brief 把像素数组编码成模板文本。对应 Kotlin：`ScriptVision.encodeTemplate(...)`
- */
-JNIEXPORT jstring JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_encodeTemplate(
-        JNIEnv* env, jclass, jintArray pixels, jint width, jint height, jboolean color,
-        jint referenceHeight) {
-    try {
-        if (referenceHeight < 0) return nullptr;
-        std::vector<std::uint32_t> data;
-        if (!toPixels(env, pixels, width, height, data)) return nullptr;
-        const pcp::script::RgbaImage image(width, height, std::move(data));
-        const auto report = pcp::script::encodeTemplateImageReport(
-            image, 0.82, color == JNI_TRUE, static_cast<int>(referenceHeight));
-        if (report.text.empty()) return nullptr;
-        return jni::toJString(env, report.text);
-    } catch (...) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        return nullptr;
-    }
-}
 
 /**
  * @brief 编码模板并返回 [文本, 相似度, 是否达标("1"/"0"), 文本长度]。
@@ -346,100 +260,6 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_decodeTemplateScaled(
         const pcp::script::RgbaImage image = pcp::script::decodeTemplateImage(
             value, static_cast<int>(width), static_cast<int>(height));
         return toJavaPixels(env, image);
-    } catch (...) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        return nullptr;
-    }
-}
-
-JNIEXPORT jdoubleArray JNICALL
-
-/**
- * @brief 旧单尺度查找接口（兼容 wrapper）。
- */
-Java_com_pcptoolkit_app_feature_script_ScriptVision_find(
-    JNIEnv* env,
-    jobject,
-    jintArray templatePixels,
-    jint templateWidth,
-    jint templateHeight,
-    jintArray screenPixels,
-    jint screenWidth,
-    jint screenHeight,
-    jint left,
-    jint top,
-    jint width,
-    jint height,
-    jdouble threshold,
-    jboolean color
-) {
-    try {
-        return matchesToJava(
-            env,
-            runLegacyMatch(
-                env,
-                templatePixels,
-                templateWidth,
-                templateHeight,
-                screenPixels,
-                screenWidth,
-                screenHeight,
-                left,
-                top,
-                width,
-                height,
-                threshold,
-                color == JNI_TRUE,
-                false
-            )
-        );
-    } catch (...) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        return nullptr;
-    }
-}
-
-JNIEXPORT jdoubleArray JNICALL
-
-/**
- * @brief 旧单尺度全部匹配接口（兼容 wrapper）。
- */
-Java_com_pcptoolkit_app_feature_script_ScriptVision_findAll(
-    JNIEnv* env,
-    jobject,
-    jintArray templatePixels,
-    jint templateWidth,
-    jint templateHeight,
-    jintArray screenPixels,
-    jint screenWidth,
-    jint screenHeight,
-    jint left,
-    jint top,
-    jint width,
-    jint height,
-    jdouble threshold,
-    jboolean color
-) {
-    try {
-        return matchesToJava(
-            env,
-            runLegacyMatch(
-                env,
-                templatePixels,
-                templateWidth,
-                templateHeight,
-                screenPixels,
-                screenWidth,
-                screenHeight,
-                left,
-                top,
-                width,
-                height,
-                threshold,
-                color == JNI_TRUE,
-                true
-            )
-        );
     } catch (...) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         return nullptr;

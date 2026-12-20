@@ -120,7 +120,7 @@ internal fun ImageEncodePage() {
         message = ""
         messageIsError = false
         val manualHeight = referenceHeightInput.trim().toIntOrNull()?.takeIf { it > 0 }
-        val reference = referenceHeight(SourceGeometry(manualHeight, null))
+        val reference = referenceHeight(manualHeight)
         scope.launch {
             try {
                 val info = withContext(Dispatchers.Default) {

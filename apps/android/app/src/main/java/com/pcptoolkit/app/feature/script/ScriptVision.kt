@@ -29,40 +29,6 @@ object ScriptVision {
     }
 
     /**
-     * @brief 返回 [left，top，width，height，score]，无法搜索时返回 null。
-     * 所有像素均为 ARGB_8888 整数，区域使用像素坐标。
-     * @param templatePixels 模板像素数组。
-     * @param templateWidth 模板宽度。
-     * @param templateHeight 模板高度。
-     * @param screenPixels 屏幕像素数组。
-     * @param screenWidth 屏幕宽度。
-     * @param screenHeight 屏幕高度。
-     * @param left 搜索区域左侧坐标。
-     * @param top 搜索区域顶部坐标。
-     * @param width 搜索区域宽度。
-     * @param height 搜索区域高度。
-     * @param threshold 命中最低评分。
-     * @param color 是否比较颜色。
-     * @return 匹配成功返回结果数组，否则返回空。
-     */
-    /**
-     * @brief 把像素数组编码成模板文本。
-     * @param pixels ARGB 像素数组。
-     * @param width 图像宽度。
-     * @param height 图像高度。
-     * @param color 是否保留颜色。
-     * @param referenceHeight 录制时内容区高度。
-     * @return 编码文本，失败时返回 null。
-     */
-    external fun encodeTemplate(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        color: Boolean,
-        referenceHeight: Int
-    ): String?
-
-    /**
      * @brief 编码模板并返回质量信息。
      * @return [文本, 相似度字符串, 是否达标("1"/"0"), 文本长度]；失败返回 null。
      */
@@ -142,37 +108,4 @@ object ScriptVision {
         session: Long
     ): DoubleArray?
 
-    external fun find(
-        templatePixels: IntArray,
-        templateWidth: Int,
-        templateHeight: Int,
-        screenPixels: IntArray,
-        screenWidth: Int,
-        screenHeight: Int,
-        left: Int,
-        top: Int,
-        width: Int,
-        height: Int,
-        threshold: Double,
-        color: Boolean
-    ): DoubleArray?
-
-    /**
-     * @brief 查找区域内所有非重叠匹配。
-     * @return 每项五个数值组成的扁平数组，否则返回空。
-     */
-    external fun findAll(
-        templatePixels: IntArray,
-        templateWidth: Int,
-        templateHeight: Int,
-        screenPixels: IntArray,
-        screenWidth: Int,
-        screenHeight: Int,
-        left: Int,
-        top: Int,
-        width: Int,
-        height: Int,
-        threshold: Double,
-        color: Boolean
-    ): DoubleArray?
 }

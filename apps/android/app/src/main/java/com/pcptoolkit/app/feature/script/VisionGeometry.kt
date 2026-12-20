@@ -30,15 +30,10 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
- * @brief 模板来源截图的几何信息。
- */
-data class SourceGeometry(val contentHeight: Int?, val contentWidth: Int?)
-
-/**
  * @brief 取出可用于编码的参考高度；未知返回 0，不从执行编码的设备推断。
  */
-fun referenceHeight(source: SourceGeometry?): Int =
-    source?.contentHeight?.takeIf { it > 0 } ?: 0
+fun referenceHeight(manualHeight: Int?): Int =
+    manualHeight?.takeIf { it > 0 } ?: 0
 
 /**
  * @brief 左闭右开的像素矩形。

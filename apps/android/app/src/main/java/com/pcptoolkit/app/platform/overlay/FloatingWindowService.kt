@@ -76,9 +76,6 @@ import com.pcptoolkit.app.feature.script.ScaleSearchOutcome
 import com.pcptoolkit.app.feature.script.FrameGeometry
 import com.pcptoolkit.app.feature.script.IntRect
 import com.pcptoolkit.app.feature.script.MultiScaleOutcome
-import com.pcptoolkit.app.feature.script.VisionDiagnostic
-import com.pcptoolkit.app.feature.script.VisionDebugArtifacts
-import com.pcptoolkit.app.feature.script.VisionDiagnostics
 import com.pcptoolkit.app.feature.script.VisionStatusCode
 import com.pcptoolkit.app.feature.script.baseScaleFor
 import com.pcptoolkit.app.feature.script.calibratedContentRectOf
@@ -155,11 +152,8 @@ class FloatingWindowService : Service() {
 
     private var framePixelsCache: IntArray? = null
     private var roiPixelsCache: IntArray? = null
-    private var lastCaptureAttemptAt = 0L
     private var nextCaptureEligibleAt = 0L
     private var captureBackoffMillis = 0L
-    private var lastDiagAppendAt = 0L
-    private var nextFrameId = 0L
     private val logLines = mutableListOf<String>()
 
     @Volatile
@@ -178,8 +172,6 @@ class FloatingWindowService : Service() {
             .getFloat(SPEED_PREF_KEY, DEFAULT_GAME_SPEED)
             .coerceIn(MIN_INPUT_GAME_SPEED, MAX_INPUT_GAME_SPEED)
         loadContentCalibration()
-        VisionDiagnostics.enabled = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE)
-            .getBoolean(VISION_DEBUG_KEY, false)
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, notification(running = false))
         if (!Settings.canDrawOverlays(this)) {
@@ -1255,8 +1247,6 @@ class FloatingWindowService : Service() {
 
         cancelRequested = false
         loadContentCalibration()
-        VisionDiagnostics.enabled = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE)
-            .getBoolean(VISION_DEBUG_KEY, false)
         geometryGeneration.incrementAndGet()
         lastGeometry = null
         frameSnapshot = null
@@ -1264,7 +1254,6 @@ class FloatingWindowService : Service() {
         framePixelsCache = null
         roiPixelsCache = null
         synchronized(captureMutex) {
-            lastCaptureAttemptAt = 0L
             nextCaptureEligibleAt = 0L
             captureBackoffMillis = 0L
         }
@@ -1290,6 +1279,10 @@ class FloatingWindowService : Service() {
             } finally {
                 host.release()
                 if (activeHost === host) activeHost = null
+                // 会话结束先释放大缓冲，再允许新脚本启动。
+                frameSnapshot = null
+                framePixelsCache = null
+                roiPixelsCache = null
                 running = false
                 mainHandler.post {
                     updateNotification(running = false)
@@ -1341,14 +1334,11 @@ class FloatingWindowService : Service() {
      * @brief 一帧完整截图快照，可被同一几何下的不同模板请求共享。
      */
     private data class FrameSnapshot(
-        val frameId: Long,
         val pixels: IntArray,
         val width: Int,
         val height: Int,
         val geometry: FrameGeometry,
         val capturedAtMillis: Long,
-        val frameTimestamp: Long,
-        val errorCode: Int?,
         val usedBy: MutableSet<Long>
     )
 
@@ -1358,7 +1348,6 @@ class FloatingWindowService : Service() {
     private data class FindOutcome(
         val status: Int,
         val normalized: DoubleArray,
-        val bestScore: Double = 0.0,
         val message: String = ""
     )
 
@@ -1629,7 +1618,6 @@ class FloatingWindowService : Service() {
         @Volatile
         private var session = ScriptVision.createSession()
         private var lastMatchLogAt = 0L
-        private var lastArtifactAt = 0L
 
         fun cancelVision() {
             val current = session
@@ -1815,25 +1803,9 @@ class FloatingWindowService : Service() {
             var templateHeight = 0
             var referenceHeight = 0
             var frame: FrameSnapshot? = null
-            var frameId = 0L
-            var geometry: FrameGeometry? = null
-            var roi: IntRect? = null
-            var roiPixelsRef: IntArray? = null
             var candidates: List<Pair<Int, Int>> = emptyList()
             var cachedScale: Double? = null
             var triedCachedScale: Double? = null
-            var nativeOutcome: MultiScaleOutcome? = null
-            var nativeStatus: Int? = null
-            var searchScope = "none"
-            var allScalesComplete = false
-            var strategyComplete = false
-            var captureStatusName: String? = null
-            var captureErrorCode: Int? = null
-            var bestScore = -2.0
-            var templateInfoMs = 0L
-            var captureMs = 0L
-            var captureWaitMs = 0L
-            var searchMs = 0L
 
             fun finish(
                 status: Int,
@@ -1842,10 +1814,9 @@ class FloatingWindowService : Service() {
             ): FindOutcome {
                 val end = nowMillis()
                 val label = templateLabel(templateText)
-                val now = end
                 if (status == VisionStatusCode.FOUND) {
                     val count = max(1, normalized.size / 5)
-                    val score = if (normalized.size >= 5) normalized[4] else bestScore
+                    val score = if (normalized.size >= 5) normalized[4] else 0.0
                     postStatus(
                         String.format(
                             Locale.US,
@@ -1855,116 +1826,15 @@ class FloatingWindowService : Service() {
                             score
                         )
                     )
-                    lastMatchLogAt = now
-                } else if (now - lastMatchLogAt >= 500L) {
+                    lastMatchLogAt = end
+                } else if (end - lastMatchLogAt >= 500L) {
                     val suffix = if (message.isNotEmpty()) "（$message）" else ""
                     postStatus("识别 $label：${VisionStatusCode.name(status)}$suffix")
-                    lastMatchLogAt = now
+                    lastMatchLogAt = end
                 }
-                val geo = geometry
-                val fields = LinkedHashMap<String, Any?>()
-                fields["endTime"] = end
-                fields["totalMs"] = end - requestStart
-                fields["templateInfoMs"] = templateInfoMs
-                fields["captureMs"] = captureMs
-                fields["captureWaitMs"] = captureWaitMs
-                fields["searchMs"] = searchMs
-                fields["nativeStatus"] = nativeStatus?.let { VisionStatusCode.name(it) }
-                fields["searchScope"] = searchScope
-                fields["allScalesComplete"] = allScalesComplete
-                fields["strategyComplete"] = strategyComplete
-                fields["frameId"] = frameId
-                fields["displaySize"] = geo?.let { listOf(it.displayWidth, it.displayHeight) }
-                fields["screenshotSize"] = geo?.let { listOf(it.screenshotWidth, it.screenshotHeight) }
-                fields["rotation"] = geo?.rotation
-                fields["geometryGeneration"] = geo?.generation ?: geometryGeneration.get()
-                fields["content"] = geo?.let {
-                    listOf(it.content.left, it.content.top, it.content.width, it.content.height)
-                }
-                fields["contentSource"] = geo?.contentSource
-                fields["roiNormalized"] = listOf(left, top, right, bottom)
-                fields["roiPixels"] = roi?.let {
-                    listOf(it.left, it.top, it.width, it.height)
-                }
-                fields["templateSummary"] = templateText.take(8)
-                fields["templateFormat"] = templateText.firstOrNull()?.toString() ?: ""
-                fields["templateSize"] = listOf(templateWidth, templateHeight)
-                fields["referenceHeight"] = referenceHeight
-                fields["referenceTrust"] = if (referenceHeight > 0) "provided" else "unknown"
-                fields["encodingQuality"] = "unknown"
-                fields["color"] = color
-                fields["threshold"] = threshold
-                fields["cacheHit"] = cachedScale != null
-                fields["bestScore"] = if (bestScore <= -1.5) null else bestScore
-                fields["candidates"] = candidates.map { "${it.first}x${it.second}" }
-                fields["searchComplete"] = strategyComplete
-                fields["scales"] = nativeOutcome?.scales?.map { scale ->
-                    mapOf(
-                        "w" to scale.width,
-                        "h" to scale.height,
-                        "bestScore" to if (scale.bestScore <= -1.5) null else scale.bestScore,
-                        "complete" to scale.complete,
-                        "matchCount" to scale.matches.size / 5
-                    )
-                }
-                fields["captureStatus"] = captureStatusName
-                fields["captureErrorCode"] = captureErrorCode
-                fields["cancelRequested"] = cancelRequested
-                fields["timedOut"] = remainingUntil(deadline) <= 0L
-                fields["device"] = "${Build.MANUFACTURER} ${Build.MODEL}"
-                fields["sdk"] = Build.VERSION.SDK_INT
-                val diagnostic = VisionDiagnostic(
-                    requestId = requestId,
-                    frameId = frameId,
-                    timestampMillis = end,
-                    status = status,
-                    message = message,
-                    fields = fields
-                )
-                if (VisionDiagnostics.enabled && end - lastDiagAppendAt >= 20L) {
-                    VisionDiagnostics.append(
-                        File(filesDir, VisionDiagnostics.FILE_NAME),
-                        diagnostic
-                    )
-                    lastDiagAppendAt = end
-                }
-                if (VisionDiagnostics.enabled) {
-                    VisionDiagnostics.lastTemplateText = templateText
-                    val currentFrame = frame
-                    if (currentFrame != null && end - lastArtifactAt >= 500L) {
-                        lastArtifactAt = end
-                        val contentRect = geo?.content
-                        val candidate = if (contentRect != null &&
-                            contentRect.isValid && normalized.size >= 5
-                        ) {
-                            val left = (contentRect.left + normalized[0] * contentRect.width)
-                                .roundToInt()
-                            val top = (contentRect.top + normalized[1] * contentRect.height)
-                                .roundToInt()
-                            val width = (normalized[2] * contentRect.width).roundToInt()
-                                .coerceAtLeast(1)
-                            val height = (normalized[3] * contentRect.height).roundToInt()
-                                .coerceAtLeast(1)
-                            IntRect(left, top, left + width, top + height)
-                        } else {
-                            null
-                        }
-                        VisionDebugArtifacts.save(
-                            filesDir,
-                            currentFrame.pixels,
-                            currentFrame.width,
-                            currentFrame.height,
-                            roi,
-                            roiPixelsRef,
-                            templateText,
-                            candidate
-                        )
-                    }
-                }
-                return FindOutcome(status, normalized, bestScore, message)
+                return FindOutcome(status, normalized, message)
             }
 
-            val templateStart = nowMillis()
             val templateSize = runCatching { ScriptVision.templateSize(templateText) }.getOrNull()
             if (templateSize == null || templateSize.size < 2 ||
                 templateSize[0] <= 0 || templateSize[1] <= 0
@@ -1976,7 +1846,6 @@ class FloatingWindowService : Service() {
             referenceHeight = runCatching {
                 ScriptVision.templateReferenceHeight(templateText)
             }.getOrDefault(0)
-            templateInfoMs = nowMillis() - templateStart
 
             // 1. 获取足够新、几何一致的画面帧（可跨模板共享，但同一视觉请求不复用旧帧）。
             while (frame == null) {
@@ -2003,10 +1872,7 @@ class FloatingWindowService : Service() {
                     (nextCaptureEligibleAt - now).coerceAtLeast(0L)
                 }
                 if (waitMillis > 0L) {
-                    val waitStart = nowMillis()
-                    val sleepOk = sleepCancellable(min(waitMillis, leftBudget))
-                    captureWaitMs += max(0L, nowMillis() - waitStart)
-                    if (!sleepOk) {
+                    if (!sleepCancellable(min(waitMillis, leftBudget))) {
                         return finish(
                             if (cancelRequested) {
                                 VisionStatusCode.CANCELLED
@@ -2027,19 +1893,15 @@ class FloatingWindowService : Service() {
                 val displayRoi = runCatching {
                     roiOf(estimateContent, left, top, right, bottom)
                 }.getOrNull()
-                val captureStart = nowMillis()
                 val capture = synchronized(captureMutex) {
-                    lastCaptureAttemptAt = nowMillis()
+                    val attemptAt = nowMillis()
                     val value = captureGameScreen(displayRoi, captureBudget)
                     nextCaptureEligibleAt = max(
                         nextCaptureEligibleAt,
-                        lastCaptureAttemptAt + SCREENSHOT_MIN_INTERVAL_MS
+                        attemptAt + SCREENSHOT_MIN_INTERVAL_MS
                     )
                     value
                 }
-                captureMs += max(0L, nowMillis() - captureStart)
-                captureStatusName = capture.status.name
-                captureErrorCode = capture.errorCode
                 when (capture.status) {
                     CaptureStatus.SUCCESS -> {
                         val bitmap = capture.bitmap
@@ -2082,19 +1944,15 @@ class FloatingWindowService : Service() {
                                 }
                             )
                             val snapshot = FrameSnapshot(
-                                frameId = ++nextFrameId,
                                 pixels = pixels,
                                 width = width,
                                 height = height,
                                 geometry = frameGeometry,
                                 capturedAtMillis = nowMillis(),
-                                frameTimestamp = capture.frameTimestamp,
-                                errorCode = capture.errorCode,
                                 usedBy = mutableSetOf(requestId)
                             )
                             frameSnapshot = snapshot
                             lastGeometry = frameGeometry
-                            frameId = snapshot.frameId
                             synchronized(captureMutex) { captureBackoffMillis = 0L }
                             frame = snapshot
                         } finally {
@@ -2171,8 +2029,6 @@ class FloatingWindowService : Service() {
             }
             val currentFrame = frame
             val frameGeometry = currentFrame.geometry
-            geometry = frameGeometry
-            frameId = currentFrame.frameId
             val content = frameGeometry.content
             if (currentFrame.pixels.size < currentFrame.width.toLong() * currentFrame.height) {
                 return finish(VisionStatusCode.INVALID_FRAME, message = "帧像素缓冲区无效")
@@ -2182,7 +2038,6 @@ class FloatingWindowService : Service() {
             }.getOrElse {
                 return finish(VisionStatusCode.INVALID_ROI, message = "ROI 非法")
             }
-            roi = roiRect
             if (!roiRect.isValid) {
                 return finish(VisionStatusCode.INVALID_ROI, message = "ROI 为空")
             }
@@ -2195,7 +2050,6 @@ class FloatingWindowService : Service() {
             val roiPixels = roiPixelsCache
                 ?.takeIf { it.size >= roiNeeded.toInt() }
                 ?: IntArray(roiNeeded.toInt()).also { roiPixelsCache = it }
-            roiPixelsRef = roiPixels
             for (row in 0 until roiRect.height) {
                 System.arraycopy(
                     currentFrame.pixels,
@@ -2238,7 +2092,6 @@ class FloatingWindowService : Service() {
             if (searchBudget <= 0L) {
                 return finish(VisionStatusCode.TIMEOUT, message = "搜索前时间预算耗尽")
             }
-            val searchStart = nowMillis()
             val rawResult = runCatching {
                 ScriptVision.searchMulti(
                     templateText,
@@ -2254,7 +2107,6 @@ class FloatingWindowService : Service() {
                     session
                 )
             }.getOrNull()
-            searchMs += max(0L, nowMillis() - searchStart)
             if (rawResult == null) {
                 return finish(VisionStatusCode.NATIVE_ERROR, message = "原生搜索返回空")
             }
@@ -2262,17 +2114,9 @@ class FloatingWindowService : Service() {
             if (parsed == null) {
                 return finish(VisionStatusCode.NATIVE_ERROR, message = "原生搜索结果格式非法")
             }
-            nativeOutcome = parsed
-            nativeStatus = parsed.status
-            bestScore = parsed.scales.maxOfOrNull { scaleActualBest(it) } ?: -2.0
             val completedScales = parsed.scales.filter { it.complete }
-            allScalesComplete = parsed.scales.isNotEmpty() && parsed.scales.all { it.complete }
-            searchScope = when {
-                allScalesComplete -> "all-scales(${parsed.scales.size}/${parsed.scales.size})"
-                completedScales.isNotEmpty() ->
-                    "staged(${completedScales.size}/${parsed.scales.size})"
-                else -> "none(${parsed.scales.size})"
-            }
+            val allScalesComplete =
+                parsed.scales.isNotEmpty() && parsed.scales.all { it.complete }
             when (parsed.status) {
                 VisionStatusCode.FOUND,
                 VisionStatusCode.TIMEOUT,
@@ -2281,8 +2125,6 @@ class FloatingWindowService : Service() {
                     if (completedScales.isNotEmpty()) {
                         if (geometryGeneration.get() != frameGeometry.generation) {
                             frameSnapshot = null
-                            strategyComplete = false
-                            searchScope = "stale-frame"
                             return finish(
                                 VisionStatusCode.INVALID_FRAME,
                                 message = "搜索期间帧几何失效"
@@ -2307,8 +2149,6 @@ class FloatingWindowService : Service() {
                                     )
                                 }
                                 if (merged.isNotEmpty()) {
-                                    bestScore = merged[4]
-                                    strategyComplete = true
                                     updateScalePreference(
                                         scaleKey,
                                         parsed,
@@ -2335,8 +2175,6 @@ class FloatingWindowService : Service() {
                                 )
                             }
                             if (selected != null) {
-                                bestScore = selected[4]
-                                strategyComplete = true
                                 updateScalePreference(
                                     scaleKey,
                                     parsed,
@@ -2352,28 +2190,24 @@ class FloatingWindowService : Service() {
                     when (parsed.status) {
                         VisionStatusCode.FOUND -> {
                             if (allScalesComplete) {
-                                strategyComplete = true
                                 scaleCache.recordCompleteMiss(scaleKey, triedCachedScale)
                                 return finish(
                                     VisionStatusCode.BELOW_THRESHOLD,
                                     message = "未命中（已完成全部候选尺度）"
                                 )
                             }
-                            strategyComplete = false
                             return finish(
                                 VisionStatusCode.SEARCH_INCOMPLETE,
                                 message = "搜索未包含完整命中"
                             )
                         }
                         VisionStatusCode.TIMEOUT -> {
-                            strategyComplete = false
                             return finish(
                                 VisionStatusCode.TIMEOUT,
                                 message = "搜索超时（未完成尺度不作命中）"
                             )
                         }
                         else -> {
-                            strategyComplete = false
                             return finish(
                                 VisionStatusCode.SEARCH_INCOMPLETE,
                                 message = "搜索未完成（未完成尺度不作命中）"
@@ -2620,7 +2454,6 @@ class FloatingWindowService : Service() {
         private const val SETTINGS_PREFS = "settings"
         private const val SPEED_PREF_KEY = "overlay_game_speed"
         private const val CONTENT_RECT_PREF_KEY = "vision_content_rect"
-        private const val VISION_DEBUG_KEY = "vision_debug"
         private const val DEFAULT_GAME_SPEED = 1.0f
         private const val MIN_INPUT_GAME_SPEED = 0.05f
         private const val MAX_INPUT_GAME_SPEED = 10.0f

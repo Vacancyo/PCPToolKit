@@ -140,22 +140,17 @@ class AutomationAccessibilityService : AccessibilityService() {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) {
                 return CaptureResult(
-                    status = CaptureStatus.TIMEOUT,
-                    requestTimeMillis = start,
-                    completeTimeMillis = SystemClock.elapsedRealtime()
+                    status = CaptureStatus.TIMEOUT
                 )
             }
             val before = runCatching { readDisplayState() }.getOrElse {
                 return CaptureResult(
                     status = CaptureStatus.FAILED,
-                    requestTimeMillis = start,
-                    completeTimeMillis = SystemClock.elapsedRealtime(),
                     message = "read display state failed: ${it.message ?: it.javaClass.simpleName}"
                 )
             }
             val slot = CaptureSlot()
             pendingSlots.add(slot)
-            val requestStart = SystemClock.elapsedRealtime()
             val requested = runCatching {
                 takeScreenshot(
                     Display.DEFAULT_DISPLAY,
@@ -184,26 +179,17 @@ class AutomationAccessibilityService : AccessibilityService() {
                             } finally {
                                 runCatching { buffer.close() }
                             }
-                            val completeTime = SystemClock.elapsedRealtime()
                             val value = if (bitmap != null) {
                                 CaptureResult(
                                     status = CaptureStatus.SUCCESS,
                                     bitmap = bitmap,
-                                    frameTimestamp = screenshot.timestamp,
-                                    requestTimeMillis = requestStart,
-                                    completeTimeMillis = completeTime,
                                     rotation = before.rotation,
                                     displayWidth = before.width,
-                                    displayHeight = before.height,
-                                    bitmapWidth = bitmap!!.width,
-                                    bitmapHeight = bitmap!!.height
+                                    displayHeight = before.height
                                 )
                             } else {
                                 CaptureResult(
                                     status = CaptureStatus.FAILED,
-                                    frameTimestamp = screenshot.timestamp,
-                                    requestTimeMillis = requestStart,
-                                    completeTimeMillis = completeTime,
                                     rotation = before.rotation,
                                     displayWidth = before.width,
                                     displayHeight = before.height,
@@ -215,13 +201,10 @@ class AutomationAccessibilityService : AccessibilityService() {
                         }
 
                         override fun onFailure(errorCode: Int) {
-                            val completeTime = SystemClock.elapsedRealtime()
                             slot.complete(
                                 CaptureResult(
                                     status = mapErrorCode(errorCode),
                                     errorCode = errorCode,
-                                    requestTimeMillis = requestStart,
-                                    completeTimeMillis = completeTime,
                                     rotation = before.rotation,
                                     displayWidth = before.width,
                                     displayHeight = before.height,
@@ -239,8 +222,6 @@ class AutomationAccessibilityService : AccessibilityService() {
                 slot.complete(
                     CaptureResult(
                         status = CaptureStatus.FAILED,
-                        requestTimeMillis = requestStart,
-                        completeTimeMillis = SystemClock.elapsedRealtime(),
                         rotation = before.rotation,
                         displayWidth = before.width,
                         displayHeight = before.height,
@@ -254,8 +235,6 @@ class AutomationAccessibilityService : AccessibilityService() {
                 Thread.currentThread().interrupt()
                 return CaptureResult(
                     status = CaptureStatus.CANCELLED,
-                    requestTimeMillis = requestStart,
-                    completeTimeMillis = SystemClock.elapsedRealtime(),
                     message = "interrupted while waiting for screenshot"
                 )
             }

@@ -84,18 +84,6 @@ data class MultiScaleOutcome(
 )
 
 /**
- * @brief 视觉调试快照（仅在调试模式启用时写入有限日志）。
- */
-data class VisionDiagnostic(
-    val requestId: Long,
-    val frameId: Long,
-    val timestampMillis: Long,
-    val status: Int,
-    val message: String = "",
-    val fields: Map<String, Any?> = emptyMap()
-)
-
-/**
  * @brief 解析 ScriptVision.searchMulti 返回的扁平结构化数组。
  */
 fun parseMultiScaleResult(raw: DoubleArray?): MultiScaleOutcome? {

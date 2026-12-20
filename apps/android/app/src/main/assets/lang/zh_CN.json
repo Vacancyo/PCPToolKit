@@ -154,8 +154,6 @@
   "settings.dev_tools": "开发者工具",
   "settings.rton_key": "RTON 密钥",
   "settings.rton_key_hint": "可以为加密的 RTON 提供密钥对其进行解密",
-  "settings.vision_debug": "视觉调试诊断",
-  "settings.vision_debug_desc": "默认关闭。开启后限额记录视觉识别 JSONL；导出调试日志时附带最近一次截图、ROI、解码模板与最佳候选区域",
   "rton.change": "更改",
   "scripts.list": "脚本列表",
   "scripts.no_scripts": "暂无脚本",
