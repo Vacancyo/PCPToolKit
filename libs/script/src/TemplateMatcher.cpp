@@ -294,6 +294,42 @@ SearchResult TemplateMatcher::findBest(
     const SearchData search = makeSearchData(region, image);
     if (search.positionsX <= 0 || search.positionsY <= 0) return result;
 
+    if (search.coarseStep == 1) {
+        size_t evalCounter = 0;
+        bool stopped = false;
+        PixelMatch best{region.left, region.top, image.width(), image.height(), -1.0};
+        bool hasBest = false;
+        for (int y = 0; y < search.positionsY; ++y) {
+            for (int x = 0; x < search.positionsX; ++x) {
+                if ((evalCounter++ & 255u) == 0 && controlStopped(control)) {
+                    stopped = true;
+                    break;
+                }
+                const double score = scoreAt(search, image, x, y);
+                if (score > result.bestScore) result.bestScore = score;
+                if (!hasBest || score > best.score) {
+                    best = PixelMatch{
+                        region.left + x,
+                        region.top + y,
+                        image.width(),
+                        image.height(),
+                        score
+                    };
+                    hasBest = true;
+                }
+            }
+            if (stopped) break;
+        }
+        if (stopped) {
+            result.complete = false;
+            result.timedOut = control && control->timedOut();
+            result.cancelled = control && control->cancelled();
+            return result;
+        }
+        if (hasBest && best.score >= threshold) result.matches.push_back(best);
+        return result;
+    }
+
     const std::vector<int> xs = axisPositions(search.positionsX, search.coarseStep);
     const std::vector<int> ys = axisPositions(search.positionsY, search.coarseStep);
     std::vector<CoarseCandidate> candidates;
@@ -320,25 +356,7 @@ SearchResult TemplateMatcher::findBest(
 
     PixelMatch best{region.left, region.top, image.width(), image.height(), -1.0};
     bool hasBest = false;
-    if (search.coarseStep == 1) {
-        if (!stopped && !candidates.empty()) {
-            const auto it = std::max_element(
-                candidates.begin(),
-                candidates.end(),
-                [](const CoarseCandidate& a, const CoarseCandidate& b) {
-                    return a.score < b.score;
-                }
-            );
-            best = PixelMatch{
-                region.left + it->x,
-                region.top + it->y,
-                image.width(),
-                image.height(),
-                it->score
-            };
-            hasBest = true;
-        }
-    } else if (!stopped && !candidates.empty()) {
+    if (!stopped && !candidates.empty()) {
         std::sort(
             candidates.begin(),
             candidates.end(),
@@ -416,6 +434,38 @@ SearchResult TemplateMatcher::findAllIn(
     const SearchData search = makeSearchData(region, image);
     if (search.positionsX <= 0 || search.positionsY <= 0) return result;
 
+    std::vector<PixelMatch> refined;
+    if (search.coarseStep == 1) {
+        size_t evalCounter = 0;
+        bool stopped = false;
+        for (int y = 0; y < search.positionsY; ++y) {
+            for (int x = 0; x < search.positionsX; ++x) {
+                if ((evalCounter++ & 255u) == 0 && controlStopped(control)) {
+                    stopped = true;
+                    break;
+                }
+                const double score = scoreAt(search, image, x, y);
+                if (score > result.bestScore) result.bestScore = score;
+                if (score >= threshold) {
+                    refined.push_back(PixelMatch{
+                        region.left + x,
+                        region.top + y,
+                        image.width(),
+                        image.height(),
+                        score
+                    });
+                }
+            }
+            if (stopped) break;
+        }
+        if (stopped) {
+            result.complete = false;
+            result.timedOut = control && control->timedOut();
+            result.cancelled = control && control->cancelled();
+            result.matches.clear();
+            return result;
+        }
+    } else {
     const std::vector<int> xs = axisPositions(search.positionsX, search.coarseStep);
     const std::vector<int> ys = axisPositions(search.positionsY, search.coarseStep);
     std::vector<CoarseCandidate> coarse;
@@ -448,19 +498,6 @@ SearchResult TemplateMatcher::findAllIn(
         [](const CoarseCandidate& a, const CoarseCandidate& b) { return a.score > b.score; }
     );
 
-    std::vector<PixelMatch> refined;
-    if (search.coarseStep == 1) {
-        for (const CoarseCandidate& candidate : coarse) {
-            if (candidate.score < threshold) break;
-            refined.push_back(PixelMatch{
-                region.left + candidate.x,
-                region.top + candidate.y,
-                image.width(),
-                image.height(),
-                candidate.score
-            });
-        }
-    } else {
         const size_t poolLimit = std::max<size_t>(
             kMaxRefineCandidates,
             std::min<size_t>(1024, maxResults * 16)
