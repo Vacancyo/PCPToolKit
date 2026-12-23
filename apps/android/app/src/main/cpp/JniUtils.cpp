@@ -90,4 +90,27 @@ std::vector<std::string> toVector(JNIEnv* env, jobjectArray arr) {
     return v;
 }
 
+jmethodID findProgressMethod(JNIEnv* env, jobject listener) {
+    jclass cls = env->GetObjectClass(listener);
+    jmethodID mid = env->GetMethodID(cls, "onProgress", "(IIZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    env->DeleteLocalRef(cls);
+    return mid;
+}
+
+void notifyProgress(JNIEnv* env, jobject listener, jmethodID method,
+                    jint done, jint total, bool ok, bool flag,
+                    const std::string& input, const std::string& output,
+                    const std::string& message) {
+    if (env->ExceptionCheck()) return;  // 回调已抛异常，不用再继续回调
+    if (env->PushLocalFrame(4) < 0) return;
+    jstring in = toJString(env, input);
+    jstring out = toJString(env, output);
+    jstring msg = toJString(env, message);
+    if (!env->ExceptionCheck()) {
+        env->CallVoidMethod(listener, method, done, total,
+                            ok ? JNI_TRUE : JNI_FALSE, flag ? JNI_TRUE : JNI_FALSE, in, out, msg);
+    }
+    env->PopLocalFrame(nullptr);
+}
+
 }  // namespace

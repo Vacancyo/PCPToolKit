@@ -100,23 +100,6 @@ bool toPixels(
 }
 
 /**
- * @brief 把像素数组转换成 Java 的 [宽，高，像素...] 数组。
- */
-jintArray toJavaPixels(JNIEnv* env, const pcp::script::RgbaImage& image) {
-    const size_t count = image.pixels.size();
-    if (count > static_cast<size_t>(std::numeric_limits<jsize>::max() - 2)) return nullptr;
-    std::vector<jint> values(count + 2);
-    values[0] = image.width;
-    values[1] = image.height;
-    for (size_t i = 0; i < count; i++) values[i + 2] = static_cast<jint>(image.pixels[i]);
-    jintArray out = env->NewIntArray(static_cast<jsize>(values.size()));
-    if (!out) return nullptr;
-    env->SetIntArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
-    if (env->ExceptionCheck()) return nullptr;
-    return out;
-}
-
-/**
  * @brief 把数值向量复制为 Java double 数组。
  */
 jdoubleArray toJavaDoubles(JNIEnv* env, const std::vector<jdouble>& values) {
@@ -228,27 +211,6 @@ JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_
         env->SetIntArrayRegion(out, 0, 3, values);
         if (env->ExceptionCheck()) return nullptr;
         return out;
-    } catch (...) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
-        return nullptr;
-    }
-}
-
-/**
- * @brief 把模板文本按目标尺寸解码成像素数组。
- */
-JNIEXPORT jintArray JNICALL
-Java_com_pcptoolkit_app_feature_script_ScriptVision_decodeTemplateScaled(
-        JNIEnv* env, jclass, jstring text, jint width, jint height) {
-    try {
-        if (width < 0 || height < 0 || width > kMaxDimension || height > kMaxDimension) {
-            return nullptr;
-        }
-        std::string value;
-        if (!toUtf8Limited(env, text, kMaxTextChars, value)) return nullptr;
-        const pcp::script::RgbaImage image = pcp::script::decodeTemplateImage(
-            value, static_cast<int>(width), static_cast<int>(height));
-        return toJavaPixels(env, image);
     } catch (...) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         return nullptr;

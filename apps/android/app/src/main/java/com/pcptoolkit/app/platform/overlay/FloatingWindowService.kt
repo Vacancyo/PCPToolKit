@@ -88,6 +88,9 @@ import com.pcptoolkit.app.feature.script.roiOf
 import java.io.File
 import top.niunaijun.blackbox.core.env.BEnvironment
 import com.pcptoolkit.app.feature.sandbox.SandboxRepository
+import com.pcptoolkit.app.feature.sandbox.SandboxFileArea
+import com.pcptoolkit.app.feature.sandbox.SandboxFileRepository
+import com.pcptoolkit.app.core.file.isContained
 import com.pcptoolkit.app.feature.script.ScriptStore
 import com.pcptoolkit.app.feature.script.ScriptVision
 import com.pcptoolkit.app.platform.accessibility.AutomationAccessibilityService
@@ -1695,19 +1698,19 @@ class FloatingWindowService : Service() {
                 SandboxRepository.getInstalledApp()?.packageName
             }.getOrNull() ?: return null
             val roots = listOf(
-                "/data/app" to BEnvironment.getAppDir(packageName),
-                "/data/user/0" to BEnvironment.getDataDir(packageName, 0),
-                "/storage/emulated/0" to BEnvironment.getExternalDataDir(packageName, 0)
+                "/data/app" to SandboxFileArea.APK,
+                "/data/user/0" to SandboxFileArea.DATA,
+                "/storage/emulated/0" to SandboxFileArea.EXTERNAL
             )
-            for ((prefix, root) in roots) {
+            for ((prefix, area) in roots) {
                 if (path != prefix && !path.startsWith("$prefix/")) continue
                 val relative = path.removePrefix(prefix).trimStart('/')
-                val directory = runCatching { root.canonicalFile }.getOrNull() ?: return null
+                val directory = runCatching {
+                    SandboxFileRepository.rootDirectory(packageName, area).canonicalFile
+                }.getOrNull() ?: return null
                 val target = runCatching { File(directory, relative).canonicalFile }
                     .getOrNull() ?: return null
-                val inside = target.path == directory.path ||
-                    target.path.startsWith(directory.path + File.separator)
-                return if (inside) target else null
+                return if (isContained(directory, target, allowRoot = true)) target else null
             }
             return null
         }

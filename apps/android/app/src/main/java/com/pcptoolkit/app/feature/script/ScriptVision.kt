@@ -67,15 +67,6 @@ object ScriptVision {
     ): Array<String>?
 
     /**
-     * @brief 按目标尺寸解码模板文本。
-     * @param text 模板文本。
-     * @param width 目标宽度。
-     * @param height 目标高度。
-     * @return [宽，高，像素...]，失败时返回 null。
-     */
-    external fun decodeTemplateScaled(text: String, width: Int, height: Int): IntArray?
-
-    /**
      * @brief 创建原生搜索会话，用于跨线程取消正在执行的搜索。
      * @return 会话句柄，0 或负数表示失败。
      */

@@ -23,11 +23,17 @@ package com.pcptoolkit.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -38,7 +44,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pcptoolkit.app.core.file.formatFileSize
+import com.pcptoolkit.app.core.file.formatModifiedTime
 
 /**
  * @brief 文件条目的图标种类。
@@ -155,6 +164,49 @@ fun PcpCrossIcon(color: Color = MaterialTheme.colorScheme.onSurface) {
             stroke,
             StrokeCap.Round
         )
+    }
+}
+
+/**
+ * @brief 文件列表项的名称、修改时间与可选大小排布，脚本与沙箱文件列表共用。
+ * @param name 文件名。
+ * @param lastModified 修改时间戳（毫秒）。
+ * @param size 文件大小；目录传 null 时不显示大小。
+ */
+@Composable
+fun PcpFileRowContent(
+    name: String,
+    lastModified: Long,
+    size: Long?,
+    modifier: Modifier = Modifier
+) {
+    val modifiedTime = remember(lastModified) { formatModifiedTime(lastModified) }
+    Column(modifier = modifier) {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = modifiedTime,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            if (size != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = formatFileSize(size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

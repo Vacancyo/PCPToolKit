@@ -141,11 +141,9 @@ fun SandboxPage(
         }
         loading = true
         scope.launch {
-            val installed = withContext(Dispatchers.IO) {
-                SandboxRepository.getInstalledApps()
-            }
-            val primary = withContext(Dispatchers.IO) {
-                SandboxRepository.getInstalledApp()
+            val (installed, primary) = withContext(Dispatchers.IO) {
+                val apps = SandboxRepository.getInstalledApps()
+                apps to SandboxRepository.selectInstalledApp(apps)
             }
             app = primary
             secondApp = installed.firstOrNull {

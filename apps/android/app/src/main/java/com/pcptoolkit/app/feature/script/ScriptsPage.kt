@@ -21,7 +21,6 @@
 package com.pcptoolkit.app.feature.script
 
 import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,20 +80,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.pcptoolkit.app.feature.editor.ScriptTextEditorTarget
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
+import com.pcptoolkit.app.core.file.BookmarkStore
+import com.pcptoolkit.app.core.file.FileSelection
+import com.pcptoolkit.app.core.file.formatFileSize
+import com.pcptoolkit.app.core.file.formatModifiedTime
+import com.pcptoolkit.app.core.file.shareFiles
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
+import com.pcptoolkit.app.ui.PcpActionDialog
+import com.pcptoolkit.app.ui.PcpActionIcon
+import com.pcptoolkit.app.ui.PcpDialogAction
+import com.pcptoolkit.app.ui.PcpPropertiesDialog
+import com.pcptoolkit.app.ui.PcpPropertyItem
+import com.pcptoolkit.app.ui.PcpRenameDialog
 import com.pcptoolkit.app.ui.PcpCategoryTabs
 import com.pcptoolkit.app.ui.PcpColors
+import com.pcptoolkit.app.ui.PcpFileIcon
+import com.pcptoolkit.app.ui.PcpFileKind
+import com.pcptoolkit.app.ui.PcpFileRowContent
 import com.pcptoolkit.app.ui.PcpSelectableFileRow
 import com.pcptoolkit.app.ui.PcpSelectionToolBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.niunaijun.blackbox.fake.provider.FileProvider as BlackBoxFileProvider
-import java.text.SimpleDateFormat
-import java.util.ArrayList
-import java.util.Date
 import java.util.Locale
 
 private const val PRESET_DIR = "scripts"
@@ -132,11 +141,11 @@ internal fun ScriptsPage(
     var renameName by remember { mutableStateOf("") }
     var pendingExport by remember { mutableStateOf<List<ScriptEntry>?>(null) }
     var pendingProperties by remember { mutableStateOf<ScriptProperties?>(null) }
-    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selectionAnchor by remember { mutableStateOf<String?>(null) }
+    var selection by remember { mutableStateOf(FileSelection()) }
     val bookmarkPrefs = remember(context) {
         context.getSharedPreferences("script_bookmarks", Context.MODE_PRIVATE)
     }
+    val bookmarkStore = remember(bookmarkPrefs) { BookmarkStore(bookmarkPrefs) }
     var bookmarkedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     fun reportFailure(action: String, error: Throwable) {
         onToast(
@@ -146,26 +155,16 @@ internal fun ScriptsPage(
     }
 
     fun clearSelection() {
-        selectedPaths = emptySet()
-        selectionAnchor = null
+        selection = selection.clear()
     }
 
     fun bookmarkKey(): String = context.packageName
 
     fun bookmarksForCurrentDirectory(): Set<String> =
-        bookmarkPrefs.getStringSet(bookmarkKey(), emptySet())
-            .orEmpty()
-            .toSet()
+        bookmarkStore.read(bookmarkKey())
 
     fun toggleBookmark(entry: ScriptEntry) {
-        val current = bookmarksForCurrentDirectory()
-        val next = if (entry.name in current) {
-            current - entry.name
-        } else {
-            current + entry.name
-        }
-        bookmarkPrefs.edit().putStringSet(bookmarkKey(), next).apply()
-        bookmarkedPaths = next
+        bookmarkedPaths = bookmarkStore.toggle(bookmarkKey(), entry.name)
     }
 
     fun reload(showRefreshIndicator: Boolean = false) {
@@ -187,19 +186,17 @@ internal fun ScriptsPage(
                 onToast(t("scripts.read_failed"), true)
             } else {
                 val validNames = result.mapTo(mutableSetOf()) { it.name }
-                val marked = bookmarksForCurrentDirectory().intersect(validNames)
-                if (marked != bookmarksForCurrentDirectory()) {
-                    bookmarkPrefs.edit()
-                        .putStringSet(bookmarkKey(), marked)
-                        .apply()
+                val currentBookmarks = bookmarksForCurrentDirectory()
+                val marked = currentBookmarks.intersect(validNames)
+                if (marked != currentBookmarks) {
+                    bookmarkStore.write(bookmarkKey(), marked)
                 }
                 scripts = result.sortedWith(
                     compareByDescending<ScriptEntry> { it.name in marked }
                         .thenBy { it.name.lowercase(Locale.ROOT) }
                 )
                 bookmarkedPaths = marked
-                selectedPaths = selectedPaths.intersect(validNames)
-                if (selectedPaths.isEmpty()) selectionAnchor = null
+                selection = selection.reconcile(validNames)
             }
         }
     }
@@ -283,24 +280,7 @@ internal fun ScriptsPage(
             busy = false
             result.onSuccess { files ->
                 runCatching {
-                    val authority = context.packageName + ".blackbox.FileProvider"
-                    val uris = files.mapTo(ArrayList()) { file ->
-                        BlackBoxFileProvider.getUriForFile(context, authority, file)
-                    }
-                    val sendIntent = Intent(
-                        if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
-                    ).apply {
-                        type = "*/*"
-                        if (uris.size == 1) {
-                            putExtra(Intent.EXTRA_STREAM, uris.first())
-                        } else {
-                            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                        }
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(
-                        Intent.createChooser(sendIntent, t("scripts.share"))
-                    )
+                    shareFiles(context, files, t("scripts.share"))
                     clearSelection()
                 }.onFailure {
                     reportFailure(t("scripts.share_failed"), it)
@@ -355,37 +335,18 @@ internal fun ScriptsPage(
     }
 
     fun selectBySwipe(entry: ScriptEntry) {
-        if (entry.name in selectedPaths) return
-        val anchor = selectionAnchor
-        val targetIndex = scripts.indexOfFirst { it.name == entry.name }
-        val anchorIndex = scripts.indexOfFirst { it.name == anchor }
-        if (anchor != null && anchorIndex >= 0 && targetIndex >= 0) {
-            val first = minOf(anchorIndex, targetIndex)
-            val last = maxOf(anchorIndex, targetIndex)
-            selectedPaths = selectedPaths + scripts
-                .subList(first, last + 1)
-                .map { it.name }
-            selectionAnchor = null
-        } else {
-            selectedPaths = selectedPaths + entry.name
-            selectionAnchor = entry.name
-        }
+        selection = selection.swipe(entry.name, scripts.map { it.name })
     }
 
     fun handleScriptClick(entry: ScriptEntry) {
-        if (selectedPaths.isNotEmpty()) {
-            selectedPaths = if (entry.name in selectedPaths) {
-                selectedPaths - entry.name
-            } else {
-                selectedPaths + entry.name
-            }
-            selectionAnchor = entry.name.takeIf { entry.name in selectedPaths }
+        if (selection.active) {
+            selection = selection.toggle(entry.name)
         } else {
             onEditText(ScriptTextEditorTarget(entry))
         }
     }
 
-    BackHandler(enabled = selectedPaths.isNotEmpty()) {
+    BackHandler(enabled = selection.active) {
         clearSelection()
     }
 
@@ -394,50 +355,77 @@ internal fun ScriptsPage(
     }
 
     pendingAction?.let { entry ->
-        val actionEntries = if (selectedPaths.isNotEmpty() &&
-            entry.name in selectedPaths
+        val actionEntries = if (selection.active &&
+            entry.name in selection.selected
         ) {
-            scripts.filter { it.name in selectedPaths }
+            scripts.filter { it.name in selection.selected }
         } else {
             listOf(entry)
         }
-        ScriptActionDialog(
-            entries = actionEntries,
-            batchMode = selectedPaths.isNotEmpty(),
-            onDelete = {
-                pendingAction = null
-                deleteBatchMode = selectedPaths.isNotEmpty()
-                pendingDelete = actionEntries
-            },
-            onProperties = {
-                if (actionEntries.size == 1 && selectedPaths.isEmpty()) {
+        val primary = actionEntries.first()
+        val heading = if (actionEntries.size > 1) {
+            String.format(
+                Locale.getDefault(),
+                t("scripts.multi_item_name"),
+                primary.name,
+                actionEntries.size - 1
+            )
+        } else {
+            primary.name
+        }
+        PcpActionDialog(
+            title = heading,
+            onDismiss = { pendingAction = null },
+            actions = listOf(
+                PcpDialogAction(
+                    t("scripts.delete"),
+                    PcpActionIcon.DELETE,
+                    column = 0,
+                    destructive = true
+                ) {
                     pendingAction = null
-                    showProperties(actionEntries.first())
-                }
-            },
-            onExport = {
-                pendingAction = null
-                pendingExport = actionEntries
-                exportLauncher.launch(
-                    if (actionEntries.size > 1) {
-                        "PCP-scripts.zip"
-                    } else {
-                        actionEntries.first().name
+                    deleteBatchMode = selection.active
+                    pendingDelete = actionEntries
+                },
+                PcpDialogAction(
+                    t("scripts.properties"),
+                    PcpActionIcon.PROPERTIES,
+                    column = 0,
+                    enabled = actionEntries.size == 1 && !selection.active
+                ) {
+                    if (actionEntries.size == 1 && !selection.active) {
+                        pendingAction = null
+                        showProperties(actionEntries.first())
                     }
-                )
-            },
-            onRename = {
-                if (actionEntries.size == 1 && selectedPaths.isEmpty()) {
+                },
+                PcpDialogAction(t("scripts.export"), PcpActionIcon.EXPORT, column = 0) {
                     pendingAction = null
-                    pendingRename = actionEntries.first()
-                    renameName = actionEntries.first().name
+                    pendingExport = actionEntries
+                    exportLauncher.launch(
+                        if (actionEntries.size > 1) {
+                            "PCP-scripts.zip"
+                        } else {
+                            actionEntries.first().name
+                        }
+                    )
+                },
+                PcpDialogAction(
+                    t("scripts.rename"),
+                    PcpActionIcon.RENAME,
+                    column = 1,
+                    enabled = actionEntries.size == 1 && !selection.active
+                ) {
+                    if (actionEntries.size == 1 && !selection.active) {
+                        pendingAction = null
+                        pendingRename = actionEntries.first()
+                        renameName = actionEntries.first().name
+                    }
+                },
+                PcpDialogAction(t("scripts.share"), PcpActionIcon.SHARE, column = 1) {
+                    pendingAction = null
+                    shareEntries(actionEntries)
                 }
-            },
-            onShare = {
-                pendingAction = null
-                shareEntries(actionEntries)
-            },
-            onDismiss = { pendingAction = null }
+            )
         )
     }
 
@@ -458,8 +446,10 @@ internal fun ScriptsPage(
     }
 
     pendingRename?.let {
-        RenameScriptDialog(
+        PcpRenameDialog(
+            title = t("scripts.rename"),
             name = renameName,
+            hint = t("scripts.name"),
             onNameChange = { renameName = it },
             onConfirm = ::renameEntry,
             onDismiss = {
@@ -470,9 +460,20 @@ internal fun ScriptsPage(
     }
 
     pendingProperties?.let { properties ->
-        ScriptPropertiesDialog(
-            properties = properties,
-            onDismiss = { pendingProperties = null }
+        val modifiedTime = formatModifiedTime(properties.lastModified)
+        PcpPropertiesDialog(
+            title = t("scripts.properties"),
+            closeLabel = t("scripts.close"),
+            onDismiss = { pendingProperties = null },
+            items = listOf(
+                PcpPropertyItem(t("scripts.name"), properties.name),
+                PcpPropertyItem(t("scripts.type"), t("scripts.type_file")),
+                PcpPropertyItem(t("scripts.size"), formatFileSize(properties.size)),
+                PcpPropertyItem(t("scripts.modified"), modifiedTime),
+                PcpPropertyItem(t("scripts.permissions"), properties.permissions, monospace = true),
+                PcpPropertyItem(t("scripts.owner"), properties.owner),
+                PcpPropertyItem(t("scripts.group"), properties.group)
+            )
         )
     }
 
@@ -545,11 +546,11 @@ internal fun ScriptsPage(
                                 PcpSelectableFileRow(
                                     itemKey = entry.name,
                                     bookmarked = entry.name in bookmarkedPaths,
-                                    selected = entry.name in selectedPaths,
-                                    selectionMode = selectedPaths.isNotEmpty(),
+                                    selected = entry.name in selection.selected,
+                                    selectionMode = selection.active,
                                     onOpen = { handleScriptClick(entry) },
-                                    onLongPress = if (selectedPaths.isEmpty() ||
-                                        entry.name in selectedPaths
+                                    onLongPress = if (!selection.active ||
+                                        entry.name in selection.selected
                                     ) {
                                         { pendingAction = entry }
                                     } else {
@@ -558,10 +559,12 @@ internal fun ScriptsPage(
                                     onSelect = { selectBySwipe(entry) },
                                     onBookmark = { toggleBookmark(entry) }
                                 ) {
-                                    ScriptEntryIcon()
+                                    PcpFileIcon(kind = PcpFileKind.TEXT)
                                     Spacer(Modifier.width(12.dp))
-                                    ScriptEntryInfo(
-                                        entry = entry,
+                                    PcpFileRowContent(
+                                        name = entry.name,
+                                        lastModified = entry.lastModified,
+                                        size = entry.size,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -580,7 +583,7 @@ internal fun ScriptsPage(
             }
         }
 
-        if (selectedPaths.isEmpty()) {
+        if (!selection.active) {
             ScriptToolBar(
                 enabled = !busy,
                 onAdd = { importLauncher.launch(arrayOf("*/*")) },
@@ -592,15 +595,11 @@ internal fun ScriptsPage(
             PcpSelectionToolBar(
                 enabled = !busy,
                 onSelectAll = {
-                    selectedPaths = scripts.mapTo(mutableSetOf()) { it.name }
-                    selectionAnchor = null
+                    selection = selection.selectAll(scripts.map { it.name })
                 },
                 onClear = ::clearSelection,
                 onInvert = {
-                    selectedPaths = scripts
-                        .mapTo(mutableSetOf()) { it.name }
-                        .minus(selectedPaths)
-                    selectionAnchor = null
+                    selection = selection.invert(scripts.map { it.name })
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -626,41 +625,6 @@ private fun EmptyScriptsMessage(text: String) {
 }
 
 @Composable
-private fun ScriptEntryInfo(
-    entry: ScriptEntry,
-    modifier: Modifier = Modifier
-) {
-    val modifiedTime = remember(entry.lastModified) {
-        formatModifiedTime(entry.lastModified)
-    }
-    Column(modifier = modifier) {
-        Text(
-            text = entry.name,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(3.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = modifiedTime,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = formatFileSize(entry.size),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
 private fun PresetRow(
     name: String,
     enabled: Boolean,
@@ -673,7 +637,7 @@ private fun PresetRow(
             .padding(horizontal = 26.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ScriptEntryIcon()
+        PcpFileIcon(kind = PcpFileKind.TEXT)
         Spacer(Modifier.width(12.dp))
         Text(
             text = name,
@@ -688,38 +652,6 @@ private fun PresetRow(
             enabled = enabled
         ) {
             Text(t("scripts.add"))
-        }
-    }
-}
-
-@Composable
-private fun ScriptEntryIcon() {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .background(Color(0xFFDCEBFF), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.size(22.dp)) {
-            val color = Color(0xFF2563EB)
-            val stroke = 1.8.dp.toPx()
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(size.width * 0.22f, size.height * 0.1f),
-                size = Size(size.width * 0.56f, size.height * 0.8f),
-                cornerRadius = CornerRadius(2.dp.toPx()),
-                style = Stroke(stroke)
-            )
-            repeat(3) { index ->
-                val y = size.height * (0.36f + index * 0.16f)
-                drawLine(
-                    color = color,
-                    start = Offset(size.width * 0.34f, y),
-                    end = Offset(size.width * 0.66f, y),
-                    strokeWidth = stroke * 0.75f,
-                    cap = StrokeCap.Round
-                )
-            }
         }
     }
 }
@@ -776,269 +708,6 @@ private fun ScriptToolBar(
 }
 
 @Composable
-private fun ScriptActionDialog(
-    entries: List<ScriptEntry>,
-    batchMode: Boolean,
-    onDelete: () -> Unit,
-    onProperties: () -> Unit,
-    onExport: () -> Unit,
-    onRename: () -> Unit,
-    onShare: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val primary = entries.first()
-    val heading = if (entries.size > 1) {
-        String.format(
-            Locale.getDefault(),
-            t("scripts.multi_item_name"),
-            primary.name,
-            entries.size - 1
-        )
-    } else {
-        primary.name
-    }
-    val singleEditable = entries.size == 1 && !batchMode
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 480.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
-            tonalElevation = 0.dp
-        ) {
-            Column {
-                Text(
-                    text = heading,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                HorizontalDivider()
-                Row(modifier = Modifier.height(168.dp)) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        ScriptActionItem(
-                            icon = ScriptActionIcon.DELETE,
-                            text = t("scripts.delete"),
-                            onClick = onDelete,
-                            isDestructive = true
-                        )
-                        ScriptActionItem(
-                            icon = ScriptActionIcon.PROPERTIES,
-                            text = t("scripts.properties"),
-                            onClick = onProperties,
-                            enabled = singleEditable
-                        )
-                        ScriptActionItem(
-                            icon = ScriptActionIcon.EXPORT,
-                            text = t("scripts.export"),
-                            onClick = onExport
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        ScriptActionItem(
-                            icon = ScriptActionIcon.RENAME,
-                            text = t("scripts.rename"),
-                            onClick = onRename,
-                            enabled = singleEditable
-                        )
-                        ScriptActionItem(
-                            icon = ScriptActionIcon.SHARE,
-                            text = t("scripts.share"),
-                            onClick = onShare
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScriptActionItem(
-    icon: ScriptActionIcon,
-    text: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    isDestructive: Boolean = false
-) {
-    val color = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
-        isDestructive -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp)
-            .height(56.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ScriptActionGlyph(icon = icon, color = color)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = text,
-            color = color,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ScriptActionGlyph(icon: ScriptActionIcon, color: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val stroke = 1.8.dp.toPx()
-        when (icon) {
-            ScriptActionIcon.DELETE -> {
-                drawLine(
-                    color,
-                    Offset(size.width * 0.18f, size.height * 0.28f),
-                    Offset(size.width * 0.82f, size.height * 0.28f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.38f, size.height * 0.18f),
-                    Offset(size.width * 0.62f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                val body = Path().apply {
-                    moveTo(size.width * 0.27f, size.height * 0.34f)
-                    lineTo(size.width * 0.33f, size.height * 0.86f)
-                    lineTo(size.width * 0.67f, size.height * 0.86f)
-                    lineTo(size.width * 0.73f, size.height * 0.34f)
-                }
-                drawPath(body, color, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-            ScriptActionIcon.PROPERTIES -> {
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.36f,
-                    center = center,
-                    style = Stroke(stroke)
-                )
-                drawCircle(
-                    color = color,
-                    radius = stroke * 0.65f,
-                    center = Offset(size.width * 0.5f, size.height * 0.35f)
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.5f, size.height * 0.48f),
-                    Offset(size.width * 0.5f, size.height * 0.7f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-            ScriptActionIcon.EXPORT -> {
-                drawLine(
-                    color,
-                    Offset(size.width * 0.5f, size.height * 0.7f),
-                    Offset(size.width * 0.5f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.32f, size.height * 0.36f),
-                    Offset(size.width * 0.5f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.68f, size.height * 0.36f),
-                    Offset(size.width * 0.5f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.2f, size.height * 0.56f),
-                    Offset(size.width * 0.2f, size.height * 0.84f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.2f, size.height * 0.84f),
-                    Offset(size.width * 0.8f, size.height * 0.84f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.8f, size.height * 0.56f),
-                    Offset(size.width * 0.8f, size.height * 0.84f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-            ScriptActionIcon.RENAME -> {
-                val pencil = Path().apply {
-                    moveTo(size.width * 0.18f, size.height * 0.8f)
-                    lineTo(size.width * 0.25f, size.height * 0.56f)
-                    lineTo(size.width * 0.64f, size.height * 0.17f)
-                    lineTo(size.width * 0.83f, size.height * 0.36f)
-                    lineTo(size.width * 0.44f, size.height * 0.75f)
-                    close()
-                }
-                drawPath(pencil, color, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-            ScriptActionIcon.SHARE -> {
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.12f,
-                    center = Offset(size.width * 0.24f, size.height * 0.5f),
-                    style = Stroke(stroke)
-                )
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.12f,
-                    center = Offset(size.width * 0.75f, size.height * 0.25f),
-                    style = Stroke(stroke)
-                )
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.12f,
-                    center = Offset(size.width * 0.75f, size.height * 0.75f),
-                    style = Stroke(stroke)
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.35f, size.height * 0.43f),
-                    Offset(size.width * 0.64f, size.height * 0.31f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.35f, size.height * 0.57f),
-                    Offset(size.width * 0.64f, size.height * 0.69f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-    }
-}
-
-private enum class ScriptActionIcon {
-    DELETE,
-    PROPERTIES,
-    EXPORT,
-    RENAME,
-    SHARE
-}
-
-@Composable
 private fun DeleteScriptsDialog(
     entries: List<ScriptEntry>,
     batchMode: Boolean,
@@ -1071,169 +740,4 @@ private fun DeleteScriptsDialog(
         onConfirm = onConfirm,
         onDismiss = onDismiss
     )
-}
-
-@Composable
-private fun RenameScriptDialog(
-    name: String,
-    onNameChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
-            tonalElevation = 0.dp
-        ) {
-            Column {
-                Text(
-                    text = t("scripts.rename"),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                HorizontalDivider()
-                PcpTextField(
-                    value = name,
-                    onValueChange = onNameChange,
-                    hint = t("scripts.name"),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
-                )
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(t("common.cancel"), color = Color(0xFF2563EB))
-                    }
-                    TextButton(
-                        onClick = onConfirm,
-                        enabled = name.isNotBlank()
-                    ) {
-                        Text(
-                            text = t("common.confirm"),
-                            color = if (name.isNotBlank()) {
-                                Color(0xFF2563EB)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScriptPropertiesDialog(
-    properties: ScriptProperties,
-    onDismiss: () -> Unit
-) {
-    val modifiedTime = remember(properties.lastModified) {
-        formatModifiedTime(properties.lastModified)
-    }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 560.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
-            tonalElevation = 0.dp
-        ) {
-            Column {
-                Text(
-                    text = t("scripts.properties"),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                HorizontalDivider()
-                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    ScriptPropertyRow(t("scripts.name"), properties.name)
-                    ScriptPropertyRow(t("scripts.type"), t("scripts.type_file"))
-                    ScriptPropertyRow(t("scripts.size"), formatFileSize(properties.size))
-                    ScriptPropertyRow(t("scripts.modified"), modifiedTime)
-                    ScriptPropertyRow(
-                        t("scripts.permissions"),
-                        properties.permissions,
-                        monospace = true
-                    )
-                    ScriptPropertyRow(t("scripts.owner"), properties.owner)
-                    ScriptPropertyRow(t("scripts.group"), properties.group)
-                }
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(t("scripts.close"), color = Color(0xFF2563EB))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScriptPropertyRow(
-    label: String,
-    value: String,
-    monospace: Boolean = false
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(0.42f),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = value,
-            modifier = Modifier.weight(0.58f),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default
-            ),
-            textAlign = TextAlign.End,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-private fun formatModifiedTime(timestamp: Long): String {
-    if (timestamp <= 0L) return "—"
-    return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-        .format(Date(timestamp))
-}
-
-private fun formatFileSize(size: Long): String {
-    if (size < 1024) return "$size B"
-    val units = arrayOf("KB", "MB", "GB", "TB")
-    var value = size.toDouble()
-    var unit = -1
-    while (value >= 1024 && unit < units.lastIndex) {
-        value /= 1024.0
-        unit++
-    }
-    return "%.1f %s".format(value, units[unit])
 }

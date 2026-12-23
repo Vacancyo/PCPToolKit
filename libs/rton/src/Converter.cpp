@@ -20,7 +20,6 @@
  */
 #include "rton/Converter.h"
 
-#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <stdexcept>
@@ -30,6 +29,7 @@
 #include "rton/Crypto.h"
 #include "rton/Decoder.h"
 #include "rton/Encoder.h"
+#include "common/BatchConvert.h"
 #include "common/FileIO.h"
 #include "common/I18n.h"
 
@@ -114,15 +114,7 @@ void collect(const ConvertOptions& opt, std::vector<Task>& tasks, std::vector<Ta
         fs::path input(s);
         std::error_code ec;
         if (fs::is_directory(input, ec)) {
-            std::vector<fs::path> files;
-            if (opt.recursive) {
-                for (auto& e : fs::recursive_directory_iterator(input, ec))
-                    if (e.is_regular_file()) files.push_back(e.path());
-            } else {
-                for (auto& e : fs::directory_iterator(input, ec))
-                    if (e.is_regular_file()) files.push_back(e.path());
-            }
-            std::sort(files.begin(), files.end());
+            const std::vector<fs::path> files = pcp::common::scanSortedRegularFiles(input, opt.recursive);
             for (auto& f : files) {
                 char m = decideMode(f, opt.mode);
                 if (m) tasks.push_back({f, makeOutPath(f, input, opt, m), m});
@@ -148,32 +140,17 @@ void collect(const ConvertOptions& opt, std::vector<Task>& tasks, std::vector<Ta
 
 std::vector<TaskResult> RtonConverter::run(const ProgressFn& onProgress, const std::atomic<bool>* cancel) const {
     std::vector<Task> tasks;
-    std::vector<TaskResult> invalid, results;
+    std::vector<TaskResult> invalid;
     collect(opt_, tasks, invalid);
 
-    const int total = static_cast<int>(tasks.size() + invalid.size());
-    int done = 0;
-    auto report = [&](const TaskResult& r) {
-        results.push_back(r);
-        if (onProgress) onProgress(++done, total, r);
-    };
-
-    for (const TaskResult& r : invalid) report(r);
-
     const bool hasKey = !opt_.key.empty();
-    for (const Task& t : tasks) {
-        if (cancel && cancel->load()) break;
-        TaskResult r; r.in = t.in.u8string(); r.out = t.out.u8string();
-        try {
-            if (t.out.has_parent_path()) fs::create_directories(t.out.parent_path());
-            if (t.mode == 'd') rtonToJson(t.in.string(), t.out.string(), opt_.key, hasKey);
-            else jsonToRton(t.in.string(), t.out.string(), opt_.key, hasKey);
-            r.ok = true;
-            r.encrypted = (t.mode == 'e' && hasKey);
-        } catch (const std::exception& e) { r.message = e.what(); }
-        report(r);
-    }
-    return results;
+    return pcp::common::runBatch(tasks, invalid, onProgress, cancel,
+                                 [&](const Task& t, TaskResult& r) {
+                                     if (t.mode == 'd') rtonToJson(t.in.string(), t.out.string(), opt_.key, hasKey);
+                                     else jsonToRton(t.in.string(), t.out.string(), opt_.key, hasKey);
+                                     r.ok = true;
+                                     r.encrypted = (t.mode == 'e' && hasKey);
+                                 });
 }
 
 }  // namespace pcp::rton

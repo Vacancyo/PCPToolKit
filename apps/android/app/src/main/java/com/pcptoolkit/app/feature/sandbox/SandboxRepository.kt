@@ -70,13 +70,15 @@ object SandboxRepository {
     /**
      * @brief 获取沙箱中的主应用。
      */
-    fun getInstalledApp(): SandboxApp? {
-        val apps = getInstalledApps()
+    fun getInstalledApp(): SandboxApp? = selectInstalledApp(getInstalledApps())
+
+    /**
+     * @brief 从一次已扫描的应用列表快照中选择主应用，避免重复扫描。
+     */
+    fun selectInstalledApp(apps: List<SandboxApp>): SandboxApp? {
         if (apps.isEmpty()) return null
         val primaryPackage = preferences().getString(KEY_PRIMARY_PACKAGE, null)
-        return apps.firstOrNull { it.packageName == primaryPackage }
-            ?: apps.firstOrNull { canLaunch(it.packageName) }
-            ?: apps.first()
+        return selectPrimaryApp(apps, primaryPackage, ::canLaunch)
     }
 
     /**
@@ -334,4 +336,18 @@ object SandboxRepository {
     }
 
     private const val ICON_SIZE = 128
+}
+
+/**
+ * @brief 主应用选择规则：已记住的主应用优先，其次首个可启动应用，最后回退列表首项。
+ */
+internal fun selectPrimaryApp(
+    apps: List<SandboxApp>,
+    primaryPackage: String?,
+    canLaunch: (String) -> Boolean
+): SandboxApp? {
+    if (apps.isEmpty()) return null
+    return apps.firstOrNull { it.packageName == primaryPackage }
+        ?: apps.firstOrNull { canLaunch(it.packageName) }
+        ?: apps.first()
 }

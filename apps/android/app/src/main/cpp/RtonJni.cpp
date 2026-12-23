@@ -66,23 +66,13 @@ JNIEXPORT jint JNICALL Java_com_pcptoolkit_app_core_native_NativeBridge_convert(
     opt.mode = (mode == 1) ? 'd' : (mode == 2) ? 'e' : 0;
     opt.key = jni::toUtf8(env, key);
 
-    jclass cls = env->GetObjectClass(listener);
-    jmethodID mid = env->GetMethodID(cls, "onProgress", "(IIZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
-    env->DeleteLocalRef(cls);
+    jmethodID mid = jni::findProgressMethod(env, listener);
     if (!mid) return -1;  // 找不到回调方法，等待抛出 Java 异常
 
     gCancel = false;
     auto results = pcp::rton::RtonConverter(opt).run(
         [&](int done, int total, const pcp::rton::TaskResult& r) {
-            if (env->ExceptionCheck()) return;  // 回调已抛异常，不用再继续回调
-            jstring in = jni::toJString(env, r.in);
-            jstring out = jni::toJString(env, r.out);
-            jstring msg = jni::toJString(env, r.message);
-            env->CallVoidMethod(listener, mid, done, total,
-                                r.ok ? JNI_TRUE : JNI_FALSE, r.encrypted ? JNI_TRUE : JNI_FALSE, in, out, msg);
-            env->DeleteLocalRef(in);
-            env->DeleteLocalRef(out);
-            env->DeleteLocalRef(msg);
+            jni::notifyProgress(env, listener, mid, done, total, r.ok, r.encrypted, r.in, r.out, r.message);
         },
         &gCancel);
 

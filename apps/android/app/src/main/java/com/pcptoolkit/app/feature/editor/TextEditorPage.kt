@@ -58,7 +58,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -117,6 +116,7 @@ import com.pcptoolkit.app.feature.script.ScriptEntry
 import com.pcptoolkit.app.feature.script.ScriptStore
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpColors
+import com.pcptoolkit.app.ui.PcpProgressDialog
 import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpToastState
 import java.io.IOException
@@ -191,10 +191,6 @@ data class LoadedTextDocument(
     val text: String
 )
 
-private data class EditorSnapshot(
-    val value: TextFieldValue
-)
-
 /**
  * @brief 显示全局共享文本编辑器。
  */
@@ -210,8 +206,7 @@ fun TextEditorPage(
         mutableStateOf(TextFieldValue(document.text, selection = TextRange(0)))
     }
     var savedText by remember(document) { mutableStateOf(document.text) }
-    val undoStack = remember(document) { mutableStateListOf<EditorSnapshot>() }
-    val redoStack = remember(document) { mutableStateListOf<EditorSnapshot>() }
+    val history = remember(document) { EditorHistory() }
     var saving by remember { mutableStateOf(false) }
     var showCloseConfirmation by remember { mutableStateOf(false) }
     var searchVisible by remember { mutableStateOf(false) }
@@ -291,8 +286,7 @@ fun TextEditorPage(
             return
         }
         val match = matches[index]
-        undoStack.add(EditorSnapshot(value))
-        redoStack.clear()
+        history.recordBeforeEdit(value)
         val nextText = value.text.replaceRange(match.start, match.end, replaceQuery)
         value = TextFieldValue(
             text = nextText,
@@ -303,8 +297,7 @@ fun TextEditorPage(
 
     fun replaceAllMatches() {
         if (matches.isEmpty()) return
-        undoStack.add(EditorSnapshot(value))
-        redoStack.clear()
+        history.recordBeforeEdit(value)
         val nextText = buildString {
             var cursor = 0
             matches.forEach { match ->
@@ -337,19 +330,13 @@ fun TextEditorPage(
             .imePadding()
     ) {
         EditorActionBar(
-            canUndo = undoStack.isNotEmpty(),
-            canRedo = redoStack.isNotEmpty(),
+            canUndo = history.canUndo,
+            canRedo = history.canRedo,
             onUndo = {
-                if (undoStack.isNotEmpty()) {
-                    redoStack.add(EditorSnapshot(value))
-                    value = undoStack.removeAt(undoStack.lastIndex).value
-                }
+                history.undo(value)?.let { value = it }
             },
             onRedo = {
-                if (redoStack.isNotEmpty()) {
-                    undoStack.add(EditorSnapshot(value))
-                    value = redoStack.removeAt(redoStack.lastIndex).value
-                }
+                history.redo(value)?.let { value = it }
             },
             onSave = { save() },
             onSearch = {
@@ -367,8 +354,7 @@ fun TextEditorPage(
             value = value,
             onValueChange = { next ->
                 if (next.text != value.text) {
-                    undoStack.add(EditorSnapshot(value))
-                    redoStack.clear()
+                    history.recordBeforeEdit(value)
                 }
                 value = next
             },
@@ -402,7 +388,7 @@ fun TextEditorPage(
     }
 
     if (saving) {
-        SavingDialog()
+        PcpProgressDialog(t("editor.loading"))
     }
 
     if (showCloseConfirmation) {
@@ -1354,29 +1340,6 @@ private enum class EditorIcon {
     SAVE,
     SEARCH,
     CLOSE
-}
-
-@Composable
-private fun SavingDialog() {
-    Dialog(onDismissRequest = {}) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = PcpColors.Primary1,
-            tonalElevation = 0.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                Text(
-                    text = t("editor.loading"),
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            }
-        }
-    }
 }
 
 @Composable

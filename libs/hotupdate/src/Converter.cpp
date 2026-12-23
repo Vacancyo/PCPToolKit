@@ -18,12 +18,12 @@
  */
 #include "hotupdate/Converter.h"
 
-#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <stdexcept>
 #include <system_error>
 
+#include "common/BatchConvert.h"
 #include "common/FileIO.h"
 #include "common/I18n.h"
 #include "hotupdate/Base64.h"
@@ -120,15 +120,7 @@ void collect(const ConvertOptions& opt, std::vector<Task>& tasks, std::vector<Ta
         fs::path input(s);
         std::error_code ec;
         if (fs::is_directory(input, ec)) {
-            std::vector<fs::path> files;
-            if (opt.recursive) {
-                for (auto& e : fs::recursive_directory_iterator(input, ec))
-                    if (e.is_regular_file()) files.push_back(e.path());
-            } else {
-                for (auto& e : fs::directory_iterator(input, ec))
-                    if (e.is_regular_file()) files.push_back(e.path());
-            }
-            std::sort(files.begin(), files.end());
+            const std::vector<fs::path> files = pcp::common::scanSortedRegularFiles(input, opt.recursive);
             for (auto& f : files) {
                 int m = opt.mode ? opt.mode : decideMode(f);
                 if (m) tasks.push_back({f, makeOutPath(f, input, opt, m), m});
@@ -191,34 +183,15 @@ bool isHotUpdateText(const std::string& text) {
 std::vector<TaskResult> runConversion(const ConvertOptions& opt, const ProgressFn& onProgress,
                                       const std::atomic<bool>* cancel) {
     std::vector<Task> tasks;
-    std::vector<TaskResult> invalid, results;
+    std::vector<TaskResult> invalid;
     collect(opt, tasks, invalid);
 
-    const int total = static_cast<int>(tasks.size() + invalid.size());
-    int done = 0;
-    auto report = [&](const TaskResult& r) {
-        results.push_back(r);
-        if (onProgress) onProgress(++done, total, r);
-    };
-
-    for (const TaskResult& r : invalid) report(r);
-
-    for (const Task& t : tasks) {
-        if (cancel && cancel->load()) break;
-        TaskResult r;
-        r.in = t.in.u8string();
-        r.out = t.out.u8string();
-        try {
-            if (t.out.has_parent_path()) fs::create_directories(t.out.parent_path());
-            convertOne(t, opt.key);
-            r.ok = true;
-            r.encoded = t.mode == 2;
-        } catch (const std::exception& e) {
-            r.message = e.what();
-        }
-        report(r);
-    }
-    return results;
+    return pcp::common::runBatch(tasks, invalid, onProgress, cancel,
+                                 [&](const Task& t, TaskResult& r) {
+                                     convertOne(t, opt.key);
+                                     r.ok = true;
+                                     r.encoded = t.mode == 2;
+                                 });
 }
 
 }  // namespace pcp::hotupdate

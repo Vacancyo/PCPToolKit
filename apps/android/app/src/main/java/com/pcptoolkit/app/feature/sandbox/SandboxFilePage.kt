@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -90,24 +91,35 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pcptoolkit.app.feature.editor.SandboxTextEditorTarget
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
+import com.pcptoolkit.app.core.file.LatestRequestGate
+import com.pcptoolkit.app.core.file.BookmarkStore
+import com.pcptoolkit.app.core.file.FileSelection
+import com.pcptoolkit.app.core.file.formatFileSize
+import com.pcptoolkit.app.core.file.formatModifiedTime
+import com.pcptoolkit.app.core.file.shareFiles
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
+import com.pcptoolkit.app.ui.PcpActionDialog
+import com.pcptoolkit.app.ui.PcpActionIcon
+import com.pcptoolkit.app.ui.PcpDialogAction
+import com.pcptoolkit.app.ui.PcpPropertiesDialog
+import com.pcptoolkit.app.ui.PcpPropertyItem
+import com.pcptoolkit.app.ui.PcpRenameDialog
 import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpCategoryTabs
 import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpFileIcon
 import com.pcptoolkit.app.ui.PcpFileKind
+import com.pcptoolkit.app.ui.PcpFileRowContent
 import com.pcptoolkit.app.ui.PcpSelectableFileRow
 import com.pcptoolkit.app.ui.PcpSelectionToolBar
 import com.pcptoolkit.app.ui.pcpFileKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.niunaijun.blackbox.fake.provider.FileProvider as BlackBoxFileProvider
-import java.text.SimpleDateFormat
-import java.util.ArrayList
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -146,9 +158,17 @@ fun SandboxFilePage(
     val bookmarkPrefs = remember(context) {
         context.getSharedPreferences("sandbox_file_bookmarks", Context.MODE_PRIVATE)
     }
+    val bookmarkStore = remember(bookmarkPrefs) { BookmarkStore(bookmarkPrefs) }
     var bookmarkedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selectionAnchor by remember { mutableStateOf<String?>(null) }
+    var selection by remember { mutableStateOf(FileSelection()) }
+    val listGate = remember { LatestRequestGate<FileListRequest>() }
+    var listJob by remember { mutableStateOf<Job?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            listGate.invalidate()
+            listJob?.cancel()
+        }
+    }
 
     fun closeTransfer() {
         transferVisible = false
@@ -171,20 +191,10 @@ fun SandboxFilePage(
     fun bookmarksFor(
         targetArea: SandboxFileArea,
         targetPath: String
-    ): Set<String> = bookmarkPrefs
-        .getStringSet(bookmarkKey(targetArea, targetPath), emptySet())
-        .orEmpty()
-        .toSet()
+    ): Set<String> = bookmarkStore.read(bookmarkKey(targetArea, targetPath))
 
     fun toggleBookmark(entry: SandboxFileEntry): Boolean {
-        val next = if (entry.relativePath in bookmarkedPaths) {
-            bookmarkedPaths - entry.relativePath
-        } else {
-            bookmarkedPaths + entry.relativePath
-        }
-        bookmarkPrefs.edit()
-            .putStringSet(bookmarkKey(area, relativePath), next)
-            .apply()
+        val next = bookmarkStore.toggle(bookmarkKey(area, relativePath), entry.relativePath)
         bookmarkedPaths = next
         return entry.relativePath in next
     }
@@ -195,71 +205,60 @@ fun SandboxFilePage(
         entryPath: String
     ) {
         val key = bookmarkKey(targetArea, targetPath)
-        val current = bookmarkPrefs.getStringSet(key, emptySet())
-            .orEmpty()
-            .toSet()
-        if (entryPath !in current) return
-        val next = current - entryPath
-        bookmarkPrefs.edit().putStringSet(key, next).apply()
+        val next = bookmarkStore.remove(key, entryPath) ?: return
         if (targetArea == area && targetPath == relativePath) {
             bookmarkedPaths = next
         }
     }
 
     fun clearSelection() {
-        selectedPaths = emptySet()
-        selectionAnchor = null
+        selection = selection.clear()
     }
 
     fun reload(showRefreshIndicator: Boolean = false) {
-        val listArea = area
-        val listPath = relativePath
+        val request = FileListRequest(app.packageName, area, relativePath)
+        val token = listGate.begin(request)
+        listJob?.cancel()
         if (showRefreshIndicator) {
             refreshing = true
         } else {
             loading = true
         }
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val files = SandboxFileRepository.list(
-                        app.packageName,
-                        listArea,
-                        listPath
-                    )
-                    val marked = bookmarksFor(listArea, listPath)
-                    val validPaths = files.mapTo(mutableSetOf()) { it.relativePath }
-                    val pruned = marked.intersect(validPaths)
-                    if (pruned != marked) {
-                        bookmarkPrefs.edit()
-                            .putStringSet(
-                                bookmarkKey(listArea, listPath),
-                                pruned
-                            )
-                            .apply()
-                    }
-                    files.sortedWith(
-                        compareByDescending<SandboxFileEntry> {
-                            it.relativePath in pruned
-                        }.thenByDescending { it.isDirectory }
-                            .thenBy { it.name.lowercase(Locale.ROOT) }
-                    ) to pruned
+        listJob = scope.launch {
+            try {
+                val files = withContext(Dispatchers.IO) {
+                    SandboxFileRepository.list(request.packageName, request.area, request.path)
+                }
+                if (!listGate.isCurrent(token, request)) return@launch
+                // 接受结果时再读取当前收藏并 prune，避免旧请求覆盖用户期间的操作。
+                val marked = bookmarksFor(request.area, request.path)
+                val validPaths = files.mapTo(mutableSetOf()) { it.relativePath }
+                val pruned = marked.intersect(validPaths)
+                if (pruned != marked) {
+                    bookmarkPrefs.edit()
+                        .putStringSet(bookmarkKey(request.area, request.path), pruned)
+                        .apply()
+                }
+                entries = files.sortedWith(
+                    compareByDescending<SandboxFileEntry> { it.relativePath in pruned }
+                        .thenByDescending { it.isDirectory }
+                        .thenBy { it.name.lowercase(Locale.ROOT) }
+                )
+                bookmarkedPaths = pruned
+                selection = selection.reconcile(validPaths)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (!listGate.isCurrent(token, request)) return@launch
+                entries = emptyList()
+                bookmarkedPaths = emptySet()
+                reportFailure(t("sandbox.files.read_failed"), error)
+            } finally {
+                if (listGate.isCurrent(token, request)) {
+                    loading = false
+                    refreshing = false
                 }
             }
-            result.onSuccess { (loaded, marked) ->
-                entries = loaded
-                bookmarkedPaths = marked
-                val validPaths = loaded.mapTo(mutableSetOf()) { it.relativePath }
-                selectedPaths = selectedPaths.intersect(validPaths)
-                if (selectedPaths.isEmpty()) selectionAnchor = null
-            }
-                .onFailure {
-                    entries = emptyList()
-                    bookmarkedPaths = emptySet()
-                    reportFailure(t("sandbox.files.read_failed"), it)
-                }
-            loading = false
-            refreshing = false
         }
     }
 
@@ -300,33 +299,12 @@ fun SandboxFilePage(
     }
 
     fun selectBySwipe(entry: SandboxFileEntry) {
-        if (entry.relativePath in selectedPaths) return
-        val anchor = selectionAnchor
-        val targetIndex = entries.indexOfFirst { it.relativePath == entry.relativePath }
-        val anchorIndex = entries.indexOfFirst { it.relativePath == anchor }
-        if (anchor != null && anchorIndex >= 0 && targetIndex >= 0) {
-            val first = minOf(anchorIndex, targetIndex)
-            val last = maxOf(anchorIndex, targetIndex)
-            selectedPaths = selectedPaths + entries
-                .subList(first, last + 1)
-                .map { it.relativePath }
-            selectionAnchor = null
-        } else {
-            selectedPaths = selectedPaths + entry.relativePath
-            selectionAnchor = entry.relativePath
-        }
+        selection = selection.swipe(entry.relativePath, entries.map { it.relativePath })
     }
 
     fun handleEntryClick(entry: SandboxFileEntry) {
-        if (selectedPaths.isNotEmpty()) {
-            selectedPaths = if (entry.relativePath in selectedPaths) {
-                selectedPaths - entry.relativePath
-            } else {
-                selectedPaths + entry.relativePath
-            }
-            selectionAnchor = entry.relativePath.takeIf {
-                entry.relativePath in selectedPaths
-            }
+        if (selection.active) {
+            selection = selection.toggle(entry.relativePath)
             return
         }
         if (entry.isDirectory) {
@@ -349,7 +327,7 @@ fun SandboxFilePage(
                 closeTransfer()
                 reload()
             }
-            selectedPaths.isNotEmpty() -> clearSelection()
+            selection.active -> clearSelection()
             relativePath.isNotBlank() -> navigateUp()
             else -> onBack()
         }
@@ -541,24 +519,7 @@ fun SandboxFilePage(
             busy = false
             result.onSuccess { files ->
                 runCatching {
-                    val authority = context.packageName + ".blackbox.FileProvider"
-                    val uris = files.mapTo(ArrayList()) { file ->
-                        BlackBoxFileProvider.getUriForFile(context, authority, file)
-                    }
-                    val sendIntent = Intent(
-                        if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
-                    ).apply {
-                        type = "*/*"
-                        if (uris.size == 1) {
-                            putExtra(Intent.EXTRA_STREAM, uris.first())
-                        } else {
-                            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                        }
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(
-                        Intent.createChooser(sendIntent, t("sandbox.files.share"))
-                    )
+                    shareFiles(context, files, t("sandbox.files.share"))
                     clearSelection()
                 }.onFailure {
                     reportFailure(t("sandbox.files.share_failed"), it)
@@ -601,79 +562,114 @@ fun SandboxFilePage(
     }
 
     pendingAction?.let { entry ->
-        val actionEntries = if (selectedPaths.isNotEmpty() &&
-            entry.relativePath in selectedPaths
+        val actionEntries = if (selection.active &&
+            entry.relativePath in selection.selected
         ) {
-            entries.filter { it.relativePath in selectedPaths }
+            entries.filter { it.relativePath in selection.selected }
         } else {
             listOf(entry)
         }
-        FileActionDialog(
-            entries = actionEntries,
-            batchMode = selectedPaths.isNotEmpty(),
-            onCopy = {
-                pendingAction = null
-                transferRequest = FileTransferRequest(
-                    entries = actionEntries,
-                    batchMode = selectedPaths.isNotEmpty(),
-                    sourceArea = area,
-                    sourcePath = relativePath,
-                    mode = FileTransferMode.COPY
-                )
-                transferVisible = true
-            },
-            onMove = {
-                pendingAction = null
-                transferRequest = FileTransferRequest(
-                    entries = actionEntries,
-                    batchMode = selectedPaths.isNotEmpty(),
-                    sourceArea = area,
-                    sourcePath = relativePath,
-                    mode = FileTransferMode.MOVE
-                )
-                transferVisible = true
-            },
-            onExport = {
-                pendingAction = null
-                pendingExport = actionEntries
-                exportLauncher.launch(
-                    if (actionEntries.size > 1) {
-                        "PCP-export.zip"
-                    } else {
-                        val target = actionEntries.first()
-                        if (target.isDirectory) "${target.name}.zip" else target.name
+        val primary = actionEntries.first()
+        val heading = if (actionEntries.size > 1) {
+            String.format(
+                Locale.getDefault(),
+                t("sandbox.files.multi_item_name"),
+                primary.name,
+                actionEntries.size - 1
+            )
+        } else {
+            primary.name
+        }
+        val singleEditable = actionEntries.size == 1 && !selection.active
+        PcpActionDialog(
+            title = heading,
+            onDismiss = { pendingAction = null },
+            actions = listOf(
+                PcpDialogAction(t("sandbox.files.copy"), PcpActionIcon.COPY, column = 0) {
+                    pendingAction = null
+                    transferRequest = FileTransferRequest(
+                        entries = actionEntries,
+                        batchMode = selection.active,
+                        sourceArea = area,
+                        sourcePath = relativePath,
+                        mode = FileTransferMode.COPY
+                    )
+                    transferVisible = true
+                },
+                PcpDialogAction(
+                    t("sandbox.files.delete"),
+                    PcpActionIcon.DELETE,
+                    column = 0,
+                    destructive = true
+                ) {
+                    pendingAction = null
+                    deleteBatchMode = selection.active
+                    pendingDelete = actionEntries
+                },
+                PcpDialogAction(
+                    t("sandbox.files.properties"),
+                    PcpActionIcon.PROPERTIES,
+                    column = 0,
+                    enabled = singleEditable
+                ) {
+                    if (actionEntries.size == 1 && !selection.active) {
+                        pendingAction = null
+                        showProperties(actionEntries.first())
                     }
-                )
-            },
-            onProperties = {
-                if (actionEntries.size == 1 && selectedPaths.isEmpty()) {
+                },
+                PcpDialogAction(t("sandbox.files.export"), PcpActionIcon.EXPORT, column = 0) {
                     pendingAction = null
-                    showProperties(actionEntries.first())
-                }
-            },
-            onRename = {
-                if (actionEntries.size == 1 && selectedPaths.isEmpty()) {
+                    pendingExport = actionEntries
+                    exportLauncher.launch(
+                        if (actionEntries.size > 1) {
+                            "PCP-export.zip"
+                        } else {
+                            val target = actionEntries.first()
+                            if (target.isDirectory) "${target.name}.zip" else target.name
+                        }
+                    )
+                },
+                PcpDialogAction(t("sandbox.files.move"), PcpActionIcon.MOVE, column = 1) {
                     pendingAction = null
-                    pendingRename = actionEntries.first()
-                    renameName = actionEntries.first().name
+                    transferRequest = FileTransferRequest(
+                        entries = actionEntries,
+                        batchMode = selection.active,
+                        sourceArea = area,
+                        sourcePath = relativePath,
+                        mode = FileTransferMode.MOVE
+                    )
+                    transferVisible = true
+                },
+                PcpDialogAction(
+                    t("sandbox.files.rename"),
+                    PcpActionIcon.RENAME,
+                    column = 1,
+                    enabled = singleEditable
+                ) {
+                    if (actionEntries.size == 1 && !selection.active) {
+                        pendingAction = null
+                        pendingRename = actionEntries.first()
+                        renameName = actionEntries.first().name
+                    }
+                },
+                PcpDialogAction(
+                    t("sandbox.files.share"),
+                    PcpActionIcon.SHARE,
+                    column = 1,
+                    enabled = actionEntries.all { !it.isDirectory }
+                ) {
+                    pendingAction = null
+                    shareEntries(actionEntries)
                 }
-            },
-            onShare = {
-                pendingAction = null
-                shareEntries(actionEntries)
-            },
-            onDelete = {
-                pendingAction = null
-                deleteBatchMode = selectedPaths.isNotEmpty()
-                pendingDelete = actionEntries
-            },
-            onDismiss = { pendingAction = null }
+            )
         )
     }
 
     pendingRename?.let {
-        RenameEntryDialog(
+        PcpRenameDialog(
+            title = t("sandbox.files.rename"),
             name = renameName,
+            hint = t("sandbox.files.name"),
             onNameChange = { renameName = it },
             onConfirm = ::renameEntry,
             onDismiss = {
@@ -684,9 +680,29 @@ fun SandboxFilePage(
     }
 
     pendingProperties?.let { properties ->
-        PropertiesDialog(
-            properties = properties,
-            onDismiss = { pendingProperties = null }
+        val modifiedTime = formatModifiedTime(properties.lastModified)
+        PcpPropertiesDialog(
+            title = t("sandbox.files.properties"),
+            closeLabel = t("sandbox.files.close"),
+            onDismiss = { pendingProperties = null },
+            items = listOf(
+                PcpPropertyItem(t("sandbox.files.name"), properties.name),
+                PcpPropertyItem(
+                    t("sandbox.files.type"),
+                    t(
+                        if (properties.isDirectory) "sandbox.files.folder"
+                        else "sandbox.files.file"
+                    )
+                ),
+                PcpPropertyItem(
+                    t("sandbox.files.size"),
+                    if (properties.isDirectory) "—" else formatFileSize(properties.size)
+                ),
+                PcpPropertyItem(t("sandbox.files.modified"), modifiedTime),
+                PcpPropertyItem(t("sandbox.files.permissions"), properties.permissions, monospace = true),
+                PcpPropertyItem(t("sandbox.files.owner"), properties.owner),
+                PcpPropertyItem(t("sandbox.files.group"), properties.group)
+            )
         )
     }
 
@@ -798,7 +814,7 @@ fun SandboxFilePage(
                         if (relativePath.isNotBlank()) {
                             item(key = "parent-directory") {
                                 SandboxParentRow(
-                                    enabled = selectedPaths.isEmpty(),
+                                    enabled = !selection.active,
                                     onClick = ::navigateUp
                                 )
                             }
@@ -831,11 +847,11 @@ fun SandboxFilePage(
                                 PcpSelectableFileRow(
                                     itemKey = entry.relativePath,
                                     bookmarked = entry.relativePath in bookmarkedPaths,
-                                    selected = entry.relativePath in selectedPaths,
-                                    selectionMode = selectedPaths.isNotEmpty(),
+                                    selected = entry.relativePath in selection.selected,
+                                    selectionMode = selection.active,
                                     onOpen = { handleEntryClick(entry) },
-                                    onLongPress = if (selectedPaths.isEmpty() ||
-                                        entry.relativePath in selectedPaths
+                                    onLongPress = if (!selection.active ||
+                                        entry.relativePath in selection.selected
                                     ) {
                                         { pendingAction = entry }
                                     } else {
@@ -846,8 +862,10 @@ fun SandboxFilePage(
                                 ) {
                                     FileEntryIcon(entry = entry, apkIcon = app.icon)
                                     Spacer(Modifier.width(12.dp))
-                                    FileEntryInfo(
-                                        entry = entry,
+                                    PcpFileRowContent(
+                                        name = entry.name,
+                                        lastModified = entry.lastModified,
+                                        size = if (entry.isDirectory) null else entry.size,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -859,7 +877,7 @@ fun SandboxFilePage(
             }
         }
 
-        if (selectedPaths.isEmpty()) {
+        if (!selection.active) {
             FileToolBar(
                 canGoBack = backHistory.isNotEmpty(),
                 canGoForward = forwardHistory.isNotEmpty(),
@@ -877,15 +895,11 @@ fun SandboxFilePage(
             PcpSelectionToolBar(
                 enabled = !busy,
                 onSelectAll = {
-                    selectedPaths = entries.mapTo(mutableSetOf()) { it.relativePath }
-                    selectionAnchor = null
+                    selection = selection.selectAll(entries.map { it.relativePath })
                 },
                 onClear = ::clearSelection,
                 onInvert = {
-                    selectedPaths = entries
-                        .mapTo(mutableSetOf()) { it.relativePath }
-                        .minus(selectedPaths)
-                    selectionAnchor = null
+                    selection = selection.invert(entries.map { it.relativePath })
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1014,40 +1028,47 @@ private fun FileTransferSheet(
     }
     var completedTransfers by remember(request) { mutableStateOf(0) }
     var nextTransferIndex by remember(request) { mutableStateOf(0) }
+    val targetGate = remember(request) { LatestRequestGate<FileListRequest>() }
+    var targetJob by remember(request) { mutableStateOf<Job?>(null) }
+    DisposableEffect(request) {
+        onDispose {
+            targetGate.invalidate()
+            targetJob?.cancel()
+        }
+    }
 
     fun loadTarget() {
+        val key = FileListRequest(app.packageName, targetArea, targetPath)
+        val token = targetGate.begin(key)
+        targetJob?.cancel()
         loading = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val files = SandboxFileRepository.list(
-                        app.packageName,
-                        targetArea,
-                        targetPath
-                    )
-                    val marked = bookmarksFor(targetArea, targetPath)
-                    files.sortedWith(
-                        compareByDescending<SandboxFileEntry> {
-                            it.relativePath in marked
-                        }.thenByDescending { it.isDirectory }
-                            .thenBy { it.name.lowercase(Locale.ROOT) }
-                    ) to marked
+        targetJob = scope.launch {
+            try {
+                val files = withContext(Dispatchers.IO) {
+                    SandboxFileRepository.list(key.packageName, key.area, key.path)
                 }
-            }
-            loading = false
-            result.onSuccess { (files, marked) ->
-                targetEntries = files
+                if (!targetGate.isCurrent(token, key)) return@launch
+                val marked = bookmarksFor(key.area, key.path)
+                targetEntries = files.sortedWith(
+                    compareByDescending<SandboxFileEntry> { it.relativePath in marked }
+                        .thenByDescending { it.isDirectory }
+                        .thenBy { it.name.lowercase(Locale.ROOT) }
+                )
                 targetBookmarks = marked
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (!targetGate.isCurrent(token, key)) return@launch
+                targetEntries = emptyList()
+                targetBookmarks = emptySet()
+                onToast(
+                    t("sandbox.files.read_failed") + ": " +
+                        (error.message ?: error.javaClass.simpleName),
+                    true
+                )
+            } finally {
+                if (targetGate.isCurrent(token, key)) loading = false
             }
-                .onFailure {
-                    targetEntries = emptyList()
-                    targetBookmarks = emptySet()
-                    onToast(
-                        t("sandbox.files.read_failed") + ": " +
-                            (it.message ?: it.javaClass.simpleName),
-                        true
-                    )
-                }
         }
     }
 
@@ -1289,7 +1310,7 @@ private fun FileTransferSheet(
             ) {
                 FileEntryIcon(entry = request.entry, apkIcon = app.icon)
                 Spacer(Modifier.width(12.dp))
-                FileEntryInfo(entry = request.entry, modifier = Modifier.weight(1f))
+                PcpFileRowContent(name = request.entry.name, lastModified = request.entry.lastModified, size = if (request.entry.isDirectory) null else request.entry.size, modifier = Modifier.weight(1f))
             }
 
             PcpCategoryTabs(
@@ -1422,7 +1443,7 @@ private fun FileTransferBrowserRow(
         ) {
             FileEntryIcon(entry = entry, apkIcon = apkIcon)
             Spacer(Modifier.width(12.dp))
-            FileEntryInfo(entry = entry, modifier = Modifier.weight(1f))
+            PcpFileRowContent(name = entry.name, lastModified = entry.lastModified, size = if (entry.isDirectory) null else entry.size, modifier = Modifier.weight(1f))
         }
         if (bookmarked) {
             Box(
@@ -1568,435 +1589,6 @@ private fun TransferConfirmIcon(enabled: Boolean) {
             stroke,
             StrokeCap.Round
         )
-    }
-}
-
-@Composable
-private fun FileActionDialog(
-    entries: List<SandboxFileEntry>,
-    batchMode: Boolean,
-    onCopy: () -> Unit,
-    onMove: () -> Unit,
-    onExport: () -> Unit,
-    onProperties: () -> Unit,
-    onRename: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val primary = entries.first()
-    val heading = if (entries.size > 1) {
-        String.format(
-            Locale.getDefault(),
-            t("sandbox.files.multi_item_name"),
-            primary.name,
-            entries.size - 1
-        )
-    } else {
-        primary.name
-    }
-    val singleEditable = entries.size == 1 && !batchMode
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 480.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
-            tonalElevation = 0.dp
-        ) {
-            Column {
-                Text(
-                    text = heading,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                HorizontalDivider()
-                Row(modifier = Modifier.height(224.dp)) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        DialogActionItem(
-                            icon = FileActionIcon.COPY,
-                            text = t("sandbox.files.copy"),
-                            onClick = onCopy
-                        )
-                        DialogActionItem(
-                            icon = FileActionIcon.DELETE,
-                            text = t("sandbox.files.delete"),
-                            onClick = onDelete,
-                            isDestructive = true
-                        )
-                        DialogActionItem(
-                            icon = FileActionIcon.PROPERTIES,
-                            text = t("sandbox.files.properties"),
-                            onClick = onProperties,
-                            enabled = singleEditable
-                        )
-                        DialogActionItem(
-                            icon = FileActionIcon.EXPORT,
-                            text = t("sandbox.files.export"),
-                            onClick = onExport
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        DialogActionItem(
-                            icon = FileActionIcon.MOVE,
-                            text = t("sandbox.files.move"),
-                            onClick = onMove
-                        )
-                        DialogActionItem(
-                            icon = FileActionIcon.RENAME,
-                            text = t("sandbox.files.rename"),
-                            onClick = onRename,
-                            enabled = singleEditable
-                        )
-                        DialogActionItem(
-                            icon = FileActionIcon.SHARE,
-                            text = t("sandbox.files.share"),
-                            enabled = entries.all { !it.isDirectory },
-                            onClick = onShare
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DialogActionItem(
-    icon: FileActionIcon,
-    text: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    isDestructive: Boolean = false
-) {
-    val color = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
-        isDestructive -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp)
-            .height(56.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FileActionGlyph(icon = icon, color = color)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = text,
-            color = color,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun FileActionGlyph(icon: FileActionIcon, color: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val stroke = 1.8.dp.toPx()
-        when (icon) {
-            FileActionIcon.COPY -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(size.width * 0.16f, size.height * 0.2f),
-                    size = Size(size.width * 0.48f, size.height * 0.66f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = Stroke(stroke)
-                )
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(size.width * 0.36f, size.height * 0.08f),
-                    size = Size(size.width * 0.48f, size.height * 0.66f),
-                    cornerRadius = CornerRadius(2.dp.toPx()),
-                    style = Stroke(stroke)
-                )
-            }
-            FileActionIcon.DELETE -> {
-                drawLine(
-                    color,
-                    Offset(size.width * 0.18f, size.height * 0.28f),
-                    Offset(size.width * 0.82f, size.height * 0.28f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.38f, size.height * 0.18f),
-                    Offset(size.width * 0.62f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.38f, size.height * 0.18f),
-                    Offset(size.width * 0.38f, size.height * 0.28f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.62f, size.height * 0.18f),
-                    Offset(size.width * 0.62f, size.height * 0.28f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                val body = Path().apply {
-                    moveTo(size.width * 0.27f, size.height * 0.34f)
-                    lineTo(size.width * 0.33f, size.height * 0.86f)
-                    lineTo(size.width * 0.67f, size.height * 0.86f)
-                    lineTo(size.width * 0.73f, size.height * 0.34f)
-                }
-                drawPath(body, color, style = Stroke(stroke, cap = StrokeCap.Round))
-                drawLine(
-                    color,
-                    Offset(size.width * 0.43f, size.height * 0.43f),
-                    Offset(size.width * 0.45f, size.height * 0.75f),
-                    strokeWidth = stroke * 0.7f,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.57f, size.height * 0.43f),
-                    Offset(size.width * 0.55f, size.height * 0.75f),
-                    strokeWidth = stroke * 0.7f,
-                    cap = StrokeCap.Round
-                )
-            }
-            FileActionIcon.PROPERTIES -> {
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.36f,
-                    center = center,
-                    style = Stroke(stroke)
-                )
-                drawCircle(
-                    color = color,
-                    radius = stroke * 0.65f,
-                    center = Offset(size.width * 0.5f, size.height * 0.35f)
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.5f, size.height * 0.48f),
-                    Offset(size.width * 0.5f, size.height * 0.7f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-            FileActionIcon.EXPORT -> {
-                drawLine(
-                    color,
-                    Offset(size.width * 0.5f, size.height * 0.7f),
-                    Offset(size.width * 0.5f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.32f, size.height * 0.36f),
-                    Offset(size.width * 0.5f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.68f, size.height * 0.36f),
-                    Offset(size.width * 0.5f, size.height * 0.18f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.2f, size.height * 0.56f),
-                    Offset(size.width * 0.2f, size.height * 0.84f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.2f, size.height * 0.84f),
-                    Offset(size.width * 0.8f, size.height * 0.84f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.8f, size.height * 0.56f),
-                    Offset(size.width * 0.8f, size.height * 0.84f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-            FileActionIcon.MOVE -> {
-                drawLine(
-                    color,
-                    Offset(size.width * 0.16f, size.height * 0.2f),
-                    Offset(size.width * 0.16f, size.height * 0.8f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.26f, size.height * 0.5f),
-                    Offset(size.width * 0.8f, size.height * 0.5f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.62f, size.height * 0.32f),
-                    Offset(size.width * 0.8f, size.height * 0.5f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.62f, size.height * 0.68f),
-                    Offset(size.width * 0.8f, size.height * 0.5f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-            FileActionIcon.RENAME -> {
-                val pencil = Path().apply {
-                    moveTo(size.width * 0.18f, size.height * 0.8f)
-                    lineTo(size.width * 0.25f, size.height * 0.56f)
-                    lineTo(size.width * 0.64f, size.height * 0.17f)
-                    lineTo(size.width * 0.83f, size.height * 0.36f)
-                    lineTo(size.width * 0.44f, size.height * 0.75f)
-                    close()
-                }
-                drawPath(pencil, color, style = Stroke(stroke, cap = StrokeCap.Round))
-                drawLine(
-                    color,
-                    Offset(size.width * 0.25f, size.height * 0.56f),
-                    Offset(size.width * 0.44f, size.height * 0.75f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-            FileActionIcon.SHARE -> {
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.12f,
-                    center = Offset(size.width * 0.24f, size.height * 0.5f),
-                    style = Stroke(stroke)
-                )
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.12f,
-                    center = Offset(size.width * 0.75f, size.height * 0.25f),
-                    style = Stroke(stroke)
-                )
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.12f,
-                    center = Offset(size.width * 0.75f, size.height * 0.75f),
-                    style = Stroke(stroke)
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.35f, size.height * 0.43f),
-                    Offset(size.width * 0.64f, size.height * 0.31f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.35f, size.height * 0.57f),
-                    Offset(size.width * 0.64f, size.height * 0.69f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
-    }
-}
-
-private enum class FileActionIcon {
-    COPY,
-    DELETE,
-    PROPERTIES,
-    EXPORT,
-    MOVE,
-    RENAME,
-    SHARE
-}
-
-@Composable
-private fun PropertiesDialog(
-    properties: SandboxFileProperties,
-    onDismiss: () -> Unit
-) {
-    val modifiedTime = remember(properties.lastModified) {
-        formatModifiedTime(properties.lastModified)
-    }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 560.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
-            tonalElevation = 0.dp
-        ) {
-            Column {
-                Text(
-                    text = t("sandbox.files.properties"),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                HorizontalDivider()
-                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    PropertyRow(t("sandbox.files.name"), properties.name)
-                    PropertyRow(
-                        t("sandbox.files.type"),
-                        t(
-                            if (properties.isDirectory) "sandbox.files.folder"
-                            else "sandbox.files.file"
-                        )
-                    )
-                    PropertyRow(
-                        t("sandbox.files.size"),
-                        if (properties.isDirectory) "—"
-                        else formatFileSize(properties.size)
-                    )
-                    PropertyRow(
-                        t("sandbox.files.modified"),
-                        modifiedTime
-                    )
-                    PropertyRow(
-                        t("sandbox.files.permissions"),
-                        properties.permissions,
-                        monospace = true
-                    )
-                    PropertyRow(t("sandbox.files.owner"), properties.owner)
-                    PropertyRow(t("sandbox.files.group"), properties.group)
-                }
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = t("sandbox.files.close"),
-                            color = Color(0xFF2563EB)
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -2150,36 +1742,6 @@ private fun ConflictChoice(
 }
 
 @Composable
-private fun PropertyRow(
-    label: String,
-    value: String,
-    monospace: Boolean = false
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.weight(0.42f),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = value,
-            modifier = Modifier.weight(0.58f),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default
-            ),
-            textAlign = TextAlign.End,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
 private fun AddFileDialog(
     onNew: () -> Unit,
     onImport: () -> Unit,
@@ -2295,72 +1857,6 @@ private fun CreateEntryDialog(
                         Text(
                             text = t("common.cancel"),
                             color = Color(0xFF2563EB)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RenameEntryDialog(
-    name: String,
-    onNameChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
-            tonalElevation = 0.dp
-        ) {
-            Column {
-                Text(
-                    text = t("sandbox.files.rename"),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                HorizontalDivider()
-                PcpTextField(
-                    value = name,
-                    onValueChange = onNameChange,
-                    hint = t("sandbox.files.name"),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
-                )
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = t("common.cancel"),
-                            color = Color(0xFF2563EB)
-                        )
-                    }
-                    TextButton(
-                        onClick = onConfirm,
-                        enabled = name.isNotBlank()
-                    ) {
-                        Text(
-                            text = t("common.confirm"),
-                            color = if (name.isNotBlank()) {
-                                Color(0xFF2563EB)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            }
                         )
                     }
                 }
@@ -2546,40 +2042,6 @@ private fun SandboxParentRow(
 }
 
 @Composable
-private fun FileEntryInfo(entry: SandboxFileEntry, modifier: Modifier = Modifier) {
-    val modifiedTime = remember(entry.lastModified) {
-        formatModifiedTime(entry.lastModified)
-    }
-    Column(modifier = modifier) {
-        Text(
-            text = entry.name,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(3.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = modifiedTime,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-            if (!entry.isDirectory) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = formatFileSize(entry.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun FileEntryIcon(entry: SandboxFileEntry, apkIcon: Bitmap?) {
     val kind = entry.kind()
     if (kind == PcpFileKind.APK && apkIcon != null) {
@@ -2623,6 +2085,12 @@ private data class FileTransferRequest(
         get() = entries.first()
 }
 
+private data class FileListRequest(
+    val packageName: String,
+    val area: SandboxFileArea,
+    val path: String
+)
+
 private fun SandboxFileEntry.kind(): PcpFileKind =
     pcpFileKind(name = name, isDirectory = isDirectory, isEditableText = isEditableText)
 
@@ -2650,22 +2118,4 @@ private fun displayPath(area: SandboxFileArea, relativePath: String): String {
     } else {
         base + relativePath.trimEnd('/') + "/"
     }
-}
-
-private fun formatModifiedTime(timestamp: Long): String {
-    if (timestamp <= 0L) return "—"
-    return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-        .format(Date(timestamp))
-}
-
-private fun formatFileSize(size: Long): String {
-    if (size < 1024) return "$size B"
-    val units = arrayOf("KB", "MB", "GB", "TB")
-    var value = size.toDouble()
-    var unit = -1
-    while (value >= 1024 && unit < units.lastIndex) {
-        value /= 1024.0
-        unit++
-    }
-    return "%.1f %s".format(value, units[unit])
 }

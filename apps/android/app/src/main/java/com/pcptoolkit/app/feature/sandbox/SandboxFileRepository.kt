@@ -13,14 +13,18 @@ package com.pcptoolkit.app.feature.sandbox
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.system.Os
-import android.system.OsConstants
+import com.pcptoolkit.app.core.file.addZipTree
+import com.pcptoolkit.app.core.file.availableName
+import com.pcptoolkit.app.core.file.copyFile
+import com.pcptoolkit.app.core.file.copyStream
+import com.pcptoolkit.app.core.file.formatUnixPermissions
+import com.pcptoolkit.app.core.file.isContained
+import com.pcptoolkit.app.core.file.queryDisplayName
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.core.env.BEnvironment
 import java.io.File
 import java.io.IOException
-import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 enum class SandboxFileArea(val titleKey: String) {
@@ -53,10 +57,7 @@ data class SandboxFileEntry(
     }
 }
 
-data class SandboxFileContent(
-    val text: String,
-    val truncated: Boolean
-)
+data class SandboxFileContent(val text: String)
 
 enum class SandboxImportConflictAction {
     REPLACE,
@@ -119,7 +120,7 @@ object SandboxFileRepository {
         val file = resolve(packageName, area, relativePath)
         require(file.isFile) { "not_a_file" }
         require(file.length() <= MAX_TEXT_BYTES) { "file_too_large" }
-        return SandboxFileContent(file.readText(Charsets.UTF_8), truncated = false)
+        return SandboxFileContent(file.readText(Charsets.UTF_8))
     }
 
     fun writeText(
@@ -149,11 +150,11 @@ object SandboxFileRepository {
     ): SandboxImportCandidate {
         val directory = resolve(packageName, area, directoryPath)
         require(directory.isDirectory) { "not_a_directory" }
-        val displayName = queryDisplayName(context, source) ?: "imported_file"
+        val displayName = queryDisplayName(context.contentResolver, source) ?: "imported_file"
         val safeName = displayName.substringAfterLast('/').substringAfterLast('\\')
         require(safeName.isNotBlank() && safeName != "." && safeName != "..") { "invalid_file_name" }
         val target = File(directory, safeName)
-        ensureInside(resolveRoot(packageName, area), target)
+        ensureInside(rootDirectory(packageName, area), target)
         return SandboxImportCandidate(
             displayName = safeName,
             targetExists = target.exists()
@@ -174,7 +175,7 @@ object SandboxFileRepository {
         val safeName = displayName.substringAfterLast('/').substringAfterLast('\\')
         require(safeName.isNotBlank() && safeName != "." && safeName != "..") { "invalid_file_name" }
         var target = File(directory, safeName)
-        ensureInside(resolveRoot(packageName, area), target)
+        ensureInside(rootDirectory(packageName, area), target)
         if (target.exists()) {
             when (conflictAction) {
                 SandboxImportConflictAction.SKIP -> return null
@@ -194,16 +195,10 @@ object SandboxFileRepository {
     }
 
     private fun availableTarget(directory: File, name: String): File {
-        val dot = name.lastIndexOf('.')
-        val base = if (dot > 0) name.substring(0, dot) else name
-        val extension = if (dot > 0) name.substring(dot) else ""
-        var index = 1
-        var candidate = File(directory, "$base ($index)$extension")
-        while (candidate.exists()) {
-            index++
-            candidate = File(directory, "$base ($index)$extension")
-        }
-        return candidate
+        return File(
+            directory,
+            availableName(name, tryOriginal = false) { File(directory, it).exists() }
+        )
     }
 
     fun createEntry(
@@ -224,7 +219,7 @@ object SandboxFileRepository {
                 '\\' !in safeName
         ) { "invalid_file_name" }
         val target = File(directory, safeName)
-        ensureInside(resolveRoot(packageName, area), target)
+        ensureInside(rootDirectory(packageName, area), target)
         require(!target.exists()) { "file_exists" }
 
         stopPackageIfNeeded(packageName, area)
@@ -264,7 +259,7 @@ object SandboxFileRepository {
         ) { "invalid_file_name" }
         val parent = source.parentFile ?: throw IOException("Missing parent directory")
         val target = File(parent, safeName)
-        ensureInside(resolveRoot(packageName, area), target)
+        ensureInside(rootDirectory(packageName, area), target)
         require(
             target.canonicalPath == source.canonicalPath || !target.exists()
         ) { "file_exists" }
@@ -362,22 +357,14 @@ object SandboxFileRepository {
         output.use { destination ->
             if (sourceFile.isDirectory) {
                 ZipOutputStream(destination).use { zip ->
-                    sourceFile.walkTopDown().forEach { child ->
-                        if (child == sourceFile) return@forEach
-                        val relative = child.relativeTo(sourceFile).invariantSeparatorsPath
-                        val entryName = if (child.isDirectory) "$relative/" else relative
-                        zip.putNextEntry(ZipEntry(entryName))
-                        if (child.isFile) {
-                            child.inputStream().use { source ->
-                                source.copyTo(zip, BUFFER_SIZE)
-                            }
-                        }
-                        zip.closeEntry()
+                    zip.addZipTree(sourceFile, BUFFER_SIZE) { child ->
+                        if (child == sourceFile) null
+                        else child.relativeTo(sourceFile).invariantSeparatorsPath
                     }
                 }
             } else {
                 sourceFile.inputStream().use { source ->
-                    source.copyTo(destination, BUFFER_SIZE)
+                    copyStream(source, destination, BUFFER_SIZE)
                 }
             }
         }
@@ -402,22 +389,9 @@ object SandboxFileRepository {
                 entries.forEach { entry ->
                     val source = resolve(packageName, area, entry.relativePath)
                     require(source.exists()) { "not_found" }
-                    source.walkTopDown().forEach { child ->
+                    zip.addZipTree(source, BUFFER_SIZE) { child ->
                         val relative = child.relativeTo(source).invariantSeparatorsPath
-                        val entryName = if (relative.isEmpty()) {
-                            source.name
-                        } else {
-                            "${source.name}/$relative"
-                        }
-                        zip.putNextEntry(
-                            ZipEntry(if (child.isDirectory) "$entryName/" else entryName)
-                        )
-                        if (child.isFile) {
-                            child.inputStream().use { input ->
-                                input.copyTo(zip, BUFFER_SIZE)
-                            }
-                        }
-                        zip.closeEntry()
+                        if (relative.isEmpty()) source.name else "${source.name}/$relative"
                     }
                 }
             }
@@ -436,18 +410,11 @@ object SandboxFileRepository {
             isDirectory = file.isDirectory,
             size = if (file.isDirectory) 0L else (stat?.st_size ?: file.length()),
             lastModified = stat?.st_mtime?.times(1000L) ?: file.lastModified(),
-            permissions = stat?.st_mode?.let(::formatPermissions) ?: "---------",
+            permissions = stat?.st_mode?.let(::formatUnixPermissions) ?: "---------",
             owner = stat?.st_uid?.toString() ?: "?",
             group = stat?.st_gid?.toString() ?: "?"
         )
     }
-
-    fun prepareShareFile(
-        context: Context,
-        packageName: String,
-        area: SandboxFileArea,
-        entry: SandboxFileEntry
-    ): File = prepareShareFiles(context, packageName, area, listOf(entry)).first()
 
     fun prepareShareFiles(
         context: Context,
@@ -463,11 +430,7 @@ object SandboxFileRepository {
             val source = resolve(packageName, area, entry.relativePath)
             require(source.isFile) { "not_a_file" }
             val target = File(shareDirectory, entry.name)
-            source.inputStream().use { input ->
-                target.outputStream().use { output ->
-                    input.copyTo(output, BUFFER_SIZE)
-                }
-            }
+            copyFile(source, target, BUFFER_SIZE)
             applyImportedFilePermissions(target)
             target
         }
@@ -495,17 +458,15 @@ object SandboxFileRepository {
         }
     }
 
-    fun rootDisplayPath(packageName: String, area: SandboxFileArea): String =
-        resolveRoot(packageName, area).absolutePath
-
     private fun resolve(packageName: String, area: SandboxFileArea, relativePath: String): File {
-        val root = resolveRoot(packageName, area).canonicalFile
+        val root = rootDirectory(packageName, area).canonicalFile
         val target = File(root, relativePath).canonicalFile
         ensureInside(root, target)
         return target
     }
 
-    private fun resolveRoot(packageName: String, area: SandboxFileArea): File =
+    /** 沙箱三类虚拟区域的真实根目录映射，供文件仓库与脚本宿主共用。 */
+    fun rootDirectory(packageName: String, area: SandboxFileArea): File =
         when (area) {
             SandboxFileArea.APK -> BEnvironment.getAppDir(packageName)
             SandboxFileArea.DATA -> BEnvironment.getDataDir(packageName, USER_ID)
@@ -513,9 +474,7 @@ object SandboxFileRepository {
         }
 
     private fun ensureInside(root: File, target: File) {
-        val rootPath = root.canonicalPath
-        val targetPath = target.canonicalPath
-        require(targetPath == rootPath || targetPath.startsWith(rootPath + File.separator)) {
+        require(isContained(root, target, allowRoot = true)) {
             "path_outside_sandbox"
         }
     }
@@ -537,11 +496,7 @@ object SandboxFileRepository {
             }
             applyImportedDirectoryPermissions(target)
         } else {
-            source.inputStream().use { input ->
-                target.outputStream().use { output ->
-                    input.copyTo(output, BUFFER_SIZE)
-                }
-            }
+            copyFile(source, target, BUFFER_SIZE)
             target.setLastModified(source.lastModified())
             applyImportedFilePermissions(target)
         }
@@ -575,7 +530,7 @@ object SandboxFileRepository {
                 ?: throw IOException("Cannot open source file")
             input.use { sourceStream ->
                 temp.outputStream().use { destination ->
-                    sourceStream.copyTo(destination, BUFFER_SIZE)
+                    copyStream(sourceStream, destination, BUFFER_SIZE)
                 }
             }
             replaceWithFile(target, temp)
@@ -624,33 +579,6 @@ object SandboxFileRepository {
             directory.setReadable(true, false)
             directory.setWritable(true, false)
             directory.setExecutable(true, false)
-        }
-    }
-
-    private fun formatPermissions(mode: Int): String = buildString(9) {
-        append(if (mode and OsConstants.S_IRUSR != 0) 'r' else '-')
-        append(if (mode and OsConstants.S_IWUSR != 0) 'w' else '-')
-        append(if (mode and OsConstants.S_IXUSR != 0) 'x' else '-')
-        append(if (mode and OsConstants.S_IRGRP != 0) 'r' else '-')
-        append(if (mode and OsConstants.S_IWGRP != 0) 'w' else '-')
-        append(if (mode and OsConstants.S_IXGRP != 0) 'x' else '-')
-        append(if (mode and OsConstants.S_IROTH != 0) 'r' else '-')
-        append(if (mode and OsConstants.S_IWOTH != 0) 'w' else '-')
-        append(if (mode and OsConstants.S_IXOTH != 0) 'x' else '-')
-    }
-
-    private fun queryDisplayName(context: Context, uri: Uri): String? {
-        val cursor = context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        ) ?: return null
-        return cursor.use {
-            if (!it.moveToFirst()) return@use null
-            val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (index < 0) null else it.getString(index)
         }
     }
 

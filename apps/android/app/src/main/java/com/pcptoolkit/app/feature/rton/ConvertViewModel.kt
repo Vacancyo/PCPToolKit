@@ -28,7 +28,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -37,6 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import com.pcptoolkit.app.core.native.NativeBridge
 import com.pcptoolkit.app.core.native.ProgressListener
+import com.pcptoolkit.app.core.file.availableName
+import com.pcptoolkit.app.core.file.copyStream
+import com.pcptoolkit.app.core.file.createJobDirectory
+import com.pcptoolkit.app.core.file.queryDisplayName
 import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
@@ -299,8 +302,7 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
      * @return 显示名称，查询失败时返回空。
      */
     private fun queryName(u: Uri): String {
-        val n = resolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        val n = queryDisplayName(resolver, u)
         return n ?: u.lastPathSegment?.substringAfterLast('/') ?: "file"
     }
 
@@ -336,11 +338,13 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
         stage = Stage.COPYING
 
         thread(name = "rton-convert") {
-            val work = File(getApplication<Application>().cacheDir, "work")
+            var work: File? = null
             try {
-                work.deleteRecursively()
-                val inDir = File(work, "in").apply { mkdirs() }
-                val outDir = File(work, "out").apply { mkdirs() }
+                val base = File(getApplication<Application>().cacheDir, "conversion")
+                val job = createJobDirectory(base, if (hotUpdate) "hotupdate-" else "rton-")
+                work = job
+                val inDir = File(job, "in").apply { mkdirs() }
+                val outDir = File(job, "out").apply { mkdirs() }
                 val inputRoot = File(inDir, "input").apply { mkdirs() }
 
                 // 1. 复制到缓存；目录输入保留层级，文件输入自动处理重名。
@@ -356,7 +360,7 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
                     try {
                         dst.parentFile?.mkdirs()
                         val src = resolver.openInputStream(f.uri) ?: throw IOException("openInputStream")
-                        src.use { s -> dst.outputStream().use { o -> s.copyTo(o) } }
+                        src.use { s -> dst.outputStream().use { o -> copyStream(s, o) } }
                         if (!fromDirectory) paths.add(dst.absolutePath)
                     } catch (e: Exception) {
                         val msg = NativeBridge.translate("app.read_failed") + ": " + (e.message ?: "")
@@ -412,7 +416,7 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
                 val msg = e.message ?: e.toString()
                 ui { results.add(ResultLine(false, "", "", false, msg)); stage = Stage.DONE }
             } finally {
-                work.deleteRecursively()
+                work?.deleteRecursively()
             }
         }
     }
@@ -461,17 +465,19 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
             .split('/')
             .filter { it.isNotBlank() && it != "." && it != ".." }
         val safePath = segments.ifEmpty { listOf("file") }.joinToString("/")
-        var candidate = safePath
-        var index = 1
-        while (!used.add(candidate.lowercase())) {
-            val file = File(safePath)
-            val name = if (file.extension.isEmpty()) {
-                "${file.nameWithoutExtension}_${index++}"
-            } else {
-                "${file.nameWithoutExtension}_${index++}.${file.extension}"
-            }
-            candidate = if (file.parent.isNullOrEmpty()) name else "${file.parent}/$name"
-        }
+        val file = File(safePath)
+        val parent = file.parent
+        val name = availableName(
+            file.name,
+            tryOriginal = true,
+            exists = { candidate ->
+                val full = if (parent.isNullOrEmpty()) candidate else "$parent/$candidate"
+                full.lowercase() in used
+            },
+            format = { base, index, extension -> "${base}_$index$extension" }
+        )
+        val candidate = if (parent.isNullOrEmpty()) name else "$parent/$name"
+        used.add(candidate.lowercase())
         return candidate
     }
 }

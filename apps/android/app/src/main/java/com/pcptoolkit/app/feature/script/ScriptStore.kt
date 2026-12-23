@@ -22,12 +22,16 @@ package com.pcptoolkit.app.feature.script
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.system.Os
-import android.system.OsConstants
+import com.pcptoolkit.app.core.file.addZipFile
+import com.pcptoolkit.app.core.file.availableName
+import com.pcptoolkit.app.core.file.copyFile
+import com.pcptoolkit.app.core.file.copyStream
+import com.pcptoolkit.app.core.file.formatUnixPermissions
+import com.pcptoolkit.app.core.file.isContained
+import com.pcptoolkit.app.core.file.queryDisplayName
 import java.io.File
 import java.io.IOException
-import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import java.util.Locale
 
@@ -36,7 +40,6 @@ import java.util.Locale
  */
 data class ScriptEntry(
     val name: String,
-    val file: File,
     val size: Long,
     val lastModified: Long
 )
@@ -99,14 +102,14 @@ object ScriptStore {
      */
     fun importScript(context: Context, source: Uri): ScriptEntry {
         val directory = scriptsDirectory(context)
-        val displayName = queryDisplayName(context, source) ?: "imported"
+        val displayName = queryDisplayName(context.contentResolver, source) ?: "imported"
         val target = uniqueTarget(directory, normalizeName(displayName))
         val input = context.contentResolver.openInputStream(source)
             ?: throw IOException("Cannot open source script")
         try {
             input.use { sourceStream ->
                 target.outputStream().use { destination ->
-                    sourceStream.copyTo(destination, BUFFER_SIZE)
+                    copyStream(sourceStream, destination, BUFFER_SIZE)
                 }
             }
         } catch (error: Throwable) {
@@ -131,7 +134,7 @@ object ScriptStore {
         try {
             context.assets.open("$PRESET_DIR/$presetName").use { source ->
                 target.outputStream().use { destination ->
-                    source.copyTo(destination, BUFFER_SIZE)
+                    copyStream(source, destination, BUFFER_SIZE)
                 }
             }
         } catch (error: Throwable) {
@@ -207,7 +210,7 @@ object ScriptStore {
             ?: throw IOException("Cannot open export target")
         output.use { destination ->
             source.inputStream().use { input ->
-                input.copyTo(destination, BUFFER_SIZE)
+                copyStream(input, destination, BUFFER_SIZE)
             }
         }
     }
@@ -232,24 +235,11 @@ object ScriptStore {
                 entries.forEach { entry ->
                     val source = resolve(context, entry)
                     require(source.isFile) { "not_a_file" }
-                    zip.putNextEntry(ZipEntry(entry.name))
-                    source.inputStream().use { input ->
-                        input.copyTo(zip, BUFFER_SIZE)
-                    }
-                    zip.closeEntry()
+                    zip.addZipFile(entry.name, source, BUFFER_SIZE)
                 }
             }
         }
     }
-
-    /**
-     * @brief 准备分享用的缓存副本。
-     * @param context 应用上下文。
-     * @param entry 脚本条目。
-     * @return 可交给 FileProvider 的缓存文件。
-     */
-    fun prepareShareFile(context: Context, entry: ScriptEntry): File =
-        prepareShareFiles(context, listOf(entry)).first()
 
     /**
      * @brief 准备批量分享用的缓存副本。
@@ -262,11 +252,7 @@ object ScriptStore {
             val source = resolve(context, entry)
             require(source.isFile) { "not_a_file" }
             val target = File(shareDirectory, entry.name)
-            source.inputStream().use { input ->
-                target.outputStream().use { output ->
-                    input.copyTo(output, BUFFER_SIZE)
-                }
-            }
+            copyFile(source, target, BUFFER_SIZE)
             target
         }
     }
@@ -284,7 +270,7 @@ object ScriptStore {
             name = file.name,
             size = stat?.st_size ?: file.length(),
             lastModified = stat?.st_mtime?.times(1000L) ?: file.lastModified(),
-            permissions = stat?.st_mode?.let(::formatPermissions) ?: "---------",
+            permissions = stat?.st_mode?.let(::formatUnixPermissions) ?: "---------",
             owner = stat?.st_uid?.toString() ?: "?",
             group = stat?.st_gid?.toString() ?: "?"
         )
@@ -298,13 +284,7 @@ object ScriptStore {
      */
     private fun uniqueTarget(directory: File, name: String): File {
         val existing = directory.list()?.toSet().orEmpty()
-        if (name !in existing) return File(directory, name)
-        val dot = name.lastIndexOf('.')
-        val base = if (dot > 0) name.substring(0, dot) else name
-        val extension = if (dot > 0) name.substring(dot) else ""
-        var index = 1
-        while ("$base ($index)$extension" in existing) index++
-        return File(directory, "$base ($index)$extension")
+        return File(directory, availableName(name, tryOriginal = true) { it in existing })
     }
 
     /**
@@ -346,9 +326,7 @@ object ScriptStore {
      * @param target 目标文件。
      */
     private fun ensureInside(root: File, target: File) {
-        val rootPath = root.canonicalPath
-        val targetPath = target.canonicalPath
-        require(targetPath.startsWith(rootPath + File.separator)) { "path_outside_scripts" }
+        require(isContained(root, target, allowRoot = false)) { "path_outside_scripts" }
     }
 
     /**
@@ -358,46 +336,8 @@ object ScriptStore {
      */
     private fun toEntry(file: File): ScriptEntry = ScriptEntry(
         name = file.name,
-        file = file,
         size = file.length(),
         lastModified = file.lastModified()
     )
 
-    /**
-     * @brief 查询文件 URI 的显示名称。
-     * @param context 应用上下文。
-     * @param uri 文件 URI。
-     * @return 显示名称，查询失败时返回空。
-     */
-    private fun queryDisplayName(context: Context, uri: Uri): String? {
-        val cursor = context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        ) ?: return null
-        return cursor.use {
-            if (!it.moveToFirst()) return@use null
-            val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (index < 0) null else it.getString(index)
-        }
-    }
-
-    /**
-     * @brief 把 POSIX 模式格式化为权限文本。
-     * @param mode POSIX 模式。
-     * @return 九位权限文本。
-     */
-    private fun formatPermissions(mode: Int): String = buildString(9) {
-        append(if (mode and OsConstants.S_IRUSR != 0) 'r' else '-')
-        append(if (mode and OsConstants.S_IWUSR != 0) 'w' else '-')
-        append(if (mode and OsConstants.S_IXUSR != 0) 'x' else '-')
-        append(if (mode and OsConstants.S_IRGRP != 0) 'r' else '-')
-        append(if (mode and OsConstants.S_IWGRP != 0) 'w' else '-')
-        append(if (mode and OsConstants.S_IXGRP != 0) 'x' else '-')
-        append(if (mode and OsConstants.S_IROTH != 0) 'r' else '-')
-        append(if (mode and OsConstants.S_IWOTH != 0) 'w' else '-')
-        append(if (mode and OsConstants.S_IXOTH != 0) 'x' else '-')
-    }
 }
