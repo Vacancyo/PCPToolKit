@@ -215,11 +215,15 @@ fun SandboxPage(
                 SandboxRepository.update(context, uri, target.packageName)
             }
             updating = false
-            statusIsError = !result.success
-            statusMessage = if (result.success) {
-                t("sandbox.update_success")
+            statusIsError = false
+            statusMessage = null
+            if (result.success) {
+                onToast(t("sandbox.update_success"), false)
             } else {
-                t("sandbox.update_failed") + ": " + describeInstallError(result)
+                onToast(
+                    t("sandbox.update_failed") + ": " + describeInstallError(result),
+                    true
+                )
             }
             if (result.success) loadInstalledApp()
         }
