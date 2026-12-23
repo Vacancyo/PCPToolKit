@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpCopyIcon
+import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpCrossIcon
 import com.pcptoolkit.app.ui.PcpTextField
 import kotlinx.coroutines.Dispatchers
@@ -306,8 +307,8 @@ internal fun ImageEncodePage() {
                     .fillMaxWidth()
                     .widthIn(max = 520.dp),
                 shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 8.dp
+                color = PcpColors.Primary1,
+                tonalElevation = 0.dp
             ) {
                 Column {
                     Text(

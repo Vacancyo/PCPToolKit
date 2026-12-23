@@ -85,6 +85,7 @@ import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
 import com.pcptoolkit.app.ui.PcpCategoryTabs
+import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpSelectableFileRow
 import com.pcptoolkit.app.ui.PcpSelectionToolBar
 import kotlinx.coroutines.Dispatchers
@@ -736,8 +737,8 @@ private fun ScriptToolBar(
     }
     Surface(
         modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
+        color = PcpColors.Primary4,
+        tonalElevation = 0.dp
     ) {
         Box(
             modifier = Modifier
@@ -803,8 +804,8 @@ private fun ScriptActionDialog(
                 .fillMaxWidth()
                 .widthIn(max = 480.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -1085,8 +1086,8 @@ private fun RenameScriptDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -1149,8 +1150,8 @@ private fun ScriptPropertiesDialog(
                 .fillMaxWidth()
                 .widthIn(max = 560.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(

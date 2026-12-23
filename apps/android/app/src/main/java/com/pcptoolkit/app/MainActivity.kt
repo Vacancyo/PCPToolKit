@@ -40,6 +40,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.pcptoolkit.app.core.native.NativeBridge
 import com.pcptoolkit.app.feature.rton.ConvertViewModel
 import com.pcptoolkit.app.feature.rton.RtonPage
+import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpShell
 
 /**
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         WindowCompat.getInsetsController(window, window.decorView)
-            .isAppearanceLightStatusBars = true
+            .isAppearanceLightStatusBars = false
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
 
         // 语言文件在 assets/lang，读出后交给 C++ 注册；默认中文
@@ -96,10 +97,31 @@ val LANGS = listOf(
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(),
+        colorScheme = PcpColorScheme,
         content = content
     )
 }
+
+private val PcpColorScheme = lightColorScheme(
+    primary = PcpColors.Core1,
+    onPrimary = PcpColors.Core2,
+    primaryContainer = PcpColors.Secondary1,
+    onPrimaryContainer = PcpColors.Primary3,
+    secondary = PcpColors.Primary2,
+    onSecondary = PcpColors.Core2,
+    secondaryContainer = PcpColors.Secondary1,
+    onSecondaryContainer = PcpColors.Primary3,
+    background = PcpColors.Primary1,
+    onBackground = PcpColors.Primary3,
+    surface = PcpColors.Primary4,
+    onSurface = PcpColors.Primary3,
+    surfaceVariant = PcpColors.Primary1,
+    onSurfaceVariant = PcpColors.Secondary2,
+    surfaceTint = androidx.compose.ui.graphics.Color.Transparent,
+    outline = PcpColors.Secondary2,
+    error = PcpColors.Secondary3,
+    onError = PcpColors.Core2
+)
 
 /**
  * @brief 获取不带占位符参数的翻译文本。

@@ -94,6 +94,7 @@ import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
 import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpCategoryTabs
+import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpFileIcon
 import com.pcptoolkit.app.ui.PcpFileKind
 import com.pcptoolkit.app.ui.PcpSelectableFileRow
@@ -1446,8 +1447,8 @@ private fun CreateTransferFolderDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -1601,8 +1602,8 @@ private fun FileActionDialog(
                 .fillMaxWidth()
                 .widthIn(max = 480.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -1943,8 +1944,8 @@ private fun PropertiesDialog(
                 .fillMaxWidth()
                 .widthIn(max = 560.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -2019,8 +2020,8 @@ private fun FileConflictDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -2190,8 +2191,8 @@ private fun AddFileDialog(
                 .fillMaxWidth()
                 .widthIn(max = 480.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -2250,8 +2251,8 @@ private fun CreateEntryDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -2315,8 +2316,8 @@ private fun RenameEntryDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -2382,8 +2383,8 @@ private fun FileToolBar(
 ) {
     Surface(
         modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
+        color = PcpColors.Primary4,
+        tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier

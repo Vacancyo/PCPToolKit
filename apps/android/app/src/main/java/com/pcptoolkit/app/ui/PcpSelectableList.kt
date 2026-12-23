@@ -216,8 +216,8 @@ internal fun PcpSelectionToolBar(
 ) {
     Surface(
         modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
+        color = PcpColors.Primary4,
+        tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
@@ -263,8 +263,8 @@ internal fun PcpBatchDeleteDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(

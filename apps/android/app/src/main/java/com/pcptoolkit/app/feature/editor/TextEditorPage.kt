@@ -95,7 +95,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -117,9 +116,9 @@ import com.pcptoolkit.app.feature.sandbox.SandboxFileRepository
 import com.pcptoolkit.app.feature.script.ScriptEntry
 import com.pcptoolkit.app.feature.script.ScriptStore
 import com.pcptoolkit.app.t
+import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpTextField
 import com.pcptoolkit.app.ui.PcpToastState
-import com.pcptoolkit.app.R
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -432,7 +431,7 @@ private fun EditorActionBar(
     onSearch: () -> Unit,
     onClose: () -> Unit
 ) {
-    Surface(color = colorResource(R.color.pcp_top_bar)) {
+    Surface(color = PcpColors.Primary2) {
         Column {
             Row(
                 modifier = Modifier
@@ -533,8 +532,8 @@ private fun EditorSearchPanel(
     val disabledBlue = blue.copy(alpha = 0.35f)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp
+        color = PcpColors.Primary1,
+        tonalElevation = 0.dp
     ) {
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider()
@@ -1123,9 +1122,9 @@ private fun EditorIconButton(
     modifier: Modifier = Modifier
 ) {
     val color = if (enabled) {
-        MaterialTheme.colorScheme.onSurface
+        PcpColors.Core2
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+        PcpColors.Core2.copy(alpha = 0.4f)
     }
     IconButton(
         onClick = onClick,
@@ -1362,8 +1361,8 @@ private fun SavingDialog() {
     Dialog(onDismissRequest = {}) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
@@ -1393,8 +1392,8 @@ private fun UnsavedChangesDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(

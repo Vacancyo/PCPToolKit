@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +78,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -92,6 +94,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.StrokeCap
@@ -101,7 +104,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -112,6 +114,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
 import com.pcptoolkit.app.BuildConfig
 import com.pcptoolkit.app.LANGS
 import com.pcptoolkit.app.R
@@ -119,6 +127,7 @@ import com.pcptoolkit.app.feature.editor.LoadedTextDocument
 import com.pcptoolkit.app.feature.editor.TextEditorPage
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.feature.sandbox.SandboxApp
+import com.pcptoolkit.app.feature.sandbox.SandboxFilePage
 import com.pcptoolkit.app.feature.sandbox.SandboxPage
 import com.pcptoolkit.app.feature.script.ImageEncodePage
 import com.pcptoolkit.app.feature.script.ScriptsPage
@@ -127,8 +136,6 @@ import com.pcptoolkit.app.platform.overlay.FloatingWindowService
 import com.pcptoolkit.app.t
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.cos
-import kotlin.math.sin
 
 private val MenuHeadingColor = Color(0xFF5E5E5E)
 private val SettingsHeadingColor = Color(0xFF187BDE)
@@ -167,14 +174,15 @@ fun PcpShell(
     var moreMenuOpen by remember { mutableStateOf(false) }
     var languageOpen by remember { mutableStateOf(false) }
     var restartNoticeOpen by remember { mutableStateOf(false) }
+    var showTestDialog by remember { mutableStateOf(false) }
     var sandboxFileApp by remember { mutableStateOf<SandboxApp?>(null) }
+    var fileManagerOpen by remember { mutableStateOf(false) }
     var editorDocument by remember { mutableStateOf<LoadedTextDocument?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
     var editorLoading by remember { mutableStateOf(false) }
     val toastState = rememberPcpToastState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-
     val editorProgress by animateFloatAsState(
         targetValue = if (editorVisible) 1f else 0f,
         animationSpec = tween(280, easing = FastOutSlowInEasing),
@@ -224,6 +232,19 @@ fun PcpShell(
         scope.launch { toastState.show(text, isError) }
     }
 
+    fun openFileManager(target: SandboxApp) {
+        sandboxFileApp = target
+        fileManagerOpen = true
+    }
+
+    fun closeFileManager() {
+        fileManagerOpen = false
+        scope.launch {
+            delay(280)
+            if (!fileManagerOpen) sandboxFileApp = null
+        }
+    }
+
     fun navigateBack() {
         when {
             moreMenuOpen -> moreMenuOpen = false
@@ -232,13 +253,14 @@ fun PcpShell(
             aboutOpen -> aboutOpen = false
             settingsOpen -> settingsOpen = false
             menuOpen -> menuOpen = false
-            sandboxFileApp != null -> sandboxFileApp = null
+            sandboxFileApp != null -> closeFileManager()
             page != PcpPage.HOME -> page = PcpPage.HOME
         }
     }
     val canNavigateBack =
         moreMenuOpen || restartNoticeOpen || settingsOpen || languageOpen ||
-            aboutOpen || menuOpen || sandboxFileApp != null || page != PcpPage.HOME
+            aboutOpen || menuOpen || fileManagerOpen || sandboxFileApp != null ||
+            page != PcpPage.HOME
 
     BackHandler(enabled = canNavigateBack, onBack = ::navigateBack)
 
@@ -259,20 +281,14 @@ fun PcpShell(
                     }
                     .zIndex(1f)
             ) {
-                val fileManagerOpen = page == PcpPage.HOME && sandboxFileApp != null
                 Column(Modifier.fillMaxSize()) {
                     PcpTopBar(
-                        title = if (fileManagerOpen) t("sandbox.file_manager")
-                        else t(page.titleKey),
-                        showBack = fileManagerOpen,
-                        showHomeActions = page == PcpPage.HOME && !fileManagerOpen,
+                        title = t(page.titleKey),
+                        showBack = false,
+                        showHomeActions = page == PcpPage.HOME,
                         onMenuClick = {
-                            if (fileManagerOpen) {
-                                sandboxFileApp = null
-                            } else {
-                                moreMenuOpen = false
-                                menuOpen = !menuOpen
-                            }
+                            moreMenuOpen = false
+                            menuOpen = !menuOpen
                         },
                         onMoreClick = { moreMenuOpen = !moreMenuOpen }
                     )
@@ -280,10 +296,17 @@ fun PcpShell(
                         when (page) {
                             PcpPage.HOME -> SandboxPage(
                                 overlayEnabled = overlayEnabled,
-                                fileApp = sandboxFileApp,
-                                onFileAppChange = { sandboxFileApp = it },
                                 onEditText = ::openEditor,
-                                onToast = showToast
+                                onToast = showToast,
+                                onOpenScripts = {
+                                    page = PcpPage.SCRIPTS
+                                },
+                                onOpenLevelEditor = {
+                                    showToast(t("home.level_editor_todo"), false)
+                                },
+                                onOpenFileManager = ::openFileManager,
+                                showTestDialog = showTestDialog,
+                                onShowTestDialogChange = { showTestDialog = it }
                             )
                             PcpPage.RTON -> rtonContent()
                             PcpPage.HOT_UPDATE -> hotUpdateContent()
@@ -294,6 +317,20 @@ fun PcpShell(
                             )
                         }
                     }
+                }
+                if (moreMenuOpen) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Transparent)
+                            .clickable(
+                                interactionSource = remember {
+                                    androidx.compose.foundation.interaction.MutableInteractionSource()
+                                },
+                                indication = null
+                            ) { moreMenuOpen = false }
+                            .semantics { contentDescription = t("nav.close_menu") }
+                    )
                 }
                 AnimatedVisibility(
                     visible = moreMenuOpen,
@@ -350,7 +387,7 @@ fun PcpShell(
                 selected = page,
                 onPageClick = {
                     page = it
-                    sandboxFileApp = null
+                    if (fileManagerOpen || sandboxFileApp != null) closeFileManager()
                     menuOpen = false
                 },
                 onSettingsClick = {
@@ -359,6 +396,44 @@ fun PcpShell(
                 },
                 onBackClick = ::navigateBack
             )
+
+            AnimatedVisibility(
+                visible = fileManagerOpen,
+                enter = slideInHorizontally(
+                    animationSpec = tween(320, easing = FastOutSlowInEasing),
+                    initialOffsetX = { it }
+                ),
+                exit = slideOutHorizontally(
+                    animationSpec = tween(280, easing = FastOutSlowInEasing),
+                    targetOffsetX = { it }
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(2f)
+            ) {
+                sandboxFileApp?.let { fileApp ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
+                        Column(Modifier.fillMaxSize()) {
+                            PageTopBar(
+                                t("sandbox.file_manager"),
+                                onBack = ::closeFileManager
+                            )
+                            Box(Modifier.weight(1f)) {
+                                SandboxFilePage(
+                                    app = fileApp,
+                                    onBack = ::closeFileManager,
+                                    onEditText = ::openEditor,
+                                    onToast = showToast
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             AnimatedVisibility(
                 visible = settingsOpen,
@@ -392,6 +467,13 @@ fun PcpShell(
                             onLanguageChange(code)
                             restartNoticeOpen = true
                         }
+                    },
+                    onTestClick = {
+                        if (page != PcpPage.HOME) {
+                            page = PcpPage.HOME
+                        }
+                        if (fileManagerOpen || sandboxFileApp != null) closeFileManager()
+                        showTestDialog = true
                     },
                     onToast = showToast
                 )
@@ -472,7 +554,7 @@ private fun PcpTopBar(
     onMenuClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
-    Surface(color = colorResource(R.color.pcp_top_bar)) {
+    Surface(color = PcpColors.Primary2) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -482,6 +564,7 @@ private fun PcpTopBar(
             Text(
                 text = title,
                 modifier = Modifier.align(Alignment.Center),
+                color = PcpColors.Core2,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -499,9 +582,9 @@ private fun PcpTopBar(
                     }
             ) {
                 if (showBack) {
-                    BackIcon()
+                    BackIcon(PcpColors.Core2)
                 } else {
-                    HamburgerIcon()
+                    HamburgerIcon(PcpColors.Core2)
                 }
             }
             if (showHomeActions) {
@@ -511,10 +594,10 @@ private fun PcpTopBar(
                         .padding(end = 4.dp)
                 ) {
                     HomeActionButton(t("nav.announcement"), {}) {
-                        AnnouncementIcon()
+                        AnnouncementIcon(PcpColors.Core2)
                     }
                     HomeActionButton(t("nav.more"), onMoreClick) {
-                        MoreIcon()
+                        MoreIcon(PcpColors.Core2)
                     }
                 }
             }
@@ -557,16 +640,18 @@ private fun TopBarMenu(
 ) {
     Surface(
         modifier = Modifier.width(172.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp,
+        shape = RoundedCornerShape(percent = 5),
+        color = PcpColors.Primary1,
+        tonalElevation = 0.dp,
         shadowElevation = 10.dp
     ) {
         Column(
             Modifier.padding(6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            MenuActionRow(t("settings.title"), onSettings) { GearIcon() }
+            MenuActionRow(t("settings.title"), onSettings) {
+                GearIcon(MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             MenuActionRow(t("nav.about"), onAbout) { AboutIcon() }
             MenuActionRow(t("nav.quit"), onQuit) { QuitIcon() }
         }
@@ -621,13 +706,13 @@ private fun SideMenu(
 ) {
     Surface(
         modifier = modifier,
-        color = colorResource(R.color.pcp_top_bar),
-        tonalElevation = 4.dp
+        color = PcpColors.Primary1,
+        tonalElevation = 0.dp
     ) {
         Column(
             Modifier.fillMaxSize()
         ) {
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+            Surface(color = PcpColors.Primary2) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -643,11 +728,13 @@ private fun SideMenu(
                         Image(
                             painter = painterResource(R.drawable.pcp_logo_dark),
                             contentDescription = null,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(36.dp),
+                            colorFilter = ColorFilter.tint(PcpColors.Core2)
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = "PCPToolKit",
+                            color = PcpColors.Core2,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
@@ -655,7 +742,7 @@ private fun SideMenu(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "v${BuildConfig.VERSION_NAME}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            color = PcpColors.Core2,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1
                         )
@@ -710,13 +797,13 @@ private fun SideMenu(
                         contentDescription = t("settings.back")
                     }
                 ) {
-                    BackIcon()
+                    BackIcon(MaterialTheme.colorScheme.onSurface)
                 }
                 IconButton(
                     onClick = onSettingsClick,
                     modifier = Modifier.semantics { contentDescription = t("settings.open") }
                 ) {
-                    GearIcon()
+                    GearIcon(MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
@@ -793,6 +880,7 @@ private fun SettingsPage(
     onLanguageClick: () -> Unit,
     onLanguageDismiss: () -> Unit,
     onLanguageChange: (String) -> Unit,
+    onTestClick: () -> Unit,
     onToast: (String, Boolean) -> Unit
 ) {
     Box(
@@ -827,6 +915,9 @@ private fun SettingsPage(
                     )
                     DebugLogRow(onToast = onToast)
                     OpenSourceRow()
+                    if (BuildConfig.DEBUG) {
+                        DebugTestRow(onClick = onTestClick)
+                    }
                 }
                 Spacer(Modifier.height(18.dp))
             }
@@ -929,7 +1020,7 @@ private fun OverlaySettingRow(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Switch(
+            PcpSwitch(
                 checked = checked,
                 onCheckedChange = ::changeEnabled
             )
@@ -946,13 +1037,64 @@ private fun OverlaySettingRow(
 }
 
 /**
+ * @brief PCP 统一开关模板，设置页使用标准尺寸，主页卡片可传入 compact 缩小。
+ */
+@Composable
+internal fun PcpSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    contentDescription: String? = null
+) {
+    val colors = SwitchDefaults.colors(
+        checkedThumbColor = PcpColors.Core2,
+        checkedTrackColor = PcpColors.Core1,
+        checkedBorderColor = PcpColors.Core1,
+        checkedIconColor = PcpColors.Core1,
+        uncheckedThumbColor = PcpColors.Core2,
+        uncheckedTrackColor = PcpColors.Secondary2.copy(alpha = 0.32f),
+        uncheckedBorderColor = Color.Transparent,
+        uncheckedIconColor = PcpColors.Secondary2
+    )
+    val descriptionModifier = if (contentDescription != null) {
+        Modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        Modifier
+    }
+    if (compact) {
+        Box(
+            modifier = modifier.size(width = 40.dp, height = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier
+                    .wrapContentSize(unbounded = true, align = Alignment.Center)
+                    .scale(0.72f)
+                    .then(descriptionModifier),
+                colors = colors
+            )
+        }
+    } else {
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier.then(descriptionModifier),
+            colors = colors
+        )
+    }
+}
+
+/**
  * @brief 显示二级页面顶部栏。
  * @param title 页面标题。
  * @param onBack 返回回调。
  */
 @Composable
 private fun PageTopBar(title: String, onBack: () -> Unit) {
-    Surface(color = colorResource(R.color.pcp_top_bar)) {
+    Surface(color = PcpColors.Primary2) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -962,6 +1104,7 @@ private fun PageTopBar(title: String, onBack: () -> Unit) {
             Text(
                 text = title,
                 modifier = Modifier.align(Alignment.Center),
+                color = PcpColors.Core2,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -972,7 +1115,7 @@ private fun PageTopBar(title: String, onBack: () -> Unit) {
                     .padding(start = 8.dp)
                     .semantics { contentDescription = t("settings.back") }
             ) {
-                BackIcon()
+                BackIcon(PcpColors.Core2)
             }
         }
     }
@@ -1171,6 +1314,33 @@ private fun OpenSourceRow() {
 }
 
 /**
+ * @brief 显示 Debug 版专用的界面测试入口。
+ */
+@Composable
+private fun DebugTestRow(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = t("sandbox.test_entry"),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp)
+            )
+            Text(
+                text = t("sandbox.test_entry_hint"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp)
+            )
+        }
+    }
+}
+
+/**
  * @brief 显示语言选择对话框。
  * @param current 当前语言代码。
  * @param onSelect 语言选择回调。
@@ -1196,8 +1366,8 @@ private fun LanguagePicker(
                 .padding(horizontal = 24.dp)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -1264,8 +1434,8 @@ private fun RestartRequiredDialog(onDismiss: () -> Unit) {
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Column {
                 Text(
@@ -1309,8 +1479,8 @@ private fun EditorLoadingDialog() {
     Dialog(onDismissRequest = {}) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = PcpColors.Primary1,
+            tonalElevation = 0.dp
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
@@ -1328,36 +1498,71 @@ private fun EditorLoadingDialog() {
 }
 
 /**
- * @brief 绘制公告喇叭图标。
+ * @brief 绘制公告扩音器图标。
  */
 @Composable
-private fun AnnouncementIcon() {
-    val color = MaterialTheme.colorScheme.onSurface
+private fun AnnouncementIcon(color: Color) {
     Canvas(Modifier.size(24.dp)) {
-        val speaker = androidx.compose.ui.graphics.Path().apply {
-            moveTo(size.width * 0.12f, size.height * 0.42f)
-            lineTo(size.width * 0.34f, size.height * 0.42f)
-            lineTo(size.width * 0.54f, size.height * 0.25f)
-            lineTo(size.width * 0.54f, size.height * 0.75f)
-            lineTo(size.width * 0.34f, size.height * 0.58f)
-            lineTo(size.width * 0.12f, size.height * 0.58f)
+        val glyphSize = size.minDimension * (22f / 24f)
+        val unit = glyphSize / 21f
+        val originX = (size.width - glyphSize) / 2f
+        val originY = (size.height - glyphSize) / 2f
+
+        fun point(x: Float, y: Float) = Offset(originX + x * unit, originY + y * unit)
+        fun sizeOf(width: Float, height: Float) = Size(width * unit, height * unit)
+
+        // 左侧后盖与握柄。
+        drawRoundRect(
+            color = color,
+            topLeft = point(0f, 5f),
+            size = sizeOf(7f, 10f),
+            cornerRadius = CornerRadius(2f * unit)
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = point(4f, 14f),
+            size = sizeOf(3f, 7f),
+            cornerRadius = CornerRadius(1.5f * unit)
+        )
+
+        // 右侧扩音锥体。
+        val horn = Path().apply {
+            moveTo(point(9f, 4.4f).x, point(9f, 4.4f).y)
+            val topLeft = point(11.2f, 2.15f)
+            cubicTo(
+                point(9f, 3.4f).x, point(9f, 3.4f).y,
+                point(9.8f, 2.7f).x, point(9.8f, 2.7f).y,
+                topLeft.x, topLeft.y
+            )
+            val topRight = point(16.6f, 0.8f)
+            lineTo(topRight.x, topRight.y)
+            val rightTop = point(20f, 1.8f)
+            cubicTo(
+                point(18f, 0.4f).x, point(18f, 0.4f).y,
+                point(20f, 0.8f).x, point(20f, 0.8f).y,
+                rightTop.x, rightTop.y
+            )
+            val rightBottom = point(20f, 18.4f)
+            lineTo(rightBottom.x, rightBottom.y)
+            val bottomRight = point(17.5f, 19.5f)
+            cubicTo(
+                point(20f, 19.3f).x, point(20f, 19.3f).y,
+                point(18.8f, 19.75f).x, point(18.8f, 19.75f).y,
+                bottomRight.x, bottomRight.y
+            )
+            val bottomLeft = point(9f, 15.5f)
+            cubicTo(
+                point(14.2f, 18.7f).x, point(14.2f, 18.7f).y,
+                point(11.5f, 17.1f).x, point(11.5f, 17.1f).y,
+                bottomLeft.x, bottomLeft.y
+            )
             close()
         }
-        drawPath(speaker, color)
-        drawArc(
+        drawPath(horn, color)
+        drawCircle(
             color = color,
-            startAngle = -55f,
-            sweepAngle = 110f,
-            useCenter = false,
-            topLeft = androidx.compose.ui.geometry.Offset(
-                size.width * 0.48f,
-                size.height * 0.25f
-            ),
-            size = androidx.compose.ui.geometry.Size(
-                size.width * 0.34f,
-                size.height * 0.5f
-            ),
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+            radius = 1.2f * unit,
+            center = point(20f, 10f)
         )
     }
 }
@@ -1366,12 +1571,11 @@ private fun AnnouncementIcon() {
  * @brief 绘制竖直三点图标。
  */
 @Composable
-private fun MoreIcon() {
-    val color = MaterialTheme.colorScheme.onSurface
+private fun MoreIcon(color: Color) {
     Canvas(Modifier.size(24.dp)) {
-        val radius = 1.8.dp.toPx()
+        val radius = 2.2.dp.toPx()
         val x = size.width / 2f
-        listOf(0.26f, 0.5f, 0.74f).forEach { y ->
+        listOf(0.14f, 0.5f, 0.86f).forEach { y ->
             drawCircle(
                 color = color,
                 radius = radius,
@@ -1385,27 +1589,21 @@ private fun MoreIcon() {
  * @brief 绘制菜单图标。
  */
 @Composable
-private fun HamburgerIcon() {
-    val color = MaterialTheme.colorScheme.onSurface
+private fun HamburgerIcon(color: Color) {
     Column(
         Modifier
             .width(22.dp)
             .drawBehind {
                 val stroke = 2.dp.toPx()
-                drawLine(
-                    color = color,
-                    start = androidx.compose.ui.geometry.Offset(0f, size.height / 3f),
-                    end = androidx.compose.ui.geometry.Offset(size.width, size.height / 3f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = color,
-                    start = androidx.compose.ui.geometry.Offset(0f, size.height * 2f / 3f),
-                    end = androidx.compose.ui.geometry.Offset(size.width, size.height * 2f / 3f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
+                listOf(0.16f, 0.5f, 0.84f).forEach { y ->
+                    drawLine(
+                        color = color,
+                        start = androidx.compose.ui.geometry.Offset(0f, size.height * y),
+                        end = androidx.compose.ui.geometry.Offset(size.width, size.height * y),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
             .height(22.dp)
     ) {}
@@ -1415,8 +1613,7 @@ private fun HamburgerIcon() {
  * @brief 绘制返回图标。
  */
 @Composable
-private fun BackIcon() {
-    val color = MaterialTheme.colorScheme.onSurface
+private fun BackIcon(color: Color) {
     Canvas(Modifier.size(24.dp)) {
         val stroke = 2.dp.toPx()
         drawLine(
@@ -1511,33 +1708,28 @@ private fun Context.findActivity(): Activity? {
 }
 
 /**
- * @brief 绘制设置图标。
+ * @brief 绘制六瓣圆角齿轮设置图标。
  */
 @Composable
-private fun GearIcon() {
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun GearIcon(color: Color) {
     Canvas(Modifier.size(24.dp)) {
-        val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-        val stroke = 2.dp.toPx()
-        repeat(8) { index ->
-            val angle = Math.PI * index / 4.0
-            val inner = 9.dp.toPx()
-            val outer = 11.dp.toPx()
-            drawLine(
-                color = color,
-                start = androidx.compose.ui.geometry.Offset(
-                    center.x + (cos(angle) * inner).toFloat(),
-                    center.y + (sin(angle) * inner).toFloat()
-                ),
-                end = androidx.compose.ui.geometry.Offset(
-                    center.x + (cos(angle) * outer).toFloat(),
-                    center.y + (sin(angle) * outer).toFloat()
-                ),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
-            )
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val length = size.minDimension * 0.80f
+        val thickness = size.minDimension * 0.40f
+        listOf(30f, 90f, 150f).forEach { degrees ->
+            rotate(degrees = degrees, pivot = center) {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(center.x - length / 2f, center.y - thickness / 2f),
+                    size = Size(length, thickness),
+                    cornerRadius = CornerRadius(thickness / 2f)
+                )
+            }
         }
-        drawCircle(color, radius = 7.dp.toPx(), center = center, style = Stroke(stroke))
-        drawCircle(color, radius = 2.5.dp.toPx(), center = center)
+        drawCircle(
+            color = PcpColors.Primary1,
+            radius = size.minDimension * 0.13f,
+            center = center
+        )
     }
 }

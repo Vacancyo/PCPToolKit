@@ -6,6 +6,13 @@
  * GNU General Public License as published by the Free Software Foundation, either version 3 of the
  * License, or (at your option) any later version.
  *
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+ * even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with this program. If
+ * not, see <https://www.gnu.org/licenses/>.
+ *
  * @file SandboxPage.kt
  * @brief 主页中的单游戏沙箱仪表盘。
  */
@@ -16,7 +23,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,6 +30,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +41,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -60,48 +66,43 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pcptoolkit.app.BuildConfig
 import com.pcptoolkit.app.R
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.platform.overlay.FloatingWindowService
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
+import com.pcptoolkit.app.ui.PcpColors
+import com.pcptoolkit.app.ui.PcpSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val SANDBOX_APK_MIME_TYPES = arrayOf(
     "application/vnd.android.package-archive",
     "application/x-apk",
     "application/octet-stream"
 )
-
-/** 注意事项卡片填充色，与文件列表右滑书签的高亮完全一致。 */
-private val NoticeFill = Color(0xFFFFD54F).copy(alpha = 0.24f)
-
-/** 注意事项卡片描边色，沿用标记黄的色相但压深，1dp 已经足够醒目。 */
-private val NoticeBorder = Color(0xFFC89300)
-
-/** 注意事项卡片标题色，在浅黄底上对比度约 7:1。 */
-private val NoticeTitle = Color(0xFF6B4E00)
-
-/** 悬浮球与悬浮窗开关的品牌蓝，取自应用图标底色。 */
-private val OverlayBall = Color(0xFF4F86C6)
 
 /**
  * @brief 显示唯一沙箱游戏的主页仪表盘。
@@ -110,10 +111,13 @@ private val OverlayBall = Color(0xFF4F86C6)
 @Composable
 fun SandboxPage(
     overlayEnabled: Boolean,
-    fileApp: SandboxApp?,
-    onFileAppChange: (SandboxApp?) -> Unit,
     onEditText: (TextEditorTarget) -> Unit,
-    onToast: (String, Boolean) -> Unit
+    onToast: (String, Boolean) -> Unit,
+    onOpenScripts: () -> Unit,
+    onOpenLevelEditor: () -> Unit,
+    onOpenFileManager: (SandboxApp) -> Unit,
+    showTestDialog: Boolean,
+    onShowTestDialogChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -128,7 +132,6 @@ fun SandboxPage(
     var statusIsError by remember { mutableStateOf(false) }
     var pendingUninstall by remember { mutableStateOf<SandboxApp?>(null) }
     var previewEmpty by remember { mutableStateOf(false) }
-    var showTestDialog by remember { mutableStateOf(false) }
     var overlayRunning by remember { mutableStateOf(FloatingWindowService.isRunning()) }
 
     fun loadInstalledApp() {
@@ -334,16 +337,6 @@ fun SandboxPage(
         }
     }
 
-    fileApp?.let { selected ->
-        SandboxFilePage(
-            app = selected,
-            onBack = { onFileAppChange(null) },
-            onEditText = onEditText,
-            onToast = onToast
-        )
-        return
-    }
-
     pendingUninstall?.let { selected ->
         PcpBatchDeleteDialog(
             title = t("sandbox.uninstall_title"),
@@ -367,7 +360,7 @@ fun SandboxPage(
 
     if (BuildConfig.DEBUG && showTestDialog) {
         AlertDialog(
-            onDismissRequest = { showTestDialog = false },
+            onDismissRequest = { onShowTestDialogChange(false) },
             title = { Text(t("sandbox.test_title")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -375,7 +368,7 @@ fun SandboxPage(
                         onClick = {
                             previewEmpty = true
                             statusMessage = null
-                            showTestDialog = false
+                            onShowTestDialogChange(false)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -397,7 +390,7 @@ fun SandboxPage(
                         )
                         OutlinedButton(
                             onClick = {
-                                showTestDialog = false
+                                onShowTestDialogChange(false)
                                 launchGame(second)
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -406,7 +399,7 @@ fun SandboxPage(
                         }
                         TextButton(
                             onClick = {
-                                showTestDialog = false
+                                onShowTestDialogChange(false)
                                 pendingUninstall = second
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -422,7 +415,7 @@ fun SandboxPage(
                         TextButton(
                             onClick = {
                                 previewEmpty = false
-                                showTestDialog = false
+                                onShowTestDialogChange(false)
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -432,7 +425,7 @@ fun SandboxPage(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTestDialog = false }) {
+                TextButton(onClick = { onShowTestDialogChange(false) }) {
                     Text(t("sandbox.test_close"))
                 }
             }
@@ -445,19 +438,17 @@ fun SandboxPage(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 20.dp)
     ) {
-        Spacer(Modifier.height(10.dp))
-
         when {
-            !supported -> UnsupportedState()
+            !supported -> UnsupportedState(Modifier.weight(1f))
             loading -> Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = PcpColors.Core1)
             }
             else -> GameDashboard(
                 app = shownApp,
@@ -479,11 +470,13 @@ fun SandboxPage(
                     shownApp?.let { pendingUninstall = it }
                 },
                 onFiles = {
-                    shownApp?.let(onFileAppChange)
+                    shownApp?.let(onOpenFileManager)
                 },
                 updating = updating,
                 overlayRunning = overlayRunning,
                 onToggleOverlay = ::toggleOverlay,
+                onOpenScripts = onOpenScripts,
+                onOpenLevelEditor = onOpenLevelEditor,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -492,34 +485,23 @@ fun SandboxPage(
             Text(
                 text = message,
                 modifier = Modifier.padding(vertical = 10.dp),
-                color = if (statusIsError) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.primary,
+                color = if (statusIsError) PcpColors.Secondary3 else PcpColors.Core1,
                 style = MaterialTheme.typography.bodyMedium
             )
-        }
-        if (BuildConfig.DEBUG) {
-            Spacer(Modifier.height(4.dp))
-            OutlinedButton(
-                onClick = { showTestDialog = true },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text(t("sandbox.test_entry"))
-            }
         }
         Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun UnsupportedState() {
+private fun UnsupportedState(modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = t("sandbox.unsupported_abi"),
-            color = MaterialTheme.colorScheme.error,
+            color = PcpColors.Secondary3,
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
         )
@@ -538,275 +520,453 @@ private fun GameDashboard(
     updating: Boolean,
     overlayRunning: Boolean,
     onToggleOverlay: () -> Unit,
+    onOpenScripts: () -> Unit,
+    onOpenLevelEditor: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-    ) {
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (app == null) {
-                EmptyGameIcon(onClick = onImport)
-            } else {
-                val icon = app.icon
-                if (icon != null) {
-                    Image(
-                        bitmap = icon.asImageBitmap(),
-                        contentDescription = app.label,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(16.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                RoundedCornerShape(16.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "APK",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = app?.label ?: t("sandbox.pending_import"),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2
-                )
-                Text(
-                    text = t("sandbox.version") + " " +
-                        (app?.versionName?.takeIf { it.isNotBlank() } ?: "???"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1
-                )
-            }
-            IconButton(
-                onClick = onFiles,
-                enabled = app != null,
-                modifier = Modifier
-                    .size(48.dp)
-                    .semantics {
-                        contentDescription = t("sandbox.file_manager")
-                    }
-            ) {
-                FolderIcon(
-                    if (app == null) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(
-                onClick = if (app == null) onImport else onLaunch,
-                enabled = if (app == null) !importing else true,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(58.dp),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                if (app == null && importing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Text(
-                        text = if (app == null) {
-                            t("sandbox.import_apk")
-                        } else {
-                            t("sandbox.launch")
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-            OverlayToggleButton(running = overlayRunning, onClick = onToggleOverlay)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = onUpdate,
-                enabled = app != null && !updating,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF2DBE60),
-                    contentColor = Color.White,
-                    disabledContainerColor = Color(0xFFCDEFD8),
-                    disabledContentColor = Color(0xFF6D8A73)
-                )
-            ) {
-                if (updating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = Color.White,
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Text(t("sandbox.update"))
-                }
-            }
-            Button(
-                onClick = onUninstall,
-                enabled = app != null && !updating,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFE5484D),
-                    contentColor = Color.White,
-                    disabledContainerColor = Color(0xFFF8D0D2),
-                    disabledContentColor = Color(0xFF8E6C6E)
-                )
-            ) {
-                Text(t("sandbox.uninstall"))
-            }
-        }
-
-        Spacer(Modifier.height(26.dp))
-        NoticeCard(
-            items = listOf(
-                t("sandbox.dashboard_notice_1"),
-                t("sandbox.dashboard_notice_2"),
-                t("sandbox.dashboard_notice_3"),
-                t("sandbox.dashboard_notice_4")
-            )
-        )
-        Spacer(Modifier.height(18.dp))
-    }
-}
-
-/**
- * @brief 显示启动键右侧的悬浮窗开关。
- * @param running 悬浮窗当前是否开启。
- * @param onClick 点击回调。
- */
-@Composable
-private fun OverlayToggleButton(running: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
-    Surface(
-        modifier = Modifier
-            .size(width = 58.dp, height = 58.dp)
-            .clip(shape)
-            .clickable(onClick = onClick)
-            .semantics {
-                contentDescription = if (running) {
-                    t("sandbox.overlay_close")
-                } else {
-                    t("sandbox.overlay_open")
-                }
-            },
-        shape = shape,
-        color = if (running) MaterialTheme.colorScheme.surface
-        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-        border = BorderStroke(
-            1.dp,
-            if (running) OverlayBall else MaterialTheme.colorScheme.outlineVariant
-        )
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (running) OverlayBall else OverlayBall.copy(alpha = 0.14f)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.pcp_logo_dark),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    colorFilter = ColorFilter.tint(
-                        if (running) Color.White else OverlayBall
-                    )
-                )
-            }
-        }
-    }
-}
-
-/**
- * @brief 显示圆角卡片形式的注意事项列表。
- * @param items 注意事项条目。
- */
-@Composable
-private fun NoticeCard(items: List<String>) {
-    val shape = RoundedCornerShape(22.dp)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        color = NoticeFill,
-        border = BorderStroke(1.dp, NoticeBorder)
     ) {
         Column(
-            Modifier
+            modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
         ) {
-            Text(
-                text = t("sandbox.dashboard_notice_title"),
-                modifier = Modifier.fillMaxWidth(),
-                color = NoticeTitle,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Start
+            Spacer(Modifier.height(22.dp))
+            GameCard(
+                app = app,
+                importing = importing,
+                updating = updating,
+                onImport = onImport,
+                onLaunch = onLaunch,
+                onUpdate = onUpdate,
+                onUninstall = onUninstall,
+                onFiles = onFiles
             )
-            Spacer(Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.forEach { item ->
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "•",
-                            color = NoticeBorder,
-                            style = MaterialTheme.typography.bodySmall
+            Spacer(Modifier.height(14.dp))
+            OverlayCard(
+                hasGame = app != null,
+                running = overlayRunning,
+                onToggle = onToggleOverlay
+            )
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = t("home.common_tools"),
+                color = PcpColors.Primary3,
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ToolCard(
+                    title = t("home.scripts"),
+                    subtitle = t("home.scripts_desc"),
+                    onClick = onOpenScripts,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    TerminalIcon(
+                        color = PcpColors.Primary2,
+                        glyphColor = PcpColors.Core2,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                ToolCard(
+                    title = t("home.level_editor"),
+                    subtitle = t("home.level_editor_desc"),
+                    onClick = onOpenLevelEditor,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    LevelDocIcon(
+                        color = PcpColors.Primary2,
+                        glyphColor = PcpColors.Core2,
+                        cutout = PcpColors.Primary1,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+        BrandFooter(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 18.dp)
+        )
+    }
+}
+
+/**
+ * @brief 显示主页底部的 PCP 品牌标志与版本号。
+ */
+@Composable
+private fun BrandFooter(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Image(
+            painter = painterResource(R.drawable.pcp_logo_dark),
+            contentDescription = null,
+            modifier = Modifier.size(48.dp),
+            colorFilter = ColorFilter.tint(PcpColors.Secondary2)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = "v${BuildConfig.VERSION_NAME}",
+            color = PcpColors.Secondary2,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun GameCard(
+    app: SandboxApp?,
+    importing: Boolean,
+    updating: Boolean,
+    onImport: () -> Unit,
+    onLaunch: () -> Unit,
+    onUpdate: () -> Unit,
+    onUninstall: () -> Unit,
+    onFiles: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = PcpColors.Primary4
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 28.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (app == null) {
+                    EmptyGameIcon(onClick = onImport)
+                } else {
+                    GameIcon(app)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = t(
+                            if (app == null) "sandbox.pending_import"
+                            else "sandbox.imported_game"
+                        ),
+                        color = PcpColors.Primary3,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "v." + (app?.versionName?.takeIf { it.isNotBlank() } ?: "???"),
+                        color = PcpColors.Secondary2,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(
+                    onClick = onUninstall,
+                    enabled = app != null && !updating,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { contentDescription = t("sandbox.uninstall") }
+                ) {
+                    TrashIcon(
+                        color = if (app != null) PcpColors.Secondary3 else PcpColors.Secondary2
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+            ) {
+                Button(
+                    onClick = onLaunch,
+                    enabled = app != null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PcpColors.Core1,
+                        contentColor = PcpColors.Core2,
+                        disabledContainerColor = PcpColors.Secondary1,
+                        disabledContentColor = PcpColors.Core2
+                    )
+                ) {
+                    if (app == null && importing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = PcpColors.Core2,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        PlayCircleIcon(
+                            circleColor = PcpColors.Core2,
+                            triangleColor = if (app == null) PcpColors.Secondary1 else PcpColors.Core1,
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = item,
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Start
+                            text = t("sandbox.launch"),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
+                Spacer(Modifier.height(11.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SecondaryActionButton(
+                        label = t("sandbox.file_manager"),
+                        enabled = app != null,
+                        onClick = onFiles,
+                        modifier = Modifier.weight(1f)
+                    ) { color ->
+                        FolderFillIcon(
+                            color = color,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    SecondaryActionButton(
+                        label = t("sandbox.update"),
+                        enabled = app != null && !updating,
+                        onClick = onUpdate,
+                        modifier = Modifier.weight(1f)
+                    ) { color ->
+                        if (updating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = color,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            RefreshIcon(
+                                color = color,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun GameIcon(app: SandboxApp) {
+    val icon = app.icon
+    if (icon != null) {
+        Image(
+            bitmap = icon.asImageBitmap(),
+            contentDescription = app.label,
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(16.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .background(PcpColors.Primary1, RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "APK",
+                color = PcpColors.Secondary2,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecondaryActionButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable (Color) -> Unit
+) {
+    val contentColor = if (enabled) PcpColors.Primary3 else PcpColors.Secondary2
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(45.dp),
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = PcpColors.Primary1,
+            contentColor = contentColor,
+            disabledContainerColor = PcpColors.Primary1,
+            disabledContentColor = PcpColors.Secondary2
+        )
+    ) {
+        icon(contentColor)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun OverlayCard(
+    hasGame: Boolean,
+    running: Boolean,
+    onToggle: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = PcpColors.Primary4
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(PcpColors.Primary1),
+                contentAlignment = Alignment.Center
+            ) {
+                OverlayWindowIcon(
+                    color = PcpColors.Primary2,
+                    cutout = PcpColors.Primary1,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = t("sandbox.overlay"),
+                    color = PcpColors.Primary3,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (hasGame) t("sandbox.overlay_hint")
+                    else t("sandbox.overlay_hint_pending"),
+                    color = PcpColors.Secondary2,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            PcpSwitch(
+                checked = running,
+                onCheckedChange = { onToggle() },
+                compact = true,
+                contentDescription = if (running) t("sandbox.overlay_close")
+                else t("sandbox.overlay_open")
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToolCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = PcpColors.Primary4
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PcpColors.Primary1),
+                    contentAlignment = Alignment.Center
+                ) {
+                    icon()
+                }
+                ArrowUpRightIcon(
+                    color = PcpColors.Secondary2,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp, end = 2.dp)
+                        .size(16.dp)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = title,
+                color = PcpColors.Primary3,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = PcpColors.Secondary2,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -815,7 +975,7 @@ private fun NoticeCard(items: List<String>) {
 private fun EmptyGameIcon(onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(64.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .semantics {
@@ -824,14 +984,14 @@ private fun EmptyGameIcon(onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 1.5.dp.toPx()
-            val inset = stroke
-            val color = Color(0xFF9AA0A6)
+            val color = PcpColors.Secondary2
+            val stroke = 1.4.dp.toPx()
+            val inset = stroke / 2f
             drawRoundRect(
                 color = color,
                 topLeft = Offset(inset, inset),
                 size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                cornerRadius = CornerRadius(16.dp.toPx()),
+                cornerRadius = CornerRadius(14.dp.toPx()),
                 style = Stroke(
                     width = stroke,
                     pathEffect = PathEffect.dashPathEffect(
@@ -839,41 +999,307 @@ private fun EmptyGameIcon(onClick: () -> Unit) {
                     )
                 )
             )
+            val plusStroke = 1.8.dp.toPx()
             drawLine(
                 color = color,
-                start = Offset(size.width * 0.5f, size.height * 0.32f),
-                end = Offset(size.width * 0.5f, size.height * 0.68f),
-                strokeWidth = stroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                start = Offset(size.width * 0.5f, size.height * 0.34f),
+                end = Offset(size.width * 0.5f, size.height * 0.66f),
+                strokeWidth = plusStroke,
+                cap = StrokeCap.Round
             )
             drawLine(
                 color = color,
-                start = Offset(size.width * 0.32f, size.height * 0.5f),
-                end = Offset(size.width * 0.68f, size.height * 0.5f),
-                strokeWidth = stroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                start = Offset(size.width * 0.34f, size.height * 0.5f),
+                end = Offset(size.width * 0.66f, size.height * 0.5f),
+                strokeWidth = plusStroke,
+                cap = StrokeCap.Round
             )
         }
     }
 }
 
 @Composable
-private fun FolderIcon(color: Color) {
-    Canvas(Modifier.size(24.dp)) {
-        val stroke = 1.8.dp.toPx()
-        val path = Path().apply {
-            moveTo(size.width * 0.1f, size.height * 0.3f)
-            lineTo(size.width * 0.4f, size.height * 0.3f)
-            lineTo(size.width * 0.5f, size.height * 0.42f)
-            lineTo(size.width * 0.9f, size.height * 0.42f)
-            lineTo(size.width * 0.9f, size.height * 0.82f)
-            lineTo(size.width * 0.1f, size.height * 0.82f)
+private fun PlayCircleIcon(
+    circleColor: Color,
+    triangleColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier) {
+        drawCircle(color = circleColor)
+        val triangle = Path().apply {
+            moveTo(size.width * 0.41f, size.height * 0.30f)
+            lineTo(size.width * 0.41f, size.height * 0.70f)
+            lineTo(size.width * 0.71f, size.height * 0.50f)
             close()
         }
-        drawPath(
-            path = path,
+        drawPath(triangle, triangleColor)
+    }
+}
+
+@Composable
+private fun FolderFillIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val folder = Path().apply {
+            moveTo(w * 0.06f, h * 0.22f)
+            lineTo(w * 0.36f, h * 0.22f)
+            lineTo(w * 0.48f, h * 0.35f)
+            lineTo(w * 0.94f, h * 0.35f)
+            lineTo(w * 0.94f, h * 0.80f)
+            lineTo(w * 0.06f, h * 0.80f)
+            close()
+        }
+        drawPath(folder, color)
+    }
+}
+
+@Composable
+private fun RefreshIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 1.8.dp.toPx()
+        val inset = stroke * 0.9f
+        val topLeft = Offset(inset, inset)
+        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+        val arrow = 3.6.dp.toPx()
+
+        fun arrowHead(startAngle: Float, sweepAngle: Float) {
+            val end = Math.toRadians((startAngle + sweepAngle).toDouble())
+            val rx = arcSize.width / 2f
+            val ry = arcSize.height / 2f
+            val cx = topLeft.x + rx
+            val cy = topLeft.y + ry
+            val tip = Offset(cx + rx * cos(end).toFloat(), cy + ry * sin(end).toFloat())
+            val tangentX = -sin(end).toFloat()
+            val tangentY = cos(end).toFloat()
+            listOf(-0.6f, 0.6f).forEach { turn ->
+                val cosTurn = cos(turn.toDouble()).toFloat()
+                val sinTurn = sin(turn.toDouble()).toFloat()
+                val bx = -(tangentX * cosTurn - tangentY * sinTurn)
+                val by = -(tangentX * sinTurn + tangentY * cosTurn)
+                drawLine(
+                    color = color,
+                    start = tip,
+                    end = Offset(tip.x + bx * arrow, tip.y + by * arrow),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        drawArc(
             color = color,
-            style = Stroke(width = stroke)
+            startAngle = 205f,
+            sweepAngle = 130f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(stroke, cap = StrokeCap.Round)
+        )
+        arrowHead(205f, 130f)
+        drawArc(
+            color = color,
+            startAngle = 25f,
+            sweepAngle = 130f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(stroke, cap = StrokeCap.Round)
+        )
+        arrowHead(25f, 130f)
+    }
+}
+
+@Composable
+private fun TrashIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(24.dp)) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.37f, h * 0.09f),
+            size = Size(w * 0.26f, h * 0.20f),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+            style = Stroke(1.6.dp.toPx())
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.09f, h * 0.23f),
+            size = Size(w * 0.82f, h * 0.10f),
+            cornerRadius = CornerRadius(1.5.dp.toPx())
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.18f, h * 0.36f),
+            size = Size(w * 0.64f, h * 0.54f),
+            cornerRadius = CornerRadius(2.5.dp.toPx())
+        )
+        val slot = 2.dp.toPx()
+        drawLine(
+            color = PcpColors.Primary4,
+            start = Offset(w * 0.39f, h * 0.46f),
+            end = Offset(w * 0.39f, h * 0.79f),
+            strokeWidth = slot,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = PcpColors.Primary4,
+            start = Offset(w * 0.61f, h * 0.46f),
+            end = Offset(w * 0.61f, h * 0.79f),
+            strokeWidth = slot,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun OverlayWindowIcon(
+    color: Color,
+    cutout: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.08f, h * 0.14f),
+            size = Size(w * 0.72f, h * 0.70f),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+            style = Stroke(2.2.dp.toPx())
+        )
+        drawRoundRect(
+            color = cutout,
+            topLeft = Offset(w * 0.54f, h * 0.47f),
+            size = Size(w * 0.42f, h * 0.42f),
+            cornerRadius = CornerRadius(3.dp.toPx())
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.61f, h * 0.54f),
+            size = Size(w * 0.30f, h * 0.30f),
+            cornerRadius = CornerRadius(2.5.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun TerminalIcon(
+    color: Color,
+    glyphColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.04f, h * 0.04f),
+            size = Size(w * 0.92f, h * 0.92f),
+            cornerRadius = CornerRadius(4.dp.toPx())
+        )
+        val stroke = 1.9.dp.toPx()
+        drawLine(
+            color = glyphColor,
+            start = Offset(w * 0.27f, h * 0.33f),
+            end = Offset(w * 0.43f, h * 0.50f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = glyphColor,
+            start = Offset(w * 0.43f, h * 0.50f),
+            end = Offset(w * 0.27f, h * 0.67f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = glyphColor,
+            start = Offset(w * 0.52f, h * 0.67f),
+            end = Offset(w * 0.73f, h * 0.67f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun LevelDocIcon(
+    color: Color,
+    glyphColor: Color,
+    cutout: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val page = Path().apply {
+            moveTo(w * 0.16f, h * 0.08f)
+            lineTo(w * 0.60f, h * 0.08f)
+            lineTo(w * 0.86f, h * 0.34f)
+            lineTo(w * 0.86f, h * 0.92f)
+            lineTo(w * 0.16f, h * 0.92f)
+            close()
+        }
+        drawPath(page, color)
+        val fold = Path().apply {
+            moveTo(w * 0.60f, h * 0.08f)
+            lineTo(w * 0.60f, h * 0.34f)
+            lineTo(w * 0.86f, h * 0.34f)
+            close()
+        }
+        drawPath(fold, cutout)
+        val stroke = 1.9.dp.toPx()
+        drawLine(
+            color = glyphColor,
+            start = Offset(w * 0.32f, h * 0.46f),
+            end = Offset(w * 0.62f, h * 0.46f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = glyphColor,
+            start = Offset(w * 0.32f, h * 0.62f),
+            end = Offset(w * 0.70f, h * 0.62f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = glyphColor,
+            start = Offset(w * 0.32f, h * 0.78f),
+            end = Offset(w * 0.52f, h * 0.78f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun ArrowUpRightIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.8.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(w * 0.24f, h * 0.76f),
+            end = Offset(w * 0.74f, h * 0.26f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(w * 0.36f, h * 0.26f),
+            end = Offset(w * 0.74f, h * 0.26f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(w * 0.74f, h * 0.26f),
+            end = Offset(w * 0.74f, h * 0.64f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
         )
     }
 }

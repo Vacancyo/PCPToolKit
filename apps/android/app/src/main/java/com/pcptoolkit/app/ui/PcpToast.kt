@@ -117,7 +117,7 @@ fun PcpToastHost(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = Color(0xFF303030),
-                tonalElevation = 6.dp
+                tonalElevation = 0.dp
             ) {
                 Text(
                     text = message.text,
