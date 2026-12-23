@@ -124,13 +124,6 @@ private val PcpColorScheme = lightColorScheme(
 )
 
 /**
- * @brief 获取不带占位符参数的翻译文本。
- * @param k 翻译键名。
- * @return 翻译后的文本。
- */
-internal fun t(k: String) = NativeBridge.translate(k)
-
-/**
  * @brief 获取带占位符参数的翻译文本。
  * @param k 翻译键名。
  * @param args 占位符参数。

@@ -1449,7 +1449,7 @@ private fun FileTransferBrowserRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(Color(0xFFFFD54F).copy(alpha = 0.24f))
+                    .background(PcpColors.Bookmark.copy(alpha = 0.24f))
             )
         }
     }
@@ -1494,13 +1494,13 @@ private fun CreateTransferFolderDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onCancel) {
-                        Text(t("common.cancel"), color = Color(0xFF2563EB))
+                        Text(t("common.cancel"), color = PcpColors.Core1)
                     }
                     TextButton(
                         onClick = onConfirm,
                         enabled = name.isNotBlank()
                     ) {
-                        Text(t("common.confirm"), color = Color(0xFF2563EB))
+                        Text(t("common.confirm"), color = PcpColors.Core1)
                     }
                 }
             }
@@ -1674,10 +1674,10 @@ private fun FileConflictDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(t("common.cancel"), color = Color(0xFF2563EB))
+                        Text(t("common.cancel"), color = PcpColors.Core1)
                     }
                     TextButton(onClick = { onConfirm(selected, applyToFollowing) }) {
-                        Text(t("common.confirm"), color = Color(0xFF2563EB))
+                        Text(t("common.confirm"), color = PcpColors.Core1)
                     }
                 }
             }
@@ -1790,7 +1790,7 @@ private fun AddFileDialog(
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("common.cancel"),
-                            color = Color(0xFF2563EB)
+                            color = PcpColors.Core1
                         )
                     }
                 }
@@ -1856,7 +1856,7 @@ private fun CreateEntryDialog(
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("common.cancel"),
-                            color = Color(0xFF2563EB)
+                            color = PcpColors.Core1
                         )
                     }
                 }

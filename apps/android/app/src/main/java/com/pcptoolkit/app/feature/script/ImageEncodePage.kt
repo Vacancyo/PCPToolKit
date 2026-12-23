@@ -88,7 +88,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val AccentColor = Color(0xFF2563EB)
+private val AccentColor = PcpColors.Core1
 
 /** 图像块的固定高度，空状态与预览状态共用，图片在内部等比缩放。 */
 private val FrameHeight = 268.dp

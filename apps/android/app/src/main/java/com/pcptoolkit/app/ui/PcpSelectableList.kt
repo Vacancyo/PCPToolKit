@@ -89,7 +89,7 @@ internal fun PcpSelectableFileRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(Color(0xFF2563EB))
+                    .background(PcpColors.Selection)
             ) {
                 Box(
                     modifier = Modifier
@@ -105,7 +105,7 @@ internal fun PcpSelectableFileRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(Color(0xFFFFD54F))
+                    .background(PcpColors.Bookmark)
             ) {
                 Box(
                     modifier = Modifier
@@ -114,7 +114,7 @@ internal fun PcpSelectableFileRow(
                         .fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
-                    BookmarkGlyph(Color(0xFF7A5600))
+                    BookmarkGlyph(PcpColors.BookmarkInk)
                 }
             }
         }
@@ -193,14 +193,14 @@ internal fun PcpSelectableFileRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(Color(0xFFFFD54F).copy(alpha = 0.24f))
+                    .background(PcpColors.Bookmark.copy(alpha = 0.24f))
             )
         }
         if (selected) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(Color(0xFF2563EB).copy(alpha = 0.22f))
+                    .background(PcpColors.Selection.copy(alpha = 0.22f))
             )
         }
     }
@@ -324,7 +324,7 @@ internal fun PcpBatchDeleteDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(t("common.cancel"), color = Color(0xFF2563EB))
+                        Text(t("common.cancel"), color = PcpColors.Core1)
                     }
                     TextButton(onClick = onConfirm) {
                         Text(

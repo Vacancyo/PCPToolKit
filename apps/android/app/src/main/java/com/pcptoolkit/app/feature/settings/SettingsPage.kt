@@ -516,7 +516,7 @@ private fun LanguagePicker(
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("common.cancel"),
-                            color = Color(0xFF2563EB)
+                            color = PcpColors.Core1
                         )
                     }
                 }
@@ -565,7 +565,7 @@ internal fun RestartRequiredDialog(onDismiss: () -> Unit) {
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("settings.restart_required_close"),
-                            color = Color(0xFF2563EB)
+                            color = PcpColors.Core1
                         )
                     }
                 }

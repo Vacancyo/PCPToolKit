@@ -15,4 +15,9 @@ internal object PcpColors {
     val Secondary1 = Color(0xFFABD1FA)
     val Secondary2 = Color(0xFF8A8A8A)
     val Secondary3 = Color(0xFFEE4545)
+
+    /** 多选/左滑删除等选中语义色，保留独立于主操作的色相。 */
+    val Selection = Color(0xFF2563EB)
+    val Bookmark = Color(0xFFFFD54F)
+    val BookmarkInk = Color(0xFF7A5600)
 }

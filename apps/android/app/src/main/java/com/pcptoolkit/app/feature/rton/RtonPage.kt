@@ -75,7 +75,7 @@ import com.pcptoolkit.app.ui.PcpFileKind
 import com.pcptoolkit.app.ui.pcpFileKind
 
 private val SuccessColor = Color(0xFF177245)
-private val AccentColor = Color(0xFF2563EB)
+private val AccentColor = com.pcptoolkit.app.ui.PcpColors.Core1
 
 /** 单个文件行的高度与其间的间隙。 */
 private val FileRowHeight = 62.dp
