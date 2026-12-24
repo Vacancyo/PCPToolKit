@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -73,6 +74,27 @@ class PcpFileUtilsTest {
             first.deleteRecursively()
             assertTrue(second.isDirectory)
         } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun parallelJobDirectoriesNeverShareOrDeleteEachOther() {
+        val base = tempDir()
+        val pool = Executors.newFixedThreadPool(8)
+        try {
+            val jobs = (1..64).map {
+                pool.submit<File> { createJobDirectory(File(base, "conversion"), "job-") }
+            }.map { it.get() }
+            assertEquals(64, jobs.map { it.absolutePath }.toSet().size)
+            assertTrue(jobs.all { it.isDirectory })
+            jobs.forEach { job -> File(job, "out.txt").writeText(job.name) }
+            jobs.take(32).forEach { it.deleteRecursively() }
+            assertTrue(jobs.drop(32).all { job ->
+                job.isDirectory && File(job, "out.txt").readText() == job.name
+            })
+        } finally {
+            pool.shutdownNow()
             base.deleteRecursively()
         }
     }

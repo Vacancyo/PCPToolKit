@@ -3,6 +3,7 @@ package top.niunaijun.blackbox.core.system;
 import android.content.pm.ApplicationInfo;
 import android.os.Binder;
 import android.os.ConditionVariable;
+import android.os.IBinder;
 import android.os.IInterface;
 import android.os.Process;
 
@@ -25,6 +26,12 @@ public class ProcessRecord extends Binder {
     public int userId;
 
     public ConditionVariable initLock = new ConditionVariable();
+    /** 是否已完成 provider 初始化并持有有效 client Binder。 */
+    public volatile boolean attached = false;
+    /** 是否已从进程注册表移除（死亡或主动停止）。 */
+    public volatile boolean dead = false;
+    public volatile IBinder clientBinder;
+    public volatile IBinder.DeathRecipient deathRecipient;
 
     public ProcessRecord(ApplicationInfo info, String processName) {
         this.info = info;

@@ -12,6 +12,8 @@ import android.os.RemoteException;
 import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.core.system.ServiceManager;
 import top.niunaijun.blackbox.core.system.am.IBActivityManagerService;
+import top.niunaijun.blackbox.core.system.am.GameTaskStateCode;
+import top.niunaijun.blackbox.core.system.am.BringGameTaskCode;
 import top.niunaijun.blackbox.entity.AppConfig;
 import top.niunaijun.blackbox.entity.UnbindRecord;
 import top.niunaijun.blackbox.entity.am.PendingResultData;
@@ -96,6 +98,11 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
     }
 
     public void startActivity(Intent intent, int userId) {
+        startActivityDispatch(intent, userId);
+    }
+
+    /** 返回启动请求是否已送达服务端（不表示目标 Activity 已创建或已运行）。 */
+    public boolean startActivityDispatch(Intent intent, int userId) {
         int retryCount = 0;
         final int maxRetries = 3;
         
@@ -104,7 +111,7 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
                 IBActivityManagerService service = getService();
                 if (service != null) {
                     service.startActivity(intent, userId);
-                    return; 
+                    return true;
                 } else {
                     Slog.w(TAG, "ActivityManager service is null, retry " + (retryCount + 1) + "/" + maxRetries);
                     
@@ -112,7 +119,7 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
                         Thread.sleep(200 * (retryCount + 1)); 
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
-                        break;
+                        return false;
                     }
                 }
             } catch (DeadObjectException e) {
@@ -122,19 +129,76 @@ public class BActivityManager extends BlackManager<IBActivityManagerService> {
                     Thread.sleep(100); 
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
-                    break;
+                    return false;
                 }
             } catch (RemoteException e) {
                 Slog.e(TAG, "RemoteException in startActivity", e);
-                break; 
+                return false;
             } catch (Exception e) {
                 Slog.e(TAG, "Unexpected error in startActivity", e);
-                break;
+                return false;
             }
             retryCount++;
         }
         
         Slog.e(TAG, "Failed to start activity after " + maxRetries + " retries");
+        return false;
+    }
+
+    /** 查询指定虚拟包/用户当前可返回的游戏任务状态；IPC 失败返回 UNKNOWN。 */
+    public int queryGameTaskState(String packageName, int userId) {
+        for (int retry = 0; retry < 2; retry++) {
+            try {
+                IBActivityManagerService service = getService();
+                if (service == null) {
+                    return GameTaskStateCode.UNKNOWN;
+                }
+                return service.queryGameTaskState(packageName, userId);
+            } catch (DeadObjectException e) {
+                clearServiceCache();
+                try {
+                    Thread.sleep(80);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return GameTaskStateCode.UNKNOWN;
+                }
+            } catch (RemoteException e) {
+                Slog.w(TAG, "queryGameTaskState failed", e);
+                return GameTaskStateCode.UNKNOWN;
+            } catch (Exception e) {
+                Slog.w(TAG, "queryGameTaskState unexpected error", e);
+                return GameTaskStateCode.UNKNOWN;
+            }
+        }
+        return GameTaskStateCode.UNKNOWN;
+    }
+
+    /** 把已有有效游戏任务带到前台；失败返回 BringGameTaskCode.UNKNOWN。 */
+    public int bringGameTaskToFront(String packageName, int userId) {
+        for (int retry = 0; retry < 2; retry++) {
+            try {
+                IBActivityManagerService service = getService();
+                if (service == null) {
+                    return BringGameTaskCode.UNKNOWN;
+                }
+                return service.bringGameTaskToFront(packageName, userId);
+            } catch (DeadObjectException e) {
+                clearServiceCache();
+                try {
+                    Thread.sleep(80);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return BringGameTaskCode.UNKNOWN;
+                }
+            } catch (RemoteException e) {
+                Slog.w(TAG, "bringGameTaskToFront failed", e);
+                return BringGameTaskCode.UNKNOWN;
+            } catch (Exception e) {
+                Slog.w(TAG, "bringGameTaskToFront unexpected error", e);
+                return BringGameTaskCode.UNKNOWN;
+            }
+        }
+        return BringGameTaskCode.UNKNOWN;
     }
 
     public int startActivityAms(int userId, Intent intent, String resolvedType, IBinder resultTo, String resultWho, int requestCode, int flags, Bundle options) {

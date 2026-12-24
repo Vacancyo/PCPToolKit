@@ -163,12 +163,29 @@ fun SandboxFilePage(
     var selection by remember { mutableStateOf(FileSelection()) }
     val listGate = remember { LatestRequestGate<FileListRequest>() }
     var listJob by remember { mutableStateOf<Job?>(null) }
+    var loadedIdentity by remember { mutableStateOf<FileListRequest?>(null) }
     DisposableEffect(Unit) {
         onDispose {
             listGate.invalidate()
             listJob?.cancel()
         }
     }
+
+    fun currentRequest(): FileListRequest = FileListRequest(app.packageName, area, relativePath)
+
+    fun isLatest(token: Long, key: FileListRequest): Boolean =
+        key == currentRequest() && listGate.isCurrent(token, key)
+
+    fun invalidateList() {
+        listGate.invalidate()
+        listJob?.cancel()
+        loadedIdentity = null
+        loading = true
+        refreshing = false
+    }
+
+    fun directoryReady(): Boolean =
+        loadedIdentity == currentRequest() && !loading && !refreshing
 
     fun closeTransfer() {
         transferVisible = false
@@ -219,6 +236,7 @@ fun SandboxFilePage(
         val request = FileListRequest(app.packageName, area, relativePath)
         val token = listGate.begin(request)
         listJob?.cancel()
+        loadedIdentity = null
         if (showRefreshIndicator) {
             refreshing = true
         } else {
@@ -229,7 +247,7 @@ fun SandboxFilePage(
                 val files = withContext(Dispatchers.IO) {
                     SandboxFileRepository.list(request.packageName, request.area, request.path)
                 }
-                if (!listGate.isCurrent(token, request)) return@launch
+                if (!isLatest(token, request)) return@launch
                 // 接受结果时再读取当前收藏并 prune，避免旧请求覆盖用户期间的操作。
                 val marked = bookmarksFor(request.area, request.path)
                 val validPaths = files.mapTo(mutableSetOf()) { it.relativePath }
@@ -246,15 +264,16 @@ fun SandboxFilePage(
                 )
                 bookmarkedPaths = pruned
                 selection = selection.reconcile(validPaths)
+                loadedIdentity = request
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (!listGate.isCurrent(token, request)) return@launch
+                if (!isLatest(token, request)) return@launch
                 entries = emptyList()
                 bookmarkedPaths = emptySet()
                 reportFailure(t("sandbox.files.read_failed"), error)
             } finally {
-                if (listGate.isCurrent(token, request)) {
+                if (isLatest(token, request)) {
                     loading = false
                     refreshing = false
                 }
@@ -264,6 +283,7 @@ fun SandboxFilePage(
 
     fun navigateTo(path: String) {
         if (path == relativePath) return
+        invalidateList()
         clearSelection()
         backHistory.add(relativePath)
         forwardHistory.clear()
@@ -272,6 +292,7 @@ fun SandboxFilePage(
 
     fun navigateBack() {
         if (backHistory.isEmpty()) return
+        invalidateList()
         clearSelection()
         forwardHistory.add(relativePath)
         relativePath = backHistory.removeAt(backHistory.lastIndex)
@@ -279,6 +300,7 @@ fun SandboxFilePage(
 
     fun navigateForward() {
         if (forwardHistory.isEmpty()) return
+        invalidateList()
         clearSelection()
         backHistory.add(relativePath)
         relativePath = forwardHistory.removeAt(forwardHistory.lastIndex)
@@ -291,6 +313,7 @@ fun SandboxFilePage(
 
     fun switchArea(nextArea: SandboxFileArea) {
         if (nextArea == area) return
+        invalidateList()
         clearSelection()
         area = nextArea
         relativePath = ""
@@ -307,6 +330,7 @@ fun SandboxFilePage(
             selection = selection.toggle(entry.relativePath)
             return
         }
+        if (!directoryReady()) return
         if (entry.isDirectory) {
             navigateTo(entry.relativePath)
         } else if (entry.isEditableText) {
@@ -882,7 +906,7 @@ fun SandboxFilePage(
                 canGoBack = backHistory.isNotEmpty(),
                 canGoForward = forwardHistory.isNotEmpty(),
                 canGoUp = relativePath.isNotBlank(),
-                enabled = !busy,
+                enabled = !busy && directoryReady(),
                 onBack = ::navigateBack,
                 onForward = ::navigateForward,
                 onAdd = { showAddDialog = true },
@@ -965,6 +989,7 @@ fun SandboxFilePage(
                         FileTransferSheet(
                             app = app,
                             request = request,
+                            active = transferVisible,
                             bookmarksFor = ::bookmarksFor,
                             onClose = {
                                 closeTransfer()
@@ -1000,6 +1025,7 @@ fun SandboxFilePage(
 private fun FileTransferSheet(
     app: SandboxApp,
     request: FileTransferRequest,
+    active: Boolean,
     bookmarksFor: (SandboxFileArea, String) -> Set<String>,
     onClose: () -> Unit,
     onToast: (String, Boolean) -> Unit,
@@ -1030,24 +1056,58 @@ private fun FileTransferSheet(
     var nextTransferIndex by remember(request) { mutableStateOf(0) }
     val targetGate = remember(request) { LatestRequestGate<FileListRequest>() }
     var targetJob by remember(request) { mutableStateOf<Job?>(null) }
+    var loadedIdentity by remember(request) { mutableStateOf<FileListRequest?>(null) }
     DisposableEffect(request) {
         onDispose {
             targetGate.invalidate()
             targetJob?.cancel()
         }
     }
+    fun currentKey(): FileListRequest = FileListRequest(app.packageName, targetArea, targetPath)
+
+    fun isLatest(token: Long, key: FileListRequest): Boolean =
+        active && key == currentKey() && targetGate.isCurrent(token, key)
+
+    fun targetReady(): Boolean {
+        val jobActive = targetJob?.isActive == true
+        return active && loadedIdentity == currentKey() && !loading && !jobActive
+    }
+
+    // 关闭动画一开始就同步使旧列表失效，不能等到 DisposableEffect。
+    if (!active) {
+        targetGate.invalidate()
+        targetJob?.cancel()
+        loadedIdentity = null
+        loading = true
+    }
+
+    fun changeTarget(nextArea: SandboxFileArea, nextPath: String) {
+        if (nextArea == targetArea && nextPath == targetPath) return
+        targetGate.invalidate()
+        targetJob?.cancel()
+        loadedIdentity = null
+        targetEntries = emptyList()
+        targetBookmarks = emptySet()
+        loading = true
+        busy = false
+        conflictOpen = false
+        conflictIndex = null
+        targetArea = nextArea
+        targetPath = nextPath
+    }
 
     fun loadTarget() {
         val key = FileListRequest(app.packageName, targetArea, targetPath)
         val token = targetGate.begin(key)
         targetJob?.cancel()
+        loadedIdentity = null
         loading = true
         targetJob = scope.launch {
             try {
                 val files = withContext(Dispatchers.IO) {
                     SandboxFileRepository.list(key.packageName, key.area, key.path)
                 }
-                if (!targetGate.isCurrent(token, key)) return@launch
+                if (!isLatest(token, key)) return@launch
                 val marked = bookmarksFor(key.area, key.path)
                 targetEntries = files.sortedWith(
                     compareByDescending<SandboxFileEntry> { it.relativePath in marked }
@@ -1055,10 +1115,11 @@ private fun FileTransferSheet(
                         .thenBy { it.name.lowercase(Locale.ROOT) }
                 )
                 targetBookmarks = marked
+                loadedIdentity = key
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (!targetGate.isCurrent(token, key)) return@launch
+                if (!isLatest(token, key)) return@launch
                 targetEntries = emptyList()
                 targetBookmarks = emptySet()
                 onToast(
@@ -1067,7 +1128,7 @@ private fun FileTransferSheet(
                     true
                 )
             } finally {
-                if (targetGate.isCurrent(token, key)) loading = false
+                if (isLatest(token, key)) loading = false
             }
         }
     }
@@ -1087,11 +1148,11 @@ private fun FileTransferSheet(
     }
     val sameDirectory = targetArea == request.sourceArea &&
         targetPath == sourceParent
-    val canConfirm = !busy && !loading && !sameDirectory && !targetInsideSource
+    val canConfirm = !busy && targetReady() && !sameDirectory && !targetInsideSource
 
     fun createFolder() {
         val name = newFolderName.trim()
-        if (name.isBlank() || busy) return
+        if (name.isBlank() || busy || !targetReady()) return
         busy = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -1282,7 +1343,7 @@ private fun FileTransferSheet(
                 )
                 IconButton(
                     onClick = { newFolderOpen = true },
-                    enabled = !busy,
+                    enabled = !busy && targetReady(),
                     modifier = Modifier.semantics {
                         contentDescription = t("sandbox.files.new_folder")
                     }
@@ -1318,10 +1379,7 @@ private fun FileTransferSheet(
                 selectedIndex = targetArea.ordinal,
                 onSelect = { index ->
                     val nextArea = SandboxFileArea.entries[index]
-                    if (nextArea != targetArea) {
-                        targetArea = nextArea
-                        targetPath = ""
-                    }
+                    if (nextArea != targetArea) changeTarget(nextArea, "")
                 }
             )
 
@@ -1368,7 +1426,7 @@ private fun FileTransferSheet(
                         item(key = "transfer-parent-directory") {
                             SandboxParentRow(
                                 enabled = true,
-                                onClick = { targetPath = parentPath(targetPath) }
+                                onClick = { changeTarget(targetArea, parentPath(targetPath)) }
                             )
                         }
                     }
@@ -1394,9 +1452,9 @@ private fun FileTransferSheet(
                                 bookmarked = entry.relativePath in targetBookmarks,
                                 onOpen = {
                                     if (entry.isDirectory) {
-                                        targetPath = childPath(
-                                            targetPath,
-                                            entry.name
+                                        changeTarget(
+                                            targetArea,
+                                            childPath(targetPath, entry.name)
                                         )
                                     }
                                 }

@@ -377,6 +377,37 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         }
     }
 
+    @Override
+    public int queryGameTaskState(String packageName, int userId) {
+        UserSpace space = getOrCreateSpaceLocked(userId);
+        synchronized (space.mStack) {
+            return space.mStack.queryGameTaskStateLocked(packageName, userId);
+        }
+    }
+
+    @Override
+    public int bringGameTaskToFront(String packageName, int userId) {
+        UserSpace space = getOrCreateSpaceLocked(userId);
+        synchronized (space.mStack) {
+            return space.mStack.bringGameTaskToFrontLocked(packageName, userId);
+        }
+    }
+
+    /**
+     * @brief 由进程管理器在释放 process lock 后调用，避免 process -> stack 反向加锁。
+     */
+    public void onVirtualProcessDied(ProcessRecord dead) {
+        if (dead == null) return;
+        UserSpace space;
+        synchronized (mUserSpace) {
+            space = mUserSpace.get(dead.userId);
+        }
+        if (space == null) return;
+        synchronized (space.mStack) {
+            space.mStack.onProcessDied(dead);
+        }
+    }
+
     private UserSpace getOrCreateSpaceLocked(int userId) {
         synchronized (mUserSpace) {
             UserSpace userSpace = mUserSpace.get(userId);

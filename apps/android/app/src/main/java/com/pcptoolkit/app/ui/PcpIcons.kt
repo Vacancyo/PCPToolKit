@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 
 @Composable
 internal fun PcpAnnouncementIcon(color: Color) {
@@ -122,8 +123,8 @@ internal fun PcpHamburgerIcon(color: Color) {
 }
 
 @Composable
-internal fun PcpBackIcon(color: Color) {
-    Canvas(Modifier.size(24.dp)) {
+internal fun PcpBackIcon(color: Color, modifier: Modifier = Modifier, iconSize: Dp = 24.dp) {
+    Canvas(modifier.size(iconSize)) {
         val stroke = 2.dp.toPx()
         drawLine(
             color,

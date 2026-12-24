@@ -324,7 +324,9 @@ fun PcpShell(
                                 },
                                 onOpenFileManager = ::openFileManager,
                                 showTestDialog = showTestDialog,
-                                onShowTestDialogChange = { showTestDialog = it }
+                                onShowTestDialogChange = { showTestDialog = it },
+                                screenActive = page == PcpPage.HOME && !fileManagerOpen &&
+                                    !settingsOpen && !aboutOpen && !editorVisible
                             )
                             PcpPage.RTON -> rtonContent()
                             PcpPage.HOT_UPDATE -> hotUpdateContent()

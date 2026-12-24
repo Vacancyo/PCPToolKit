@@ -19,6 +19,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.graphics.drawable.toBitmap
 import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.core.system.am.BringGameTaskCode
+import top.niunaijun.blackbox.core.system.am.GameTaskStateCode
 import java.io.File
 import java.util.Locale
 
@@ -40,6 +42,33 @@ data class SandboxInstallResult(
     val packageName: String?,
     val message: String?
 )
+
+/** 主页按钮展示用的真实服务端游戏任务状态。 */
+enum class GameTaskState {
+    NOT_RUNNING,
+    PROCESS_ONLY,
+    STARTING,
+    RETURNABLE,
+    UNKNOWN
+}
+
+/** 打开或恢复已有游戏的结果；LaunchAccepted 仅代表启动请求已送达。 */
+sealed interface OpenGameResult {
+    data object Returned : OpenGameResult
+    data object LaunchAccepted : OpenGameResult
+    data object AlreadyStarting : OpenGameResult
+    data object NotInstalled : OpenGameResult
+    data object NoLaunchActivity : OpenGameResult
+    data class Failed(val message: String?) : OpenGameResult
+}
+
+internal fun mapGameTaskState(code: Int): GameTaskState = when (code) {
+    GameTaskStateCode.NOT_RUNNING -> GameTaskState.NOT_RUNNING
+    GameTaskStateCode.PROCESS_ONLY -> GameTaskState.PROCESS_ONLY
+    GameTaskStateCode.STARTING -> GameTaskState.STARTING
+    GameTaskStateCode.RETURNABLE -> GameTaskState.RETURNABLE
+    else -> GameTaskState.UNKNOWN
+}
 
 /**
  * @brief 沙箱应用启动结果。
@@ -284,6 +313,37 @@ object SandboxRepository {
         }
     }.getOrElse { error ->
         SandboxLaunchResult.Failed(error.message ?: error.javaClass.simpleName)
+    }
+
+    /**
+     * @brief 查询目标虚拟包/用户当前是否有可返回的真实游戏任务；IPC 失败返回 UNKNOWN。
+     */
+    fun gameTaskState(packageName: String): GameTaskState = try {
+        mapGameTaskState(
+            BlackBoxCore.getBActivityManager().queryGameTaskState(packageName, SANDBOX_USER_ID)
+        )
+    } catch (error: Throwable) {
+        GameTaskState.UNKNOWN
+    }
+
+    /**
+     * @brief 服务端实时复验：已有有效任务则带回前台，否则走原安全启动链。
+     * 仅在明确 NO_RETURNABLE_TASK 时才启动；UNKNOWN/FAILED 不冷启动也不强杀。
+     */
+    fun openOrResume(packageName: String): OpenGameResult = try {
+        when (BlackBoxCore.getBActivityManager().bringGameTaskToFront(packageName, SANDBOX_USER_ID)) {
+            BringGameTaskCode.MOVED -> OpenGameResult.Returned
+            BringGameTaskCode.STARTING -> OpenGameResult.AlreadyStarting
+            BringGameTaskCode.NO_RETURNABLE_TASK -> when (val result = launch(packageName)) {
+                SandboxLaunchResult.Launched -> OpenGameResult.LaunchAccepted
+                SandboxLaunchResult.NotInstalled -> OpenGameResult.NotInstalled
+                SandboxLaunchResult.NoLaunchActivity -> OpenGameResult.NoLaunchActivity
+                is SandboxLaunchResult.Failed -> OpenGameResult.Failed(result.message)
+            }
+            else -> OpenGameResult.Failed("sandbox_game_state_unavailable")
+        }
+    } catch (error: Throwable) {
+        OpenGameResult.Failed(error.message ?: error.javaClass.simpleName)
     }
 
     /**

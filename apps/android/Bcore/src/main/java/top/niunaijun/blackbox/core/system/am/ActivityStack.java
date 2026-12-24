@@ -16,9 +16,11 @@ import android.os.IInterface;
 import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -54,6 +56,7 @@ public class ActivityStack {
     private final Set<ActivityRecord> mLaunchingActivities = new HashSet<>();
 
     public static final int LAUNCH_TIME_OUT = 0;
+    public static final long LAUNCH_TIMEOUT_MS = 15_000L;
     private final Handler mHandler = new Handler(Looper.getMainLooper()) {
         @Override
         public void handleMessage(Message msg) {
@@ -61,7 +64,9 @@ public class ActivityStack {
                 case LAUNCH_TIME_OUT:
                     ActivityRecord record = (ActivityRecord) msg.obj;
                     if (record != null) {
-                        mLaunchingActivities.remove(record);
+                        synchronized (mLaunchingActivities) {
+                            mLaunchingActivities.remove(record);
+                        }
                     }
                     break;
                 default:
@@ -97,6 +102,8 @@ public class ActivityStack {
     public int startActivityLocked(int userId, Intent intent, String resolvedType, IBinder resultTo, String resultWho, int requestCode, int flags, Bundle options) {
         synchronized (mTasks) {
             synchronizeTasks();
+            pruneDeadActivitiesLocked();
+            pruneExpiredLaunchingLocked();
         }
 
         ResolveInfo resolveInfo = BPackageManagerService.get().resolveActivity(intent, GET_ACTIVITIES, resolvedType, userId);
@@ -139,7 +146,8 @@ public class ActivityStack {
         }
 
         
-        if (taskRecord == null || taskRecord.needNewTask()) {
+        if (taskRecord == null || taskRecord.needNewTask()
+                || !isLiveActivity(taskRecord.getTopActivityRecord())) {
             return startActivityInNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
         }
         
@@ -158,6 +166,9 @@ public class ActivityStack {
             return 0;
 
         ActivityRecord topActivityRecord = taskRecord.getTopActivityRecord();
+        if (topActivityRecord == null) {
+            return startActivityInNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
+        }
         ActivityRecord targetActivityRecord = findActivityRecordByComponentName(userId, ComponentUtils.toComponentName(activityInfo));
         ActivityRecord newIntentRecord = null;
         boolean ignore = false;
@@ -263,6 +274,7 @@ public class ActivityStack {
         try {
             activityRecord.processRecord.bActivityThread.handleNewIntent(activityRecord.token, intent);
         } catch (RemoteException e) {
+            activityRecord.finished = true;
             e.printStackTrace();
         }
     }
@@ -274,13 +286,24 @@ public class ActivityStack {
         if (targetApp == null) {
             throw new RuntimeException("Unable to create process, name:" + info.name);
         }
+        record.processRecord = targetApp;
         return getStartStubActivityIntentInner(intent, targetApp.bpid, userId, stubRecord, info);
     }
 
     private int startActivityInNewTaskLocked(int userId, Intent intent, ActivityInfo
             activityInfo, IBinder resultTo, int launchMode) {
+        if (hasPendingLaunchLocked(activityInfo.packageName, activityInfo.name, userId)) {
+            return 0;
+        }
         ActivityRecord record = newActivityRecord(intent, activityInfo, resultTo, userId);
-        Intent shadow = startActivityProcess(userId, intent, activityInfo, record);
+        Intent shadow;
+        try {
+            shadow = startActivityProcess(userId, intent, activityInfo, record);
+        } catch (RuntimeException error) {
+            removeLaunching(record);
+            record.finished = true;
+            throw error;
+        }
 
         shadow.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
         shadow.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
@@ -296,7 +319,14 @@ public class ActivityStack {
                                           Bundle options,
                                           int userId, ActivityRecord sourceRecord, ActivityInfo activityInfo, int launchMode) {
         ActivityRecord selfRecord = newActivityRecord(intent, activityInfo, resultTo, userId);
-        Intent shadow = startActivityProcess(userId, intent, activityInfo, selfRecord);
+        Intent shadow;
+        try {
+            shadow = startActivityProcess(userId, intent, activityInfo, selfRecord);
+        } catch (RuntimeException error) {
+            removeLaunching(selfRecord);
+            selfRecord.finished = true;
+            throw error;
+        }
         shadow.setAction(UUID.randomUUID().toString());
         shadow.addFlags(launchMode);
         if (resultTo == null) {
@@ -410,9 +440,16 @@ public class ActivityStack {
         synchronized (mLaunchingActivities) {
             mLaunchingActivities.add(targetRecord);
             Message obtain = Message.obtain(mHandler, LAUNCH_TIME_OUT, targetRecord);
-            mHandler.sendMessageDelayed(obtain, 2000);
+            mHandler.sendMessageDelayed(obtain, LAUNCH_TIMEOUT_MS);
         }
         return targetRecord;
+    }
+
+    private void removeLaunching(ActivityRecord record) {
+        synchronized (mLaunchingActivities) {
+            mLaunchingActivities.remove(record);
+            mHandler.removeMessages(LAUNCH_TIME_OUT, record);
+        }
     }
 
     private ActivityRecord findActivityRecordByComponentName(int userId, ComponentName
@@ -475,9 +512,14 @@ public class ActivityStack {
 
     public void onActivityCreated(ProcessRecord processRecord, int taskId, IBinder
             token, ActivityRecord record) {
-        synchronized (mLaunchingActivities) {
-            mLaunchingActivities.remove(record);
-            mHandler.removeMessages(LAUNCH_TIME_OUT, record);
+        if (record == null) return;
+        removeLaunching(record);
+        if (processRecord == null
+                || record.finished
+                || !BProcessManagerService.get().isCurrentLiveProcess(processRecord)
+                || (record.processRecord != null && record.processRecord != processRecord)) {
+            record.finished = true;
+            return;
         }
         synchronized (mTasks) {
             synchronizeTasks();
@@ -533,6 +575,183 @@ public class ActivityStack {
         }
     }
 
+    /**
+     * @brief 进程确认死亡或被主动停止后，精确清理属于该实例的 Activity 与 pending 记录。
+     */
+    public void onProcessDied(ProcessRecord dead) {
+        if (dead == null) return;
+        synchronized (mTasks) {
+            Iterator<Map.Entry<Integer, TaskRecord>> tasks = mTasks.entrySet().iterator();
+            while (tasks.hasNext()) {
+                TaskRecord task = tasks.next().getValue();
+                Iterator<ActivityRecord> it = task.activities.iterator();
+                while (it.hasNext()) {
+                    ActivityRecord activity = it.next();
+                    if (activity.processRecord == dead) {
+                        activity.finished = true;
+                        it.remove();
+                    }
+                }
+                if (task.activities.isEmpty()) tasks.remove();
+            }
+        }
+        synchronized (mLaunchingActivities) {
+            Iterator<ActivityRecord> it = mLaunchingActivities.iterator();
+            while (it.hasNext()) {
+                ActivityRecord launching = it.next();
+                if (launching.processRecord == dead) {
+                    launching.finished = true;
+                    it.remove();
+                    mHandler.removeMessages(LAUNCH_TIME_OUT, launching);
+                }
+            }
+        }
+    }
+
+    private boolean isLiveActivity(ActivityRecord record) {
+        if (record == null) return false;
+        ProcessRecord process = record.processRecord;
+        return GameTaskLiveness.isLiveActivity(
+                record.finished,
+                record.token != null,
+                process != null,
+                record.userId,
+                process != null ? process.userId : -1,
+                record.info != null,
+                record.info != null ? record.info.packageName : null,
+                process != null ? process.getPackageName() : null,
+                process != null && BProcessManagerService.get().isCurrentLiveProcess(process)
+        );
+    }
+
+    private void pruneDeadActivitiesLocked() {
+        Iterator<Map.Entry<Integer, TaskRecord>> tasks = mTasks.entrySet().iterator();
+        while (tasks.hasNext()) {
+            TaskRecord task = tasks.next().getValue();
+            Iterator<ActivityRecord> it = task.activities.iterator();
+            while (it.hasNext()) {
+                ActivityRecord activity = it.next();
+                if (activity.finished || !isLiveActivity(activity)) {
+                    activity.finished = true;
+                    it.remove();
+                }
+            }
+            if (task.activities.isEmpty()) tasks.remove();
+        }
+    }
+
+    private void pruneExpiredLaunchingLocked() {
+        long now = SystemClock.elapsedRealtime();
+        synchronized (mLaunchingActivities) {
+            Iterator<ActivityRecord> it = mLaunchingActivities.iterator();
+            while (it.hasNext()) {
+                ActivityRecord launching = it.next();
+                boolean deadProcess = launching.processRecord != null
+                        && !BProcessManagerService.get().isCurrentLiveProcess(launching.processRecord);
+                boolean expired = now - launching.createdAtMillis > LAUNCH_TIMEOUT_MS;
+                if (launching.finished || deadProcess || expired) {
+                    it.remove();
+                    mHandler.removeMessages(LAUNCH_TIME_OUT, launching);
+                    if (launching.token == null) launching.finished = true;
+                }
+            }
+        }
+    }
+
+    private boolean hasPendingLaunchLocked(String packageName, String componentName, int userId) {
+        synchronized (mLaunchingActivities) {
+            for (ActivityRecord launching : mLaunchingActivities) {
+                if (!launching.finished
+                        && launching.userId == userId
+                        && launching.info != null
+                        && launching.info.packageName.equals(packageName)
+                        && (componentName == null || componentName.equals(launching.info.name))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean hasPendingGameLaunchLocked(String packageName, int userId) {
+        return hasPendingLaunchLocked(packageName, null, userId);
+    }
+
+    private TaskRecord findReturnableGameTaskLocked(String packageName, int userId) {
+        List<TaskRecord> ordered = new LinkedList<>(mTasks.values());
+        for (int i = ordered.size() - 1; i >= 0; i--) {
+            TaskRecord task = ordered.get(i);
+            if (task.userId != userId) continue;
+            ActivityRecord top = task.getTopActivityRecord();
+            if (top != null && GameTaskLiveness.isReturnableTop(
+                    isLiveActivity(top),
+                    top.userId,
+                    userId,
+                    top.info != null ? top.info.packageName : null,
+                    packageName)) {
+                return task;
+            }
+        }
+        return null;
+    }
+
+    private boolean verifyOwnedSystemTaskLocked(TaskRecord task, ActivityRecord top) {
+        return task != null
+                && task.id > 0
+                && mTasks.get(task.id) == task
+                && top != null
+                && top.processRecord != null
+                && top.processRecord.bpid >= 0
+                && isLiveActivity(top);
+    }
+
+    public int queryGameTaskStateLocked(String packageName, int userId) {
+        if (!synchronizeTasks()) return GameTaskStateCode.UNKNOWN;
+        pruneDeadActivitiesLocked();
+        pruneExpiredLaunchingLocked();
+        if (findReturnableGameTaskLocked(packageName, userId) != null) {
+            return GameTaskStateCode.RETURNABLE;
+        }
+        if (hasPendingGameLaunchLocked(packageName, userId)) {
+            return GameTaskStateCode.STARTING;
+        }
+        if (BProcessManagerService.get().hasLivePackageProcess(packageName, userId)) {
+            return GameTaskStateCode.PROCESS_ONLY;
+        }
+        return GameTaskStateCode.NOT_RUNNING;
+    }
+
+    public int bringGameTaskToFrontLocked(String packageName, int userId) {
+        if (!synchronizeTasks()) return BringGameTaskCode.UNKNOWN;
+        pruneDeadActivitiesLocked();
+        pruneExpiredLaunchingLocked();
+        TaskRecord target = findReturnableGameTaskLocked(packageName, userId);
+        if (target == null) {
+            return hasPendingGameLaunchLocked(packageName, userId)
+                    ? BringGameTaskCode.STARTING : BringGameTaskCode.NO_RETURNABLE_TASK;
+        }
+        ActivityRecord top = target.getTopActivityRecord();
+        if (!isLiveActivity(top) || top.userId != userId
+                || top.info == null || !packageName.equals(top.info.packageName)) {
+            return BringGameTaskCode.NO_RETURNABLE_TASK;
+        }
+        if (!verifyOwnedSystemTaskLocked(target, top)) {
+            return BringGameTaskCode.UNKNOWN;
+        }
+        try {
+            mAms.moveTaskToFront(target.id, 0);
+            return BringGameTaskCode.MOVED;
+        } catch (RuntimeException error) {
+            Slog.w(TAG, "moveTaskToFront failed for " + packageName + ": " + error.getMessage());
+            pruneDeadActivitiesLocked();
+            if (findReturnableGameTaskLocked(packageName, userId) == null
+                    && !hasPendingGameLaunchLocked(packageName, userId)) {
+                return BringGameTaskCode.NO_RETURNABLE_TASK;
+            }
+            return BringGameTaskCode.FAILED;
+        }
+    }
+
     public String getCallingPackage(IBinder token, int userId) {
         synchronized (mTasks) {
             synchronizeTasks();
@@ -577,17 +796,24 @@ public class ActivityStack {
     }
 
     @SuppressWarnings("deprecation")
-    private void synchronizeTasks() {
-        List<ActivityManager.RecentTaskInfo> recentTasks = mAms.getRecentTasks(100, 0);
-        Map<Integer, TaskRecord> newTacks = new LinkedHashMap<>();
-        for (int i = recentTasks.size() - 1; i >= 0; i--) {
-            ActivityManager.RecentTaskInfo next = recentTasks.get(i);
-            TaskRecord taskRecord = mTasks.get(next.id);
-            if (taskRecord == null)
-                continue;
-            newTacks.put(next.id, taskRecord);
+    private boolean synchronizeTasks() {
+        try {
+            List<ActivityManager.RecentTaskInfo> recentTasks = mAms.getRecentTasks(100, 0);
+            if (recentTasks == null) return false;
+            Map<Integer, TaskRecord> newTacks = new LinkedHashMap<>();
+            for (int i = recentTasks.size() - 1; i >= 0; i--) {
+                ActivityManager.RecentTaskInfo next = recentTasks.get(i);
+                TaskRecord taskRecord = mTasks.get(next.id);
+                if (taskRecord == null)
+                    continue;
+                newTacks.put(next.id, taskRecord);
+            }
+            mTasks.clear();
+            mTasks.putAll(newTacks);
+            return true;
+        } catch (Throwable error) {
+            Slog.w(TAG, "Unable to read recent tasks: " + error.getMessage());
+            return false;
         }
-        mTasks.clear();
-        mTasks.putAll(newTacks);
     }
 }

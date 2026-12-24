@@ -343,9 +343,9 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
                 val base = File(getApplication<Application>().cacheDir, "conversion")
                 val job = createJobDirectory(base, if (hotUpdate) "hotupdate-" else "rton-")
                 work = job
-                val inDir = File(job, "in").apply { mkdirs() }
-                val outDir = File(job, "out").apply { mkdirs() }
-                val inputRoot = File(inDir, "input").apply { mkdirs() }
+                val inDir = File(job, "in").also { requireDirectory(it) }
+                val outDir = File(job, "out").also { requireDirectory(it) }
+                val inputRoot = File(inDir, "input").also { requireDirectory(it) }
 
                 // 1. 复制到缓存；目录输入保留层级，文件输入自动处理重名。
                 val paths = ArrayList<String>()
@@ -479,5 +479,11 @@ class ConvertViewModel(app: Application) : AndroidViewModel(app) {
         val candidate = if (parent.isNullOrEmpty()) name else "$parent/$name"
         used.add(candidate.lowercase())
         return candidate
+    }
+
+    private fun requireDirectory(directory: File) {
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
+            throw IOException("Unable to create directory ${directory.absolutePath}")
+        }
     }
 }

@@ -20,6 +20,7 @@ package com.pcptoolkit.app.feature.sandbox
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,9 +57,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,16 +87,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.pcptoolkit.app.BuildConfig
 import com.pcptoolkit.app.R
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.platform.overlay.FloatingWindowService
 import com.pcptoolkit.app.t
 import com.pcptoolkit.app.ui.PcpBatchDeleteDialog
+import com.pcptoolkit.app.ui.PcpBackIcon
 import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
@@ -103,6 +112,10 @@ private val SANDBOX_APK_MIME_TYPES = arrayOf(
     "application/x-apk",
     "application/octet-stream"
 )
+
+private const val GAME_POLL_INTERVAL_MS = 1200L
+private const val GAME_STATE_UNKNOWN_TIMEOUT_MS = 5000L
+private const val GAME_LAUNCH_PENDING_TIMEOUT_MS = 20_000L
 
 /**
  * @brief 显示唯一沙箱游戏的主页仪表盘。
@@ -117,7 +130,8 @@ fun SandboxPage(
     onOpenLevelEditor: () -> Unit,
     onOpenFileManager: (SandboxApp) -> Unit,
     showTestDialog: Boolean,
-    onShowTestDialogChange: (Boolean) -> Unit
+    onShowTestDialogChange: (Boolean) -> Unit,
+    screenActive: Boolean
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -133,6 +147,17 @@ fun SandboxPage(
     var pendingUninstall by remember { mutableStateOf<SandboxApp?>(null) }
     var previewEmpty by remember { mutableStateOf(false) }
     var overlayRunning by remember { mutableStateOf(FloatingWindowService.isRunning()) }
+    val activePackage = rememberUpdatedState(app?.packageName?.takeIf { !previewEmpty })
+    val targetPackage = activePackage.value
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var gameState by remember(targetPackage) { mutableStateOf(GameTaskState.UNKNOWN) }
+    var stateTimedOut by remember(targetPackage) { mutableStateOf(false) }
+    var unknownSince by remember(targetPackage) { mutableLongStateOf(0L) }
+    var launchPending by remember(targetPackage) { mutableStateOf(false) }
+    var pendingPackage by remember(targetPackage) { mutableStateOf<String?>(null) }
+    var pendingDeadline by remember(targetPackage) { mutableLongStateOf(0L) }
+    var actionInFlight by remember { mutableStateOf(false) }
+    var stateRefreshTick by remember { mutableIntStateOf(0) }
 
     fun loadInstalledApp() {
         if (!supported) {
@@ -150,6 +175,7 @@ fun SandboxPage(
                 it.packageName != primary?.packageName
             }
             loading = false
+            stateRefreshTick++
         }
     }
 
@@ -229,44 +255,137 @@ fun SandboxPage(
         }
     }
 
-    fun launchGame(target: SandboxApp) {
+    fun openGame(target: SandboxApp) {
+        if (actionInFlight || updating || importing) return
+        actionInFlight = true
         statusMessage = null
+        statusIsError = false
         scope.launch {
-            if (overlayEnabled) {
-                if (!Settings.canDrawOverlays(context)) {
-                    onToast(t("sandbox.overlay_permission_missing"), true)
-                } else {
-                    runCatching { FloatingWindowService.start(context) }
-                        .onSuccess { overlayRunning = true }
-                        .onFailure { error ->
-                            onToast(
-                                t("sandbox.overlay_start_failed") + ": " +
-                                    (error.message ?: error.javaClass.simpleName),
-                                true
-                            )
-                        }
+            try {
+                if (overlayEnabled && !FloatingWindowService.isRunning()) {
+                    if (!Settings.canDrawOverlays(context)) {
+                        onToast(t("sandbox.overlay_permission_missing"), true)
+                    } else {
+                        runCatching { FloatingWindowService.start(context) }
+                            .onSuccess { overlayRunning = true }
+                            .onFailure { error ->
+                                onToast(
+                                    t("sandbox.overlay_start_failed") + ": " +
+                                        (error.message ?: error.javaClass.simpleName),
+                                    true
+                                )
+                            }
+                    }
+                } else if (FloatingWindowService.isRunning()) {
+                    overlayRunning = true
                 }
-            }
 
-            val result = withContext(Dispatchers.IO) {
-                SandboxRepository.launch(target.packageName)
-            }
-            statusIsError = result !is SandboxLaunchResult.Launched
-            statusMessage = when (result) {
-                SandboxLaunchResult.Launched -> null
-                SandboxLaunchResult.NoLaunchActivity ->
-                    t("sandbox.no_launch_activity") + " " + target.packageName
-                SandboxLaunchResult.NotInstalled -> {
-                    loadInstalledApp()
-                    t("sandbox.app_not_installed")
+                val result = withContext(Dispatchers.IO) {
+                    SandboxRepository.openOrResume(target.packageName)
                 }
-                is SandboxLaunchResult.Failed ->
-                    t("sandbox.launch_failed") +
-                        result.message.orEmpty().let { message ->
-                            if (message.isBlank()) "" else ": $message"
+                val isShownTarget = activePackage.value == target.packageName
+                if (!isShownTarget) {
+                    if (result is OpenGameResult.NotInstalled) {
+                        loadInstalledApp()
+                        onToast(t("sandbox.app_not_installed"), true)
+                    } else if (result is OpenGameResult.NoLaunchActivity) {
+                        onToast(t("sandbox.no_launch_activity") + " " + target.packageName, true)
+                    } else if (result is OpenGameResult.Failed) {
+                        onToast(t("sandbox.launch_failed") + ": " + (result.message ?: ""), true)
+                    }
+                    return@launch
+                }
+                when (result) {
+                    OpenGameResult.Returned -> {
+                        gameState = GameTaskState.RETURNABLE
+                        launchPending = false
+                        pendingPackage = null
+                        pendingDeadline = 0L
+                    }
+                    OpenGameResult.LaunchAccepted, OpenGameResult.AlreadyStarting -> {
+                        // 请求送达只进入有界 pending，等待真实 RETURNABLE 确认。
+                        launchPending = true
+                        pendingPackage = target.packageName
+                        pendingDeadline = SystemClock.elapsedRealtime() + GAME_LAUNCH_PENDING_TIMEOUT_MS
+                        gameState = GameTaskState.STARTING
+                        stateRefreshTick++
+                    }
+                    OpenGameResult.NotInstalled -> {
+                        statusIsError = true
+                        statusMessage = t("sandbox.app_not_installed")
+                        loadInstalledApp()
+                    }
+                    OpenGameResult.NoLaunchActivity -> {
+                        statusIsError = true
+                        statusMessage = t("sandbox.no_launch_activity") + " " + target.packageName
+                    }
+                    is OpenGameResult.Failed -> {
+                        statusIsError = true
+                        statusMessage = if (result.message == "sandbox_game_state_unavailable") {
+                            t("sandbox.game_state_unavailable")
+                        } else {
+                            t("sandbox.launch_failed") +
+                                result.message.orEmpty().let { message ->
+                                    if (message.isBlank()) "" else ": $message"
+                                }
                         }
+                    }
+                }
+            } finally {
+                actionInFlight = false
             }
         }
+    }
+
+    LaunchedEffect(targetPackage, screenActive, stateRefreshTick, lifecycleOwner) {
+        val target = targetPackage ?: return@LaunchedEffect
+        if (!screenActive) return@LaunchedEffect
+        unknownSince = 0L
+        stateTimedOut = false
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                val state = withContext(Dispatchers.IO) {
+                    SandboxRepository.gameTaskState(target)
+                }
+                if (activePackage.value != target) return@repeatOnLifecycle
+                val now = SystemClock.elapsedRealtime()
+                if (state == GameTaskState.UNKNOWN) {
+                    if (unknownSince == 0L) unknownSince = now
+                    if (now - unknownSince >= GAME_STATE_UNKNOWN_TIMEOUT_MS) stateTimedOut = true
+                } else {
+                    unknownSince = 0L
+                    stateTimedOut = false
+                }
+                var displayState = state
+                if (launchPending && pendingPackage == target) {
+                    when {
+                        state == GameTaskState.RETURNABLE -> {
+                            launchPending = false
+                            pendingPackage = null
+                            pendingDeadline = 0L
+                        }
+                        now >= pendingDeadline -> {
+                            launchPending = false
+                            pendingPackage = null
+                            pendingDeadline = 0L
+                            onToast(t("sandbox.launch_timeout"), true)
+                        }
+                        state != GameTaskState.STARTING -> {
+                            // 已接受但尚未看到 Activity：保持启动中直到确认或超时。
+                            displayState = GameTaskState.STARTING
+                        }
+                    }
+                }
+                gameState = displayState
+                delay(GAME_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    fun retryGameState() {
+        stateTimedOut = false
+        unknownSince = 0L
+        stateRefreshTick++
     }
 
     val startOverlay: () -> Unit = {
@@ -393,7 +512,7 @@ fun SandboxPage(
                         OutlinedButton(
                             onClick = {
                                 onShowTestDialogChange(false)
-                                launchGame(second)
+                                openGame(second)
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -462,7 +581,13 @@ fun SandboxPage(
                         apkPicker.launch(SANDBOX_APK_MIME_TYPES)
                     }
                 },
-                onLaunch = { shownApp?.let(::launchGame) },
+                onLaunch = {
+                    if (shownApp != null && gameState == GameTaskState.UNKNOWN && stateTimedOut) {
+                        retryGameState()
+                    } else {
+                        shownApp?.let(::openGame)
+                    }
+                },
                 onUpdate = {
                     if (shownApp != null) {
                         updatePicker.launch(SANDBOX_APK_MIME_TYPES)
@@ -475,6 +600,10 @@ fun SandboxPage(
                     shownApp?.let(onOpenFileManager)
                 },
                 updating = updating,
+                gameState = gameState,
+                actionInFlight = actionInFlight,
+                launchPending = launchPending,
+                stateTimedOut = stateTimedOut,
                 overlayRunning = overlayRunning,
                 onToggleOverlay = ::toggleOverlay,
                 onOpenScripts = onOpenScripts,
@@ -520,6 +649,10 @@ private fun GameDashboard(
     onUninstall: () -> Unit,
     onFiles: () -> Unit,
     updating: Boolean,
+    gameState: GameTaskState,
+    actionInFlight: Boolean,
+    launchPending: Boolean,
+    stateTimedOut: Boolean,
     overlayRunning: Boolean,
     onToggleOverlay: () -> Unit,
     onOpenScripts: () -> Unit,
@@ -541,6 +674,10 @@ private fun GameDashboard(
                 app = app,
                 importing = importing,
                 updating = updating,
+                gameState = gameState,
+                actionInFlight = actionInFlight,
+                launchPending = launchPending,
+                stateTimedOut = stateTimedOut,
                 onImport = onImport,
                 onLaunch = onLaunch,
                 onUpdate = onUpdate,
@@ -633,12 +770,23 @@ private fun GameCard(
     app: SandboxApp?,
     importing: Boolean,
     updating: Boolean,
+    gameState: GameTaskState,
+    actionInFlight: Boolean,
+    launchPending: Boolean,
+    stateTimedOut: Boolean,
     onImport: () -> Unit,
     onLaunch: () -> Unit,
     onUpdate: () -> Unit,
     onUninstall: () -> Unit,
     onFiles: () -> Unit
 ) {
+    val isApp = app != null
+    val returnable = isApp && gameState == GameTaskState.RETURNABLE
+    val starting = isApp && (actionInFlight || launchPending || gameState == GameTaskState.STARTING)
+    val checking = isApp && gameState == GameTaskState.UNKNOWN && !stateTimedOut
+    val stateError = isApp && gameState == GameTaskState.UNKNOWN && stateTimedOut
+    val gameBusy = actionInFlight || launchPending || gameState == GameTaskState.STARTING
+    val launchEnabled = isApp && !updating && !importing && !starting && !checking
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -688,7 +836,7 @@ private fun GameCard(
                 }
                 IconButton(
                     onClick = onUninstall,
-                    enabled = app != null && !updating,
+                    enabled = app != null && !updating && !gameBusy,
                     modifier = Modifier
                         .size(48.dp)
                         .semantics { contentDescription = t("sandbox.uninstall") }
@@ -707,7 +855,7 @@ private fun GameCard(
             ) {
                 Button(
                     onClick = onLaunch,
-                    enabled = app != null,
+                    enabled = launchEnabled,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
@@ -726,17 +874,45 @@ private fun GameCard(
                             color = PcpColors.Core2,
                             strokeWidth = 2.dp
                         )
-                    } else {
-                        PlayCircleIcon(
-                            circleColor = PcpColors.Core2,
-                            triangleColor = if (app == null) PcpColors.Secondary1 else PcpColors.Core1,
-                            modifier = Modifier.size(20.dp)
+                    } else if (starting || checking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = PcpColors.Core2,
+                            strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = t("sandbox.launch"),
+                            text = t(if (starting) "sandbox.launching" else "sandbox.checking_game"),
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    } else {
+                        when {
+                            returnable -> PcpBackIcon(PcpColors.Core2, iconSize = 20.dp)
+                            stateError -> RefreshIcon(
+                                color = PcpColors.Core2,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            else -> PlayCircleIcon(
+                                circleColor = PcpColors.Core2,
+                                triangleColor = if (app == null) PcpColors.Secondary1 else PcpColors.Core1,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = t(
+                                when {
+                                    returnable -> "sandbox.return_to_game"
+                                    stateError -> "sandbox.game_state_unavailable"
+                                    else -> "sandbox.launch"
+                                }
+                            ),
+                            fontSize = if (stateError) 15.sp else 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -758,7 +934,7 @@ private fun GameCard(
                     }
                     SecondaryActionButton(
                         label = t("sandbox.update"),
-                        enabled = app != null && !updating,
+                        enabled = app != null && !updating && !gameBusy,
                         onClick = onUpdate,
                         modifier = Modifier.weight(1f)
                     ) { color ->

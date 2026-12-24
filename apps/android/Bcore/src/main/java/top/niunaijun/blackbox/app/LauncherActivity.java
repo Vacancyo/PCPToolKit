@@ -26,7 +26,7 @@ public class LauncherActivity extends Activity {
     public static final String KEY_USER_ID = "launch_user_id";
     private boolean isRunning = false;
 
-    public static void launch(Intent intent, int userId) {
+    public static boolean launch(Intent intent, int userId) {
         try {
             Intent splash = new Intent();
             splash.setClass(BlackBoxCore.getContext(), LauncherActivity.class);
@@ -37,8 +37,10 @@ public class LauncherActivity extends Activity {
             splash.putExtra(LauncherActivity.KEY_USER_ID, userId);
             BlackBoxCore.getContext().startActivity(splash);
             Slog.d(TAG, "LauncherActivity.launch() called for package: " + intent.getPackage());
+            return true;
         } catch (Exception e) {
             Slog.e(TAG, "Error in LauncherActivity.launch()", e);
+            return false;
         }
     }
 
@@ -182,9 +184,14 @@ public class LauncherActivity extends Activity {
                 Thread.sleep(100);
                 
                 
-                BlackBoxCore.getBActivityManager().startActivity(launchIntent, userId);
-                
-                Slog.d(TAG, "App launch initiated successfully");
+                boolean accepted = BlackBoxCore.getBActivityManager()
+                        .startActivityDispatch(launchIntent, userId);
+                if (accepted) {
+                    Slog.d(TAG, "App launch request accepted");
+                } else {
+                    Slog.e(TAG, "Failed to dispatch app launch request");
+                    runOnUiThread(() -> finish());
+                }
             } catch (Exception e) {
                 Slog.e(TAG, "Error launching app", e);
                 
@@ -193,6 +200,7 @@ public class LauncherActivity extends Activity {
                     try {
                         
                         Slog.e(TAG, "Failed to launch app: " + e.getMessage());
+                        finish();
                     } catch (Exception uiException) {
                         Slog.e(TAG, "Error showing error message", uiException);
                     }

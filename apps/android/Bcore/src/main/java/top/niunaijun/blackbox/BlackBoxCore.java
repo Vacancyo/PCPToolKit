@@ -1025,10 +1025,15 @@ public class BlackBoxCore extends ClientConfiguration {
     }
 
     public void startActivity(Intent intent, int userId) {
+        startActivityResult(intent, userId);
+    }
+
+    /** 返回启动请求是否已成功送达（LauncherActivity 已打开或服务端已接受）；不代表游戏已运行。 */
+    public boolean startActivityResult(Intent intent, int userId) {
         if (mClientConfiguration.isEnableLauncherActivity()) {
-            LauncherActivity.launch(intent, userId);
+            return LauncherActivity.launch(intent, userId);
         } else {
-            getBActivityManager().startActivity(intent, userId);
+            return getBActivityManager().startActivityDispatch(intent, userId);
         }
     }
 
@@ -1124,8 +1129,7 @@ public class BlackBoxCore extends ClientConfiguration {
         if (launchIntentForPackage == null) {
             return false;
         }
-        startActivity(launchIntentForPackage, userId);
-        return true;
+        return startActivityResult(launchIntentForPackage, userId);
     }
     public boolean isInstalled(String packageName, int userId) {
         return getBPackageManager().isInstalled(packageName, userId);
@@ -1804,31 +1808,9 @@ public class BlackBoxCore extends ClientConfiguration {
 
     
     public static boolean isRunningApplication(String packageName, int userId) {
-        
         try {
-            
-            android.app.ActivityManager am = (android.app.ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
-            if (am == null) return false;
-            
-            
-            
-            ServiceManager.get();
-            top.niunaijun.blackbox.core.system.am.ActivityStack stack =
-                (top.niunaijun.blackbox.core.system.am.ActivityStack) ServiceManager.getService(ServiceManager.ACTIVITY_MANAGER);
-            if (stack == null) return false;
-            java.util.Map<Integer, top.niunaijun.blackbox.core.system.am.TaskRecord> tasks =
-                    top.niunaijun.blackbox.utils.Reflector.with(stack).field("mTasks").get();
-            if (tasks == null) return false;
-            for (top.niunaijun.blackbox.core.system.am.TaskRecord task : tasks.values()) {
-                if (task.userId == userId && task.taskAffinity != null && task.taskAffinity.contains(packageName)) {
-                    
-                    for (top.niunaijun.blackbox.core.system.am.ActivityRecord activity : task.activities) {
-                        if (!activity.finished) {
-                            return true;
-                        }
-                    }
-                }
-            }
+            return getBActivityManager().queryGameTaskState(packageName, userId)
+                    == top.niunaijun.blackbox.core.system.am.GameTaskStateCode.RETURNABLE;
         } catch (Exception e) {
             Slog.w(TAG, "isRunningApplication failed: " + e.getMessage());
         }
