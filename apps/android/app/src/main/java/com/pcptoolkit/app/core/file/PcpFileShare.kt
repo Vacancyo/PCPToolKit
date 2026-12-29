@@ -3,7 +3,7 @@
  * Copyright (C) 2026 VacancyoTP
  *
  * @file PcpFileShare.kt
- * @brief 通过现有 BlackBox FileProvider 调起系统分享。
+ * @brief 通过内置沙箱 FileProvider 调起系统分享。
  */
 package com.pcptoolkit.app.core.file
 
@@ -13,7 +13,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
-import top.niunaijun.blackbox.fake.provider.FileProvider as BlackBoxFileProvider
+import com.pcptoolkit.sandbox.PcpSandboxRuntime
 
 /** 查询 SAF/content URI 的 DISPLAY_NAME；查询失败或无该列时返回 null。 */
 internal fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? {
@@ -33,9 +33,8 @@ internal fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? {
 
 /** 与既有脚本/沙箱分享保持一致的 chooser、grant、单/多文件 Intent 构建。 */
 internal fun shareFiles(context: Context, files: List<File>, chooserTitle: String, mimeType: String = "*/*") {
-    val authority = context.packageName + ".blackbox.FileProvider"
     val uris = files.mapTo(ArrayList()) { file ->
-        BlackBoxFileProvider.getUriForFile(context, authority, file)
+        PcpSandboxRuntime.getShareUri(context, file)
     }
     val sendIntent = Intent(
         if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE

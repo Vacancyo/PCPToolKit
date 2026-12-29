@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sandbox_service_process">:sandbox</string>
+    <string name="app_icon">default icon</string>
+    <string name="sandbox_daemon_channel_name">PCPToolKit 沙箱</string>
+    <string name="sandbox_daemon_channel_description">保持沙箱核心服务运行</string>
+    <string name="sandbox_daemon_notification_title">PCPToolKit 沙箱</string>
+    <string name="sandbox_daemon_notification_text">沙箱核心服务运行中</string>
+</resources>

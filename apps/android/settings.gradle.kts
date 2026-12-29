@@ -25,7 +25,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "android"
 include(":app")
-include(":Bcore")
-include(":black-reflection")
-include(":compiler")
+include(":reflection-processor")
 include(":pine-core")

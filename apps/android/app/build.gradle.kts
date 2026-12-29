@@ -17,10 +17,17 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=c++_static"
+            }
+        }
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
     }
+
+    ndkVersion = "30.0.16248370"
 
     externalNativeBuild {
         cmake {
@@ -52,14 +59,25 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
     buildFeatures {
+        aidl = true
         compose = true
         buildConfig = true
     }
 }
 
 dependencies {
-    implementation(project(":Bcore"))
+    // All sandbox runtime and reflection sources are compiled into :app.
+    annotationProcessor(project(":reflection-processor"))
+    implementation(project(":pine-core")) {
+        exclude(group = "dev.rikka.ndk.thirdparty", module = "cxx")
+    }
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("com.google.android.material:material:1.12.0")
+    implementation("com.github.tiann:FreeReflection:3.2.2")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

@@ -77,11 +77,13 @@
 
 - Android Studio
 - Android SDK Platform 37
-- Android NDK
+- Android NDK 30.0.16248370（PCP 与内置沙箱）及 25.2.9519653（Pine）
 - CMake 3.22.1 或更高版本
 - JDK 25
 
 首次构建需要联网下载 Gradle 和 Android 依赖。
+
+沙箱引擎、反射运行库、JNI 与 IPC 已并入 PCP Android 应用模块，统一使用 com.pcptoolkit.sandbox 命名空间，无需单独构建 Bcore。详见[沙箱集成说明](docs/SANDBOX_INTEGRATION.md)。
 
 ### 构建 Android 应用
 
@@ -120,13 +122,3 @@ cmake --build build/core --config Release
 应用虚拟化、运行环境调整、文件编辑、自动化操作及其他相关功能可能导致应用异常、数据损坏、存档丢失、账号限制或其他不可预期的结果。使用前请自行备份重要数据，并确认相关操作符合适用法律法规及相关软件和服务的许可协议。
 
 开发者不鼓励利用本项目破坏网络游戏公平性、损害其他用户权益或干扰第三方服务的正常运行。
-
----
-
-## 许可证
-
-除另有明确声明的第三方内容外，本项目原创源代码采用 GNU General Public License v3.0 授权。
-
-完整许可证请参阅 LICENSE。
-
-第三方依赖及相关内容遵循其各自的许可证和授权条件，详情请参阅 NOTICE.md。

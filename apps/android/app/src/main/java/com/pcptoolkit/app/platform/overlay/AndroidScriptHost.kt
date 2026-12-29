@@ -73,7 +73,6 @@ import com.pcptoolkit.app.feature.script.parseMultiScaleResult
 import com.pcptoolkit.app.feature.script.pickBestScaleMatch
 import com.pcptoolkit.app.feature.script.roiOf
 import java.io.File
-import top.niunaijun.blackbox.core.env.BEnvironment
 import com.pcptoolkit.app.feature.sandbox.SandboxRepository
 import com.pcptoolkit.app.feature.sandbox.SandboxFileArea
 import com.pcptoolkit.app.feature.sandbox.SandboxFileRepository
@@ -81,7 +80,6 @@ import com.pcptoolkit.app.core.file.isContained
 import com.pcptoolkit.app.feature.script.ScriptStore
 import com.pcptoolkit.app.feature.script.ScriptVision
 import com.pcptoolkit.app.platform.accessibility.AutomationAccessibilityService
-import top.niunaijun.blackbox.BlackBoxCore
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

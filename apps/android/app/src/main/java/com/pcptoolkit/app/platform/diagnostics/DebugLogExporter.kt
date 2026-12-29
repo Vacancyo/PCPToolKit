@@ -24,8 +24,7 @@ import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.niunaijun.blackbox.BlackBoxCore
-import top.niunaijun.blackbox.fake.provider.FileProvider as BlackBoxFileProvider
+import com.pcptoolkit.sandbox.PcpSandboxRuntime
 import java.io.File
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -63,7 +62,7 @@ object DebugLogExporter {
     /** 值得优先出现在日志里的 tag。 */
     private val LOG_HINTS = listOf(
         "PcpGameService", "PcpDiag", "MiGameSDK", "MiCommplatform", "GameCenterSDK",
-        "Pine", "BlackBox", "Pvz2WebViewCompat", "AndroidRuntime", "libc", "ActivityManager"
+        "Pine", "Sandbox", "SandboxEngine", "SandboxSystem", "CrashHandler", "Pvz2WebViewCompat", "AndroidRuntime", "libc", "ActivityManager"
     )
 
     /**
@@ -108,8 +107,7 @@ object DebugLogExporter {
      * @param file 诊断文件。
      */
     fun share(context: Context, file: File) {
-        val authority = context.packageName + ".blackbox.FileProvider"
-        val uri = BlackBoxFileProvider.getUriForFile(context, authority, file)
+        val uri = PcpSandboxRuntime.getShareUri(context, file)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -183,22 +181,22 @@ object DebugLogExporter {
     private fun describeXiaomiSandboxPackages(context: Context): List<String> =
         XIAOMI_PACKAGES.map { name ->
             runCatching {
-                val info = BlackBoxCore.getBPackageManager().getPackageInfo(name, 0, 0)
+                val info = PcpSandboxRuntime.getPackageInfo(name, 0, 0)
                 if (info == null) "$name: 沙箱可见=false" else "$name: 沙箱可见=true, 版本 ${info.versionName}"
             }.getOrElse { "$name: 查询异常 ${it.javaClass.simpleName}: ${it.message}" }
         }
 
     private fun describeSandbox(context: Context): List<String> {
         val out = mutableListOf<String>()
-        out += "宿主包: ${runCatching { BlackBoxCore.getHostPkg() }.getOrElse { "?" }}"
+        out += "宿主包: ${runCatching { PcpSandboxRuntime.getHostPackageName() }.getOrElse { "?" }}"
         out += "ABI 支持沙箱: ${Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" }}"
         val apps = runCatching {
-            BlackBoxCore.get().getInstalledApplications(0, 0)
+            PcpSandboxRuntime.listInstalledApplications(0, 0)
                 .filter { it.packageName != context.packageName }
         }.getOrElse { emptyList() }
         out += "沙箱内应用数: ${apps.size}"
         apps.take(12).forEach { app ->
-            val info = runCatching { BlackBoxCore.getBPackageManager().getPackageInfo(app.packageName, 0, 0) }
+            val info = runCatching { PcpSandboxRuntime.getPackageInfo(app.packageName, 0, 0) }
                 .getOrNull()
             out += "  - ${app.packageName} 版本=${info?.versionName ?: "?"} 源目录=${app.sourceDir}"
         }
@@ -207,7 +205,7 @@ object DebugLogExporter {
 
     private fun describeSettings(context: Context): List<String> {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        return prefs.all.map { (key, value) -> "$key = $value" }.sorted()
+        return prefs.all.keys.map { key -> "$key = [hidden]" }.sorted()
     }
 
     /**

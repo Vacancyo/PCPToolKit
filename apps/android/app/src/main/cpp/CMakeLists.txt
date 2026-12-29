@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(pcpjni LANGUAGES CXX)
+project(pcpjni LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,3 +21,6 @@ add_library(pcpjni SHARED
   VisionJni.cpp
 )
 target_link_libraries(pcpjni PRIVATE rton_core hotupdate_core script_core)
+
+# Integrated sandbox runtime (separate shared library to retain the existing JNI ABI).
+add_subdirectory(sandbox)

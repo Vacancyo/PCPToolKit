@@ -1,61 +1,413 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission
-        android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
-
-    <application
-        android:name=".PcpApplication"
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_pcp_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_pcp_launcher_round"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.Android">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:screenOrientation="portrait"
-            android:theme="@style/Theme.Android"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <service
-            android:name=".platform.overlay.FloatingWindowService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse"
-            android:stopWithTask="true">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Floating script control panel" />
-        </service>
-
-        <service
-            android:name=".platform.accessibility.AutomationAccessibilityService"
-            android:exported="true"
-            android:label="@string/accessibility_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
-    </application>
-
+<?xml version='1.0' encoding='UTF-8'?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <!-- 配置应用权限 -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+  <!-- 应用绘制悬浮窗 -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <!-- 前台服务 -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+  <!-- 悬浮窗控制面板 -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <!-- 发送通知 -->
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="PackageVisibilityPolicy,QueryAllPackagesPermission"/>
+  <!-- 查询设备上已安装的所有应用列表 -->
+  <!-- 应用进程登记
+     android:name   创建应用进程时，使用 PcpApplication 类，这个类初始化整个进程的运行环境
+     android:icon   应用图标
+     android:label  显示名称
+     -->
+  <!-- Integrated sandbox runtime declarations (PCP sandbox component namespace). -->
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+  <uses-permission android:name="android.permission.WRITE_SOCIAL_STREAM"/>
+  <uses-permission android:name="android.permission.READ_SOCIAL_STREAM"/>
+  <uses-permission android:name="android.permission.READ_PROFILE"/>
+  <uses-permission android:name="android.permission.WRITE_PROFILE"/>
+  <uses-permission android:name="android.permission.READ_USER_DICTIONARY"/>
+  <uses-permission android:name="android.permission.WRITE_USER_DICTIONARY"/>
+  <uses-permission android:name="android.permission.USE_CREDENTIALS"/>
+  <uses-permission android:name="android.permission.AUTHENTICATE_ACCOUNTS"/>
+  <uses-permission android:name="com.samsung.svoice.sync.READ_DATABASE"/>
+  <uses-permission android:name="com.samsung.svoice.sync.ACCESS_SERVICE"/>
+  <uses-permission android:name="com.samsung.svoice.sync.WRITE_DATABASE"/>
+  <uses-permission android:name="com.sec.android.app.voicenote.Controller"/>
+  <uses-permission android:name="com.sec.android.permission.VOIP_INTERFACE"/>
+  <uses-permission android:name="com.sec.android.permission.LAUNCH_PERSONAL_PAGE_SERVICE"/>
+  <uses-permission android:name="com.samsung.android.providers.context.permission.WRITE_USE_APP_FEATURE_SURVEY"/>
+  <uses-permission android:name="com.samsung.android.providers.context.permission.READ_RECORD_AUDIO"/>
+  <uses-permission android:name="com.samsung.android.providers.context.permission.WRITE_RECORD_AUDIO"/>
+  <uses-permission android:name="com.sec.android.settings.permission.SOFT_RESET"/>
+  <uses-permission android:name="sec.android.permission.READ_MSG_PREF"/>
+  <uses-permission android:name="com.samsung.android.scloud.backup.lib.read"/>
+  <uses-permission android:name="com.samsung.android.scloud.backup.lib.write"/>
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+  <uses-permission android:name="com.android.voicemail.permission.ADD_VOICEMAIL"/>
+  <uses-permission android:name="com.android.voicemail.permission.READ_WRITE_ALL_VOICEMAIL"/>
+  <uses-permission android:name="com.huawei.authentication.HW_ACCESS_AUTH_SERVICE"/>
+  <uses-permission android:name="com.android.vending.BILLING"/>
+  <uses-permission android:name="com.android.vending.CHECK_LICENSE"/>
+  <uses-permission android:name="com.google.android.providers.talk.permission.READ_ONLY"/>
+  <uses-permission android:name="com.google.android.providers.talk.permission.WRITE_ONLY"/>
+  <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION"/>
+  <uses-permission android:name="com.google.android.gms.permission.AD_ID_NOTIFICATION"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACCESS_FINE_LOCATION"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACCESS_BACKGROUND_LOCATION"/>
+  <uses-permission android:name="com.google.android.gms.permission.CAMERA"/>
+  <uses-permission android:name="com.google.android.gms.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_PHONE_STATE"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_PHONE_NUMBERS"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_CALL_LOG"/>
+  <uses-permission android:name="com.google.android.gms.permission.WRITE_CALL_LOG"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_CONTACTS"/>
+  <uses-permission android:name="com.google.android.gms.permission.WRITE_CONTACTS"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_CALENDAR"/>
+  <uses-permission android:name="com.google.android.gms.permission.WRITE_CALENDAR"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="com.google.android.gms.permission.WRITE_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_MEDIA_IMAGES"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_MEDIA_VIDEO"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_MEDIA_AUDIO"/>
+  <uses-permission android:name="com.google.android.gms.permission.BODY_SENSORS"/>
+  <uses-permission android:name="com.google.android.gms.permission.BODY_SENSORS_BACKGROUND"/>
+  <uses-permission android:name="com.google.android.gms.permission.BLUETOOTH_SCAN"/>
+  <uses-permission android:name="com.google.android.gms.permission.BLUETOOTH_CONNECT"/>
+  <uses-permission android:name="com.google.android.gms.permission.BLUETOOTH_ADVERTISE"/>
+  <uses-permission android:name="com.google.android.gms.permission.NEARBY_WIFI_DEVICES"/>
+  <uses-permission android:name="com.google.android.gms.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACCESS_MEDIA_LOCATION"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_PRECISE_PHONE_STATE"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_DEVICE_CONFIG"/>
+  <uses-permission android:name="com.google.android.gms.permission.READ_APP_SPECIFIC_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="com.google.android.gms.permission.WRITE_APP_SPECIFIC_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="com.google.android.gms.permission.MANAGE_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="com.google.android.providers.gsf.permission.READ_GSERVICES"/>
+  <uses-permission android:name="com.google.android.gms.permission.WAKE_LOCK"/>
+  <uses-permission android:name="com.google.android.gms.permission.VIBRATE"/>
+  <uses-permission android:name="com.google.android.gms.permission.INTERNET"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="com.google.android.gms.permission.ACCESS_WIFI_STATE"/>
+  <uses-permission android:name="com.google.android.gms.permission.CHANGE_WIFI_STATE"/>
+  <uses-permission android:name="com.google.android.gms.permission.CHANGE_NETWORK_STATE"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_LOCATION"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_CAMERA"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_PHONE_CALL"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_HEALTH"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+  <uses-permission android:name="com.google.android.gms.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+  <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE"/>
+  <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT"/>
+  <uses-permission android:name="com.android.launcher.permission.UNINSTALL_SHORTCUT"/>
+  <uses-permission android:name="android.permission.READ_APP_BADGE"/>
+  <uses-permission android:name="com.google.android.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.oppo.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.oppo.launcher.permission.WRITE_SETTINGS"/>
+  <uses-permission android:name="me.everything.badger.permission.BADGE_COUNT_READ"/>
+  <uses-permission android:name="me.everything.badger.permission.BADGE_COUNT_WRITE"/>
+  <uses-permission android:name="com.android.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.sec.android.provider.badge.permission.READ"/>
+  <uses-permission android:name="com.sec.android.provider.badge.permission.WRITE"/>
+  <uses-permission android:name="com.htc.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.htc.launcher.permission.UPDATE_SHORTCUT"/>
+  <uses-permission android:name="com.sonyericsson.home.permission.BROADCAST_BADGE"/>
+  <uses-permission android:name="com.sonymobile.home.permission.PROVIDER_INSERT_BADGE"/>
+  <uses-permission android:name="com.anddoes.launcher.permission.UPDATE_COUNT"/>
+  <uses-permission android:name="com.majeur.launcher.permission.UPDATE_BADGE"/>
+  <uses-permission android:name="com.huawei.android.launcher.permission.CHANGE_BADGE"/>
+  <uses-permission android:name="com.huawei.android.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.huawei.android.launcher.permission.WRITE_SETTINGS"/>
+  <uses-permission android:name="com.android.launcher.permission.WRITE_SETTINGS"/>
+  <uses-permission android:name="com.android.launcher3.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.android.launcher2.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.teslacoilsw.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.actionlauncher.playstore.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.mx.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.anddoes.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.apusapps.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.tsf.shell.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.lenovo.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.bbk.launcher2.permission.READ_SETTINGS"/>
+  <uses-permission android:name="com.s.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="cn.nubia.launcher.permission.READ_SETTINGS"/>
+  <uses-permission android:name="android.permission.FLASHLIGHT"/>
+  <uses-feature android:name="android.hardware.camera"/>
+  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+  <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS"/>
+  <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+  <uses-permission android:name="android.permission.MOUNT_UNMOUNT_FILESYSTEMS" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.BATTERY_STATS" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.BODY_SENSORS"/>
+  <uses-permission android:name="android.permission.BROADCAST_STICKY"/>
+  <uses-permission android:name="android.permission.DISABLE_KEYGUARD"/>
+  <uses-permission android:name="android.permission.EXPAND_STATUS_BAR"/>
+  <uses-permission android:name="android.permission.GET_ACCOUNTS"/>
+  <uses-permission android:name="android.permission.MANAGE_ACCOUNTS"/>
+  <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+  <uses-permission android:name="android.permission.CHANGE_CONFIGURATION" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.GET_TASKS"/>
+  <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>
+  <uses-permission android:name="android.permission.REORDER_TASKS"/>
+  <uses-permission android:name="android.permission.PERSISTENT_ACTIVITY"/>
+  <uses-permission android:name="android.permission.BLUETOOTH"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
+  <uses-permission android:name="android.permission.NFC"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.USE_FINGERPRINT"/>
+  <uses-permission android:name="com.android.browser.permission.READ_HISTORY_BOOKMARKS"/>
+  <uses-permission android:name="com.android.browser.permission.WRITE_HISTORY_BOOKMARKS"/>
+  <uses-permission android:name="android.permission.CLEAR_APP_CACHE" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.GET_PACKAGE_SIZE"/>
+  <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS"/>
+  <uses-permission android:name="android.permission.READ_SYNC_SETTINGS"/>
+  <uses-permission android:name="android.permission.READ_SYNC_STATS"/>
+  <uses-permission android:name="android.permission.SUBSCRIBED_FEEDS_READ"/>
+  <uses-permission android:name="android.permission.SUBSCRIBED_FEEDS_WRITE"/>
+  <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
+  <uses-permission android:name="android.permission.READ_CALENDAR"/>
+  <uses-permission android:name="android.permission.READ_CONTACTS"/>
+  <uses-permission android:name="android.permission.WRITE_CONTACTS"/>
+  <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.RESTART_PACKAGES"/>
+  <uses-permission android:name="android.permission.SET_TIME" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.SET_TIME_ZONE" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+  <uses-permission android:name="android.permission.SET_WALLPAPER_HINTS"/>
+  <uses-permission android:name="android.permission.TRANSMIT_IR"/>
+  <uses-permission android:name="android.permission.USE_SIP"/>
+  <uses-permission android:name="android.permission.SYSTEM_OVERLAY_WINDOW"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.GET_INTENT_SENDER_INTENT" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.BIND_DIRECTORY_SEARCH" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.UPDATE_APP_OPS_STATS" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.INSTALL_PACKAGES" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.DELETE_PACKAGES" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.CLEAR_APP_USER_DATA" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.WRITE_MEDIA_STORAGE" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.ACCESS_CACHE_FILESYSTEM" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.DEVICE_POWER" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS"/>
+  <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+  <uses-permission android:name="android.permission.BIND_APPWIDGET" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.ACCOUNT_MANAGER" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.READ_INSTALL_SESSIONS"/>
+  <uses-permission android:name="android.permission.READ_OWNER_DATA"/>
+  <uses-permission android:name="android.permission.READ_CELL_BROADCASTS"/>
+  <uses-permission android:name="android.permission.WRITE_CLIPS"/>
+  <uses-permission android:name="android.permission.READ_CLIPS"/>
+  <uses-permission android:name="android.permission.GET_CLIPS"/>
+  <uses-permission android:name="android.permission.WRITE_OWNER_DATA"/>
+  <uses-permission android:name="android.permission.ACCESS_GPS"/>
+  <uses-permission android:name="android.permission.ACCESS_WIMAX_STATE"/>
+  <uses-permission android:name="android.permission.ACCESS_DOWNLOAD_MANAGER"/>
+  <uses-permission android:name="android.permission.CHANGE_WIMAX_STATE"/>
+  <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
+  <uses-permission android:name="android.permission.CALL_PHONE"/>
+  <uses-permission android:name="android.permission.SEND_SMS"/>
+  <uses-permission android:name="android.permission.PROCESS_OUTGOING_CALLS"/>
+  <uses-permission android:name="android.permission.RECEIVE_MMS"/>
+  <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+  <uses-permission android:name="android.permission.READ_SMS"/>
+  <uses-permission android:name="android.permission.WRITE_SMS"/>
+  <uses-permission android:name="android.permission.READ_CALL_LOG"/>
+  <uses-permission android:name="android.permission.WRITE_CALL_LOG"/>
+  <uses-permission android:name="android.permission.READ_DEVICE_CONFIG"/>
+  <uses-permission android:name="android.provider.Telephony.SMS_RECEIVED"/>
+  <uses-permission android:name="android.permission.BROADCAST_WAP_PUSH" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.BROADCAST_SMS" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.SEND_RESPOND_VIA_MESSAGE" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+  <uses-feature android:name="android.hardware.nfc" android:required="false"/>
+  <uses-permission android:name="android.hardware.usb.host"/>
+  <uses-permission android:name="android.permission.HARDWARE_TEST" tools:ignore="ProtectedPermissions"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_AURAL_USER_SELECTED"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES_USER_SELECTED"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_VIDEO_USER_SELECTED"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO_USER_SELECTED"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_VISUAL"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_AURAL"/>
+  <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
+  <uses-permission android:name="android.permission.READ_PHONE_NUMBERS"/>
+  <uses-permission android:name="android.permission.READ_PRECISE_PHONE_STATE"/>
+  <uses-permission android:name="android.permission.READ_APP_SPECIFIC_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.WRITE_APP_SPECIFIC_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+  <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+  <uses-permission android:name="android.permission.BODY_SENSORS_BACKGROUND"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+  <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"/>
+  <application android:name=".PcpApplication" android:allowBackup="true" android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules" android:icon="@mipmap/ic_pcp_launcher" android:label="@string/app_name" android:roundIcon="@mipmap/ic_pcp_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.Android" android:usesCleartextTraffic="true">
+    <!-- 界面组件登记
+        android:name      使用 MainActivity 类，准备和显示主界面
+        android:exported  是否允许外部应用启动
+        -->
+    <activity android:name=".MainActivity" android:exported="true" android:theme="@style/Theme.Android" android:windowSoftInputMode="adjustResize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <service android:name=".platform.overlay.FloatingWindowService" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="true">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Floating script control panel"/>
+    </service>
+    <service android:name=".platform.accessibility.AutomationAccessibilityService" android:exported="true" android:label="@string/accessibility_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" tools:ignore="AccessibilityPolicy">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService"/>
+      </intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service_config"/>
+    </service>
+    <!-- Integrated sandbox components; fully qualified PCP sandbox names. -->
+    <provider android:name="com.pcptoolkit.sandbox.core.system.SystemCallProvider" android:authorities="${applicationId}.sandbox.SystemCallProvider" android:exported="false" android:process="@string/sandbox_service_process"/>
+    <provider android:name="com.pcptoolkit.sandbox.framework.provider.FileProvider" android:authorities="${applicationId}.sandbox.FileProvider" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/filepath"/>
+    </provider>
+    <provider android:name="com.pcptoolkit.sandbox.media.SandboxMediaProvider" android:authorities="${applicationId}.sandbox.MediaProvider" android:exported="false" android:grantUriPermissions="true"/>
+    <receiver android:name="com.pcptoolkit.sandbox.proxy.ProxyBroadcastReceiver" android:enabled="true" android:exported="true" android:process="@string/sandbox_service_process">
+      <intent-filter>
+        <action android:name="${applicationId}.stub_receiver"/>
+      </intent-filter>
+    </receiver>
+    <service android:name="com.pcptoolkit.sandbox.core.system.DaemonService" android:exported="false" android:process="@string/sandbox_service_process" android:foregroundServiceType="specialUse"/>
+    <service android:name="com.pcptoolkit.sandbox.core.system.DaemonService$DaemonInnerService" android:exported="false" android:process="@string/sandbox_service_process" android:foregroundServiceType="specialUse"/>
+    <activity android:name="com.pcptoolkit.sandbox.app.LauncherActivity" android:excludeFromRecents="true" android:theme="@style/LauncherTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P0" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p0" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P1" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p1" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P2" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p2" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P3" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p3" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P4" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p4" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P5" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p5" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P6" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p6" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P7" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p7" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P8" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p8" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P9" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p9" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P10" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p10" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P11" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p11" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P12" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p12" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P13" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p13" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P14" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p14" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyActivity$P15" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p15" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P0" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p0" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P1" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p1" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P2" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p2" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P3" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p3" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P4" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p4" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P5" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p5" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P6" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p6" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P7" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p7" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P8" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p8" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P9" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p9" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P10" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p10" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P11" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p11" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P12" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p12" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P13" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p13" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P14" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p14" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.LandscapeProxyActivity$P15" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p15" android:screenOrientation="sensorLandscape" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@style/SandboxTheme"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P0" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p0" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P1" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p1" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P2" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p2" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P3" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p3" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P4" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p4" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P5" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p5" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P6" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p6" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P7" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p7" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P8" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p8" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P9" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p9" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P10" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p10" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P11" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p11" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P12" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p12" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P13" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p13" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P14" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p14" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.TransparentProxyActivity$P15" android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale" android:exported="true" android:process=":p15" android:supportsPictureInPicture="true" android:taskAffinity="com.pcptoolkit.sandbox.task_affinity" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P0" android:exported="true" android:process=":p0" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P1" android:exported="true" android:process=":p1" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P2" android:exported="true" android:process=":p2" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P3" android:exported="true" android:process=":p3" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P4" android:exported="true" android:process=":p4" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P5" android:exported="true" android:process=":p5" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P6" android:exported="true" android:process=":p6" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P7" android:exported="true" android:process=":p7" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P8" android:exported="true" android:process=":p8" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P9" android:exported="true" android:process=":p9" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P10" android:exported="true" android:process=":p10" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P11" android:exported="true" android:process=":p11" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P12" android:exported="true" android:process=":p12" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P13" android:exported="true" android:process=":p13" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P14" android:exported="true" android:process=":p14" android:theme="@android:style/Theme.Translucent"/>
+    <activity android:name="com.pcptoolkit.sandbox.proxy.ProxyPendingActivity$P15" android:exported="true" android:process=":p15" android:theme="@android:style/Theme.Translucent"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P0" android:exported="true" android:process=":p0"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P1" android:exported="true" android:process=":p1"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P2" android:exported="true" android:process=":p2"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P3" android:exported="true" android:process=":p3"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P4" android:exported="true" android:process=":p4"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P5" android:exported="true" android:process=":p5"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P6" android:exported="true" android:process=":p6"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P7" android:exported="true" android:process=":p7"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P8" android:exported="true" android:process=":p8"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P9" android:exported="true" android:process=":p9"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P10" android:exported="true" android:process=":p10"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P11" android:exported="true" android:process=":p11"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P12" android:exported="true" android:process=":p12"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P13" android:exported="true" android:process=":p13"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P14" android:exported="true" android:process=":p14"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyService$P15" android:exported="true" android:process=":p15"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P0" android:authorities="${applicationId}.proxy_content_provider_0" android:exported="true" android:process=":p0"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P1" android:authorities="${applicationId}.proxy_content_provider_1" android:exported="true" android:process=":p1"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P2" android:authorities="${applicationId}.proxy_content_provider_2" android:exported="true" android:process=":p2"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P3" android:authorities="${applicationId}.proxy_content_provider_3" android:exported="true" android:process=":p3"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P4" android:authorities="${applicationId}.proxy_content_provider_4" android:exported="true" android:process=":p4"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P5" android:authorities="${applicationId}.proxy_content_provider_5" android:exported="true" android:process=":p5"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P6" android:authorities="${applicationId}.proxy_content_provider_6" android:exported="true" android:process=":p6"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P7" android:authorities="${applicationId}.proxy_content_provider_7" android:exported="true" android:process=":p7"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P8" android:authorities="${applicationId}.proxy_content_provider_8" android:exported="true" android:process=":p8"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P9" android:authorities="${applicationId}.proxy_content_provider_9" android:exported="true" android:process=":p9"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P10" android:authorities="${applicationId}.proxy_content_provider_10" android:exported="true" android:process=":p10"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P11" android:authorities="${applicationId}.proxy_content_provider_11" android:exported="true" android:process=":p11"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P12" android:authorities="${applicationId}.proxy_content_provider_12" android:exported="true" android:process=":p12"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P13" android:authorities="${applicationId}.proxy_content_provider_13" android:exported="true" android:process=":p13"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P14" android:authorities="${applicationId}.proxy_content_provider_14" android:exported="true" android:process=":p14"/>
+    <provider android:name="com.pcptoolkit.sandbox.proxy.ProxyContentProvider$P15" android:authorities="${applicationId}.proxy_content_provider_15" android:exported="true" android:process=":p15"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P0" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p0"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P1" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p1"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P2" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p2"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P3" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p3"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P4" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p4"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P5" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p5"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P6" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p6"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P7" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p7"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P8" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p8"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P9" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p9"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P10" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p10"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P11" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p11"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P12" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p12"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P13" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p13"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P14" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p14"/>
+    <service android:name="com.pcptoolkit.sandbox.proxy.ProxyJobService$P15" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:process=":p15"/>
+  </application>
 </manifest>

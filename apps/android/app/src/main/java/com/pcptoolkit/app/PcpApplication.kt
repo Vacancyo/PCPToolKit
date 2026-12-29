@@ -1,64 +1,69 @@
-/**
- * PCP ToolKit
+/*
  * Copyright (C) 2026 VacancyoTP
  *
- * This program is free software: you can redistribute it and/or modify it under the terms of the
- * GNU General Public License as published by the Free Software Foundation, either version 3 of the
- * License, or (at your option) any later version.
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
  *
- * @file PcpApplication.kt
- * @brief 应用进程入口与沙箱引擎初始化。
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+
 package com.pcptoolkit.app
 
 import android.app.Application
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import top.niunaijun.blackbox.BlackBoxCore
-import top.niunaijun.blackbox.app.configuration.ClientConfiguration
+import com.pcptoolkit.sandbox.PcpSandboxRuntime
 
 /**
- * @brief 初始化 PCP 沙箱运行时。
+ * PCP 应用入口。所有宿主及虚拟进程均通过统一的沙箱运行时入口初始化。
  */
 class PcpApplication : Application() {
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(base)
-        val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+
+    /**
+     * 获取进程名。
+     */
+    private fun getProcessName(context: Context): String {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             Application.getProcessName()
         } else {
-            base.packageName
-        }
-        Log.i(TAG, "attach process=$processName")
-        runCatching {
-            BlackBoxCore.get().closeCodeInit()
-            BlackBoxCore.get().onBeforeMainApplicationAttach(this, base)
-            BlackBoxCore.get().doAttachBaseContext(
-                base,
-                object : ClientConfiguration() {
-                    override fun getHostPackageName(): String = base.packageName
-
-                    override fun getLogSenderChatId(): String? = null
-                }
-            )
-            BlackBoxCore.get().onAfterMainApplicationAttach(this, base)
-        }.onFailure {
-            Log.e(TAG, "Unable to attach sandbox runtime", it)
+            context.packageName
         }
     }
 
+    // 为应用提供 Context，以及准备底层运行环境
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)  // 先执行安卓原本初始化逻辑
+
+        // 进程名输出到日志
+        val processName = getProcessName(base)
+        Log.i(TAG, "attach process=$processName")
+
+        runCatching {
+            PcpSandboxRuntime.attach(this, base)
+        }.onFailure { error ->
+            Log.e(TAG, "Unable to attach sandbox runtime", error)
+        }
+    }
+
+    // Application 初始化阶段，进一步初始化应用和服务
     override fun onCreate() {
         super.onCreate()
+
         runCatching {
-            BlackBoxCore.get().doCreate()
-            val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                Application.getProcessName()
-            } else {
-                packageName
-            }
+            PcpSandboxRuntime.create()
+            val processName = getProcessName(this)
             Log.i(TAG, "sandbox initialized process=$processName")
-        }.onFailure {
-            Log.e(TAG, "Unable to initialize sandbox runtime", it)
+        }.onFailure { error ->
+            Log.e(TAG, "Unable to initialize sandbox runtime", error)
         }
     }
 

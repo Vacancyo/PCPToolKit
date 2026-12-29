@@ -77,11 +77,13 @@
 
 - Android Studio
 - Android SDK Platform 37
-- Android NDK
+- Android NDK 30.0.16248370 (PCP and integrated sandbox) and 25.2.9519653 (Pine)
 - CMake 3.22.1 or later
 - JDK 25
 
 The first build requires an Internet connection to download Gradle and Android dependencies.
+
+The sandbox runtime, reflection runtime, JNI and IPC are compiled directly into the Android app under com.pcptoolkit.sandbox; there is no standalone Bcore build. See the [sandbox integration notes](SANDBOX_INTEGRATION.md).
 
 ### Build the Android app
 
@@ -120,13 +122,3 @@ Users must comply with the usage rules, user agreements, and terms of service of
 Application virtualization, runtime environment adjustments, file editing, automated operations, and other related features may cause application malfunctions, data corruption, loss of save data, account restrictions, or other unpredictable results. Please back up important data before use, and confirm that all operations comply with applicable laws and regulations as well as the license agreements of the relevant software and services.
 
 The developer does not encourage using this project to undermine the fairness of online games, harm the rights and interests of other users, or interfere with the normal operation of third-party services.
-
----
-
-## License
-
-Except for third-party content that is expressly stated otherwise, the original source code of this project is licensed under the GNU General Public License v3.0.
-
-For the full license text, please refer to the LICENSE file.
-
-Third-party dependencies and related content are governed by their respective licenses and authorization terms. For details, please refer to NOTICE.md.

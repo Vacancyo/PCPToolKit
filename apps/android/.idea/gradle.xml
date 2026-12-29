@@ -1,23 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
-  <component name="GradleMigrationSettings" migrationVersion="1" />
   <component name="GradleSettings">
     <option name="linkedExternalProjectsSettings">
       <GradleProjectSettings>
         <option name="testRunner" value="CHOOSE_PER_TEST" />
-        <option name="distributionType" value="LOCAL" />
         <option name="externalProjectPath" value="$PROJECT_DIR$" />
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$" />
-            <option value="$PROJECT_DIR$/Bcore" />
             <option value="$PROJECT_DIR$/app" />
-            <option value="$PROJECT_DIR$/black-reflection" />
-            <option value="$PROJECT_DIR$/compiler" />
             <option value="$PROJECT_DIR$/pine-core" />
+            <option value="$PROJECT_DIR$/reflection-processor" />
           </set>
         </option>
-        <option name="myGradleHome" value="D:\Tools\Android\.gradle\wrapper\dists\gradle-9.6.0-bin\3yr5qo1p853jn7m5o1j0u2qkd\gradle-9.6.0" />
       </GradleProjectSettings>
     </option>
   </component>

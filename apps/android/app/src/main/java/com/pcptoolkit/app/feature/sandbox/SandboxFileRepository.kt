@@ -21,8 +21,7 @@ import com.pcptoolkit.app.core.file.copyStream
 import com.pcptoolkit.app.core.file.formatUnixPermissions
 import com.pcptoolkit.app.core.file.isContained
 import com.pcptoolkit.app.core.file.queryDisplayName
-import top.niunaijun.blackbox.BlackBoxCore
-import top.niunaijun.blackbox.core.env.BEnvironment
+import com.pcptoolkit.sandbox.PcpSandboxRuntime
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipOutputStream
@@ -81,7 +80,6 @@ data class SandboxFileProperties(
 )
 
 object SandboxFileRepository {
-    private const val USER_ID = 0
     private const val MAX_TEXT_BYTES = 2L * 1024L * 1024L
     private const val BUFFER_SIZE = 1024 * 1024
     // 0666: owner, group, and other can read and write.
@@ -467,11 +465,7 @@ object SandboxFileRepository {
 
     /** 沙箱三类虚拟区域的真实根目录映射，供文件仓库与脚本宿主共用。 */
     fun rootDirectory(packageName: String, area: SandboxFileArea): File =
-        when (area) {
-            SandboxFileArea.APK -> BEnvironment.getAppDir(packageName)
-            SandboxFileArea.DATA -> BEnvironment.getDataDir(packageName, USER_ID)
-            SandboxFileArea.EXTERNAL -> BEnvironment.getExternalDataDir(packageName, USER_ID)
-        }
+        SandboxStorage.directory(packageName, area)
 
     private fun ensureInside(root: File, target: File) {
         require(isContained(root, target, allowRoot = true)) {
@@ -517,7 +511,7 @@ object SandboxFileRepository {
     private fun stopPackageIfNeeded(packageName: String, area: SandboxFileArea) {
         if (area != SandboxFileArea.APK) return
         runCatching {
-            BlackBoxCore.get().stopPackage(packageName, USER_ID)
+            PcpSandboxRuntime.stopPackage(packageName, SandboxStorage.USER)
         }
     }
 

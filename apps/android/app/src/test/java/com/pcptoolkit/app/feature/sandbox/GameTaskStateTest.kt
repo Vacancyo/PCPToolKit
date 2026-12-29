@@ -2,7 +2,7 @@ package com.pcptoolkit.app.feature.sandbox
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import top.niunaijun.blackbox.core.system.am.GameTaskStateCode
+import com.pcptoolkit.sandbox.core.system.am.GameTaskStateCode
 
 class GameTaskStateTest {
     @Test
