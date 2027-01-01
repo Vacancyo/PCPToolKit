@@ -6,8 +6,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 
-import java.security.MessageDigest;
-
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 
 /**
@@ -48,13 +46,7 @@ public final class ExternalCallerIdentityCompat {
             if (info.signatures == null || info.signatures.length == 0) {
                 return null;
             }
-            byte[] digest = MessageDigest.getInstance("MD5")
-                    .digest(info.signatures[0].toByteArray());
-            StringBuilder result = new StringBuilder(digest.length * 2);
-            for (byte item : digest) {
-                result.append(String.format("%02x", item & 0xff));
-            }
-            return result.toString();
+            return MD5Utils.md5Bytes(info.signatures[0].toByteArray());
         } catch (Throwable ignored) {
             return null;
         }

@@ -9,6 +9,7 @@ import com.pcptoolkit.sandbox.mirror.android.os.MirrorServiceManager;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.utils.Slog;
 
 public class ILocaleManagerProxy extends BinderInvocationStub {
@@ -43,16 +44,8 @@ public class ILocaleManagerProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("setApplicationLocales")
-    public static class SetApplicationLocales extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) {
-            return null;
-        }
-    }
-
-    @ProxyMethod("getOverrideLocaleConfig")
-    public static class GetOverrideLocaleConfig extends MethodHook {
+    @ProxyMethods({"setApplicationLocales", "getOverrideLocaleConfig"})
+    public static class EmptyLocaleResult extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) {
             return null;

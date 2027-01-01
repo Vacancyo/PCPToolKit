@@ -92,7 +92,7 @@ fun PcpFileIcon(kind: PcpFileKind, modifier: Modifier = Modifier) {
     }
     val foreground = when (kind) {
         PcpFileKind.FOLDER -> Color(0xFF8A5A00)
-        PcpFileKind.TEXT -> PcpColors.Core1
+        PcpFileKind.TEXT -> PcpColors.CORE_1
         PcpFileKind.APK -> MaterialTheme.colorScheme.onPrimaryContainer
         PcpFileKind.GENERIC -> Color(0xFF626872)
     }

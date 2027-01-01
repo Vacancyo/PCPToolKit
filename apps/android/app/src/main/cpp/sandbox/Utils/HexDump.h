@@ -6,9 +6,9 @@
 #define SPEED_HEXDUMP_H
 
 
-class HexDump {
+class hexDump {
 
 };
-void HexDump(char *buf, int len, int addr);
+void hexDump(char *buf, int len, int addr);
 
 #endif 

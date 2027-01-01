@@ -13,6 +13,7 @@ import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.utils.Slog;
 
 
@@ -42,180 +43,74 @@ public class IJobServiceProxy extends BinderInvocationStub {
         replaceSystemService(Context.JOB_SCHEDULER_SERVICE);
     }
 
-    @ProxyMethod("schedule")
-    public static class Schedule extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            try {
-                if (args == null || args.length == 0) {
-                    Slog.w(TAG, "Schedule: No arguments provided, returning RESULT_FAILURE");
-                    return 0; 
-                }
-
-                final int jobInfoIndex = findJobInfoArgIndex(args);
-                if (jobInfoIndex < 0) {
-                    Slog.w(TAG, "Schedule: No JobInfo found in args, invoking original");
-                    return method.invoke(who, args);
-                }
-
-                JobInfo jobInfo = (JobInfo) args[jobInfoIndex];
-                if (jobInfo == null) {
-                    Slog.w(TAG, "Schedule: JobInfo is null (idx=" + jobInfoIndex + "), returning RESULT_FAILURE");
-                    return 0;
-                }
-
-                Slog.d(TAG, "Schedule: Processing JobInfo for package: " + jobInfo.getService().getPackageName() + " (idx=" + jobInfoIndex + ")");
-                
-                
-                try {
-                    JobInfo proxyJobInfo = SandboxEngine.getSandboxJobManager().schedule(jobInfo);
-                    if (proxyJobInfo != null) {
-                        args[jobInfoIndex] = proxyJobInfo;
-                        Slog.d(TAG, "Schedule: Successfully created proxy JobInfo");
-                        return method.invoke(who, args);
-                    }
-                } catch (Exception e) {
-                    Slog.w(TAG, "Schedule: Sandbox job manager failed, trying system fallback", e);
-                }
-
-                return method.invoke(who, args);
-                
-            } catch (Exception e) {
-                Slog.e(TAG, "Schedule: Error processing job", e);
-                
-                
-                if (isUIDValidationError(e)) {
-                    Slog.w(TAG, "UID validation failed for job scheduling, returning RESULT_FAILURE: " + e.getCause().getMessage());
-                    return 0; 
-                }
-                try {
-                    return method.invoke(who, args);
-                } catch (Exception fallbackException) {
-                    Slog.e(TAG, "Schedule: Fallback also failed", fallbackException);
-                    return 0; 
-                }
-            }
+    private static Object submit(Object who, Method method, Object[] args) throws Throwable {
+        if (SandboxActivityThread.getAppConfig() == null) return method.invoke(who, args);
+        int index = findJobInfoArgIndex(args);
+        if (index < 0) return 0;
+        // This protocol uses the default scheduler namespace only. Do not
+        // register jobs we cannot later query or cancel safely.
+        for (int i = 0; i < index; i++) {
+            if (args[i] instanceof String && !((String) args[i]).isEmpty()) return 0;
         }
-        
-        
-        private boolean isUIDValidationError(Exception e) {
-            if (e.getCause() instanceof IllegalArgumentException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            if (e.getCause() instanceof android.os.RemoteException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            return false;
+        try {
+            JobInfo proxy = SandboxEngine.getSandboxJobManager().schedule((JobInfo) args[index]);
+            if (proxy == null) return 0;
+            args[index] = proxy;
+            return method.invoke(who, args);
+        } catch (Exception error) {
+            Slog.w(TAG, "Sandbox job submission failed", error);
+            return 0;
+        }
+    }
+
+    @ProxyMethods({"schedule", "enqueue"})
+    public static class ScheduleJob extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return submit(who, method, args);
         }
     }
 
     @ProxyMethod("cancel")
     public static class Cancel extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            try {
-                Integer jobId = (Integer) args[0];
-                if (jobId == null) {
-                    Slog.w(TAG, "Cancel: JobId is null");
-                    return method.invoke(who, args);
+        @Override protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (SandboxActivityThread.getAppConfig() == null) return method.invoke(who, args);
+            if (args != null && args.length > 0) {
+                // Newer Android versions may include a namespace before the job ID.
+                for (Object arg : args) {
+                    if (arg instanceof String && !((String) arg).isEmpty()) return null;
                 }
-                
-                args[0] = SandboxEngine.getSandboxJobManager()
-                        .cancel(SandboxActivityThread.getAppConfig().processName, jobId);
-                return method.invoke(who, args);
-            } catch (Exception e) {
-                Slog.e(TAG, "Cancel: Error canceling job", e);
-                return method.invoke(who, args);
+                for (Object arg : args) {
+                    if (arg instanceof Integer) {
+                        SandboxEngine.getSandboxJobManager().cancel(
+                                SandboxActivityThread.getAppConfig().processName, (Integer) arg);
+                        break;
+                    }
+                }
             }
+            return null;
         }
     }
 
     @ProxyMethod("cancelAll")
     public static class CancelAll extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            try {
-                SandboxEngine.getSandboxJobManager().cancelAll(SandboxActivityThread.getAppConfig().processName);
-                return method.invoke(who, args);
-            } catch (Exception e) {
-                Slog.e(TAG, "CancelAll: Error canceling all jobs", e);
-                return method.invoke(who, args);
+        @Override protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (SandboxActivityThread.getAppConfig() == null) return method.invoke(who, args);
+            if (args != null) {
+                for (Object arg : args) {
+                    if (arg instanceof String && !((String) arg).isEmpty()) return null;
+                }
             }
+            SandboxEngine.getSandboxJobManager().cancelAll(SandboxActivityThread.getAppConfig().processName);
+            return null;
         }
     }
 
-    @ProxyMethod("enqueue")
-    public static class Enqueue extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            try {
-                if (args == null || args.length == 0) {
-                    Slog.w(TAG, "Enqueue: No arguments provided, returning RESULT_FAILURE");
-                    return 0; 
-                }
-
-                final int jobInfoIndex = findJobInfoArgIndex(args);
-                if (jobInfoIndex < 0) {
-                    Slog.w(TAG, "Enqueue: No JobInfo found in args, invoking original");
-                    return method.invoke(who, args);
-                }
-
-                JobInfo jobInfo = (JobInfo) args[jobInfoIndex];
-                if (jobInfo == null) {
-                    Slog.w(TAG, "Enqueue: JobInfo is null (idx=" + jobInfoIndex + "), returning RESULT_FAILURE");
-                    return 0;
-                }
-
-                Slog.d(TAG, "Enqueue: Processing JobInfo for package: " + jobInfo.getService().getPackageName() + " (idx=" + jobInfoIndex + ")");
-                
-                
-                try {
-                    JobInfo proxyJobInfo = SandboxEngine.getSandboxJobManager().schedule(jobInfo);
-                    if (proxyJobInfo != null) {
-                        args[jobInfoIndex] = proxyJobInfo;
-                        Slog.d(TAG, "Enqueue: Successfully created proxy JobInfo");
-                        return method.invoke(who, args);
-                    }
-                } catch (Exception e) {
-                    Slog.w(TAG, "Enqueue: Sandbox job manager failed, trying system fallback", e);
-                }
-
-                return method.invoke(who, args);
-                
-            } catch (Exception e) {
-                Slog.e(TAG, "Enqueue: Error processing job", e);
-                
-                
-                if (isUIDValidationError(e)) {
-                    Slog.w(TAG, "UID validation failed for job enqueuing, returning RESULT_FAILURE: " + e.getCause().getMessage());
-                    return 0; 
-                }
-                try {
-                    return method.invoke(who, args);
-                } catch (Exception fallbackException) {
-                    Slog.e(TAG, "Enqueue: Fallback also failed", fallbackException);
-                    return 0; 
-                }
-            }
-        }
-        
-        
-        private boolean isUIDValidationError(Exception e) {
-            if (e.getCause() instanceof IllegalArgumentException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            if (e.getCause() instanceof android.os.RemoteException) {
-                String message = e.getCause().getMessage();
-                return message != null && message.contains("cannot schedule job");
-            }
-            
-            return false;
+    @ProxyMethod("cancelAllInAllNamespaces")
+    public static class CancelAllInAllNamespaces extends MethodHook {
+        @Override protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (SandboxActivityThread.getAppConfig() == null) return method.invoke(who, args);
+            SandboxEngine.getSandboxJobManager().cancelAll(SandboxActivityThread.getAppConfig().processName);
+            return null;
         }
     }
 

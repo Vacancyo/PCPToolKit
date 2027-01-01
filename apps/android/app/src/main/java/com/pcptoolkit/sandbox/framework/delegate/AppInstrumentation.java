@@ -43,22 +43,22 @@ import com.pcptoolkit.sandbox.compat.android.ContextCompat;
 public final class AppInstrumentation extends BaseInstrumentationDelegate implements IInjectHook {
 
     private static final String TAG = AppInstrumentation.class.getSimpleName();
-    private static final Set<String> sForcePlainApplicationPackages = ConcurrentHashMap.newKeySet();
-    private final Map<Activity, Integer> mActivityOrientations = new WeakHashMap<>();
-    private final Set<Activity> mReleasedOrientations =
+    private static final Set<String> forcePlainApplicationPackages = ConcurrentHashMap.newKeySet();
+    private final Map<Activity, Integer> activityOrientations = new WeakHashMap<>();
+    private final Set<Activity> releasedOrientations =
             Collections.newSetFromMap(new WeakHashMap<>());
 
-    private static AppInstrumentation sAppInstrumentation;
+    private static AppInstrumentation appInstrumentation;
 
     public static AppInstrumentation get() {
-        if (sAppInstrumentation == null) {
+        if (appInstrumentation == null) {
             synchronized (AppInstrumentation.class) {
-                if (sAppInstrumentation == null) {
-                    sAppInstrumentation = new AppInstrumentation();
+                if (appInstrumentation == null) {
+                    appInstrumentation = new AppInstrumentation();
                 }
             }
         }
-        return sAppInstrumentation;
+        return appInstrumentation;
     }
 
     public AppInstrumentation() {
@@ -70,7 +70,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
             Instrumentation mInstrumentation = getCurrInstrumentation();
             if (mInstrumentation == this || checkInstrumentation(mInstrumentation))
                 return;
-            mBaseInstrumentation = (Instrumentation) mInstrumentation;
+            baseInstrumentation = (Instrumentation) mInstrumentation;
             MirrorActivityThread.get(SandboxEngine.mainThread())._set_mInstrumentation(this);
         } catch (Exception e) {
             e.printStackTrace();
@@ -133,7 +133,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         if (info.theme != 0) {
             activity.getTheme().applyStyle(info.theme, true);
         }
-        mActivityOrientations.put(activity, info.screenOrientation);
+        activityOrientations.put(activity, info.screenOrientation);
         ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
     }
 
@@ -196,7 +196,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
             return;
         }
 
-        boolean safeFallbackPkg = sForcePlainApplicationPackages.contains(pkg);
+        boolean safeFallbackPkg = forcePlainApplicationPackages.contains(pkg);
         if (safeFallbackPkg) {
             try {
                 Resources safeRes = SafeResources.wrap(activity.getResources());
@@ -284,7 +284,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
             if (shouldFallbackToPlainApplication(className, safeContext, t)
                     && !Application.class.getName().equals(className)) {
                 if (!TextUtils.isEmpty(packageName)) {
-                    sForcePlainApplicationPackages.add(packageName);
+                    forcePlainApplicationPackages.add(packageName);
                 }
                 return createPlainApplication(cl, safeContext, packageName, className, "auto-detected-init-failure", t);
             }
@@ -336,7 +336,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         if (Application.class.getName().equals(className) || TextUtils.isEmpty(packageName)) {
             return false;
         }
-        return sForcePlainApplicationPackages.contains(packageName);
+        return forcePlainApplicationPackages.contains(packageName);
     }
 
     private static String resolvePackageName(Context context) {
@@ -437,8 +437,8 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
 
     @Override
     public void callActivityOnResume(Activity activity) {
-        if (mReleasedOrientations.remove(activity)) {
-            Integer orientation = mActivityOrientations.get(activity);
+        if (releasedOrientations.remove(activity)) {
+            Integer orientation = activityOrientations.get(activity);
             if (orientation != null) {
                 ActivityManagerCompat.setActivityOrientation(activity, orientation);
             }
@@ -456,14 +456,14 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
                     activity,
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             );
-            mReleasedOrientations.add(activity);
+            releasedOrientations.add(activity);
         }
     }
 
     @Override
     public void callActivityOnDestroy(Activity activity) {
-        mActivityOrientations.remove(activity);
-        mReleasedOrientations.remove(activity);
+        activityOrientations.remove(activity);
+        releasedOrientations.remove(activity);
         super.callActivityOnDestroy(activity);
     }
 
@@ -486,7 +486,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
             return;
         }
 
-        if (TextUtils.isEmpty(pkg) || !sForcePlainApplicationPackages.contains(pkg)) {
+        if (TextUtils.isEmpty(pkg) || !forcePlainApplicationPackages.contains(pkg)) {
             return;
         }
 
@@ -517,7 +517,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         if (TextUtils.isEmpty(pkg) || context == null) {
             return;
         }
-        if (!sForcePlainApplicationPackages.contains(pkg)) {
+        if (!forcePlainApplicationPackages.contains(pkg)) {
             return;
         }
 
@@ -555,7 +555,7 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         try {
             return super.newActivity(cl, className, intent);
         } catch (ClassNotFoundException e) {
-            return mBaseInstrumentation.newActivity(cl, className, intent);
+            return baseInstrumentation.newActivity(cl, className, intent);
         }
     }
 }

@@ -59,7 +59,17 @@ public class JarUtils {
             
             
             if (!tempFile.renameTo(target)) {
-                throw new IOException("Failed to move temporary file to target: " + target);
+                // Windows File.renameTo cannot replace an existing destination.
+                // Only use an atomic replacement: never delete the previous target
+                // before committing the complete temporary file.
+                try {
+                    Class.forName("java.nio.file.Files");
+                    AtomicFileMove.replace(tempFile, target);
+                } catch (ClassNotFoundException | LinkageError unavailable) {
+                    // java.nio.file is not available on Android API 24/25;
+                    // retain the previous failure behavior if native rename failed.
+                    throw new IOException("Failed to move temporary file to target: " + target, unavailable);
+                }
             }
             
             Log.d(TAG, "Successfully copied " + fileName + " (" + totalBytes + " bytes)");
@@ -76,6 +86,15 @@ public class JarUtils {
     }
     
     
+    // Isolate API 26+ NIO references from older Android class verification.
+    private static final class AtomicFileMove {
+        static void replace(File source, File target) throws IOException {
+            java.nio.file.Files.move(source.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     public static String calculateFileHash(File file) {
         if (file == null || !file.exists()) {
             return null;

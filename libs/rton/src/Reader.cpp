@@ -29,10 +29,10 @@ namespace pcp::rton {
 
 void Reader::fail(const std::string& key, const std::vector<std::string>& args) const {
     // 先把具体原因翻译出来，再嵌进 "RTON 错误（偏移 N）：原因" 这个外层模板
-    throw std::runtime_error(pcp::i18n::translate("reader.error_at", {std::to_string(pos_), pcp::i18n::translate(key, args)}));
+    throw std::runtime_error(pcp::i18n::translate("reader.error_at", {std::to_string(readPosition), pcp::i18n::translate(key, args)}));
 }
 
-std::uint8_t Reader::u8() { if (pos_ >= d_.size()) fail("reader.eof"); return d_[pos_++]; }
+std::uint8_t Reader::u8() { if (readPosition >= inputBytes.size()) fail("reader.eof"); return inputBytes[readPosition++]; }
 std::uint16_t Reader::u16() { std::uint16_t a = u8(); a |= static_cast<std::uint16_t>(u8()) << 8; return a; }
 std::uint32_t Reader::u32() { std::uint32_t v = 0; for (int i = 0; i < 4; i++) v |= static_cast<std::uint32_t>(u8()) << (8 * i); return v; }
 std::uint64_t Reader::u64() { std::uint64_t v = 0; for (int i = 0; i < 8; i++) v |= static_cast<std::uint64_t>(u8()) << (8 * i); return v; }
@@ -62,9 +62,9 @@ std::uint64_t Reader::uvar64() {
 }
 
 std::string Reader::bytes(size_t n) {
-    if (n > d_.size() - pos_) fail("reader.length_out_of_range");
-    std::string s(reinterpret_cast<const char*>(&d_[pos_]), n);
-    pos_ += n;
+    if (n > inputBytes.size() - readPosition) fail("reader.length_out_of_range");
+    std::string s(reinterpret_cast<const char*>(&inputBytes[readPosition]), n);
+    readPosition += n;
     return s;
 }
 
@@ -72,7 +72,7 @@ std::string Reader::strHead() { return bytes(uvar32()); }
 
 void Reader::expect8(std::uint8_t x) {
     std::uint8_t g = u8();
-    if (g != x) { pos_--; fail("reader.expect_byte", {std::to_string(x), std::to_string(g)}); }
+    if (g != x) { readPosition--; fail("reader.expect_byte", {std::to_string(x), std::to_string(g)}); }
 }
 
 }  // namespace pcp::rton

@@ -11,7 +11,7 @@ import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.entity.pm.InstallResult;
 
 
-public class GmsCore {
+public class GMSCore {
     private static final String TAG = "GmsCore";
 
     private static final HashSet<String> GOOGLE_APP = new HashSet<>();
@@ -66,7 +66,7 @@ public class GmsCore {
                 return installResult;
             }
         }
-        return new InstallResult();
+        return InstallResult.succeeded(null);
     }
 
     private static void uninstallPackages(Set<String> list, int userId) {

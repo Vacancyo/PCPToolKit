@@ -138,16 +138,16 @@ void collect(const ConvertOptions& opt, std::vector<Task>& tasks, std::vector<Ta
 
 }  // namespace
 
-std::vector<TaskResult> RtonConverter::run(const ProgressFn& onProgress, const std::atomic<bool>* cancel) const {
+std::vector<TaskResult> RTONConverter::run(const ProgressFn& onProgress, const std::atomic<bool>* cancel) const {
     std::vector<Task> tasks;
     std::vector<TaskResult> invalid;
-    collect(opt_, tasks, invalid);
+    collect(conversionOptions, tasks, invalid);
 
-    const bool hasKey = !opt_.key.empty();
+    const bool hasKey = !conversionOptions.key.empty();
     return pcp::common::runBatch(tasks, invalid, onProgress, cancel,
                                  [&](const Task& t, TaskResult& r) {
-                                     if (t.mode == 'd') rtonToJson(t.in.string(), t.out.string(), opt_.key, hasKey);
-                                     else jsonToRton(t.in.string(), t.out.string(), opt_.key, hasKey);
+                                     if (t.mode == 'd') rtonToJson(t.in.string(), t.out.string(), conversionOptions.key, hasKey);
+                                     else jsonToRton(t.in.string(), t.out.string(), conversionOptions.key, hasKey);
                                      r.ok = true;
                                      r.encrypted = (t.mode == 'e' && hasKey);
                                  });

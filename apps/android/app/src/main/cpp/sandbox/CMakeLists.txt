@@ -15,22 +15,22 @@ set_target_properties(pcp_sandbox_xdl PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(pcp_sandbox_xdl PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_library(pcp_sandbox SHARED
-    BoxCore.cpp
+    SandboxNativeCore.cpp
     hidden_api.cpp
     IO.cpp
-    Utils/elf_util.cpp
-    Hook/DexFileHook.cpp
-    Hook/FileSystemHook.cpp
-    Utils/VirtualSpoof.cpp
-    Utils/HexDump.cpp
-    Utils/AntiDetection.cpp
-    Hook/VMClassLoaderHook.cpp
-    Hook/UnixFileSystemHook.cpp
-    Hook/BinderHook.cpp
-    Hook/RuntimeHook.cpp
-    Hook/SpeedHook.cpp
-    Hook/BaseHook.cpp
-    JniHook/JniHook.cpp
+    utils/elf_util.cpp
+    hook/DexFileHook.cpp
+    hook/FileSystemHook.cpp
+    utils/VirtualSpoof.cpp
+    utils/HexDump.cpp
+    utils/AntiDetection.cpp
+    hook/VMClassLoaderHook.cpp
+    hook/UnixFileSystemHook.cpp
+    hook/BinderHook.cpp
+    hook/RuntimeHook.cpp
+    hook/SpeedHook.cpp
+    hook/BaseHook.cpp
+    jnihook/JNIHook.cpp
 )
 set_target_properties(pcp_sandbox PROPERTIES
     CXX_STANDARD 17

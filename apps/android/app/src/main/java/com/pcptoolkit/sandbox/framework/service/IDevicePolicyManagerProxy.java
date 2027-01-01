@@ -10,6 +10,7 @@ import com.pcptoolkit.sandbox.mirror.android.os.MirrorServiceManager;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.utils.MethodParameterUtils;
 
 
@@ -52,17 +53,8 @@ public class IDevicePolicyManagerProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("getDeviceOwnerName")
-    public static class getDeviceOwnerName extends MethodHook {
-
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return "PCP Sandbox";
-        }
-    }
-
-    @ProxyMethod("getProfileOwnerName")
-    public static class getProfileOwnerName extends MethodHook {
+    @ProxyMethods({"getDeviceOwnerName", "getProfileOwnerName"})
+    public static class GetOwnerName extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -71,7 +63,7 @@ public class IDevicePolicyManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("isDeviceProvisioned")
-    public static class isDeviceProvisioned extends MethodHook {
+    public static class IsDeviceProvisioned extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return true;

@@ -21,11 +21,11 @@ import com.pcptoolkit.sandbox.proxy.ProxyManifest;
 import com.pcptoolkit.sandbox.compat.android.BuildCompat;
 
 
-public class SandboxStorageManagerService extends IBStorageManagerService.Stub implements ISystemService {
-    private static final SandboxStorageManagerService sService = new SandboxStorageManagerService();
+public class SandboxStorageManagerService extends ISandboxStorageManagerService.Stub implements ISystemService {
+    private static final SandboxStorageManagerService INSTANCE = new SandboxStorageManagerService();
 
     public static SandboxStorageManagerService get() {
-        return sService;
+        return INSTANCE;
     }
 
     public SandboxStorageManagerService() {

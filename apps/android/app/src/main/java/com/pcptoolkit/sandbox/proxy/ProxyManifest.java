@@ -37,7 +37,7 @@ public class ProxyManifest {
         return proxyName(LandscapeProxyActivity.class, index);
     }
 
-    public static String TransparentProxyActivity(int index) {
+    public static String transparentProxyActivity(int index) {
         return proxyName(TransparentProxyActivity.class, index);
     }
 

@@ -73,10 +73,10 @@ import com.pcptoolkit.sandbox.compat.android.AccountManagerCompat;
 
 
 @SuppressLint("InlinedApi")
-public class SandboxAccountManagerService extends IBAccountManagerService.Stub implements ISystemService , PackageMonitor {
+public class SandboxAccountManagerService extends ISandboxAccountManagerService.Stub implements ISystemService , PackageMonitor {
     private static final String TAG = "AccountManagerService";
 
-    private static SandboxAccountManagerService sService = new SandboxAccountManagerService();
+    private static SandboxAccountManagerService service = new SandboxAccountManagerService();
 
     private static final Account[] EMPTY_ACCOUNT_ARRAY = new Account[]{};
 
@@ -84,30 +84,30 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
     private static final int MESSAGE_TIMED_OUT = 3;
     private static final int MESSAGE_COPY_SHARED_ACCOUNT = 4;
 
-    private final SandboxPackageManagerService mPms;
-    private final Map<Integer, SandboxUserAccounts> mUserAccountsMap = new HashMap<>();
-    private final AuthenticatorCache mAuthenticatorCache = new AuthenticatorCache();
+    private final SandboxPackageManagerService pms;
+    private final Map<Integer, SandboxUserAccounts> userAccountsMap = new HashMap<>();
+    private final AuthenticatorCache authenticatorCache = new AuthenticatorCache();
 
-    private final LinkedList<TokenCache> mTokenCaches = new LinkedList<>();
-    private final LinkedHashMap<String, Session> mSessions = new LinkedHashMap<String, Session>();
-    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private final LinkedList<TokenCache> tokenCaches = new LinkedList<>();
+    private final LinkedHashMap<String, Session> sessions = new LinkedHashMap<String, Session>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private final Context mContext;
+    private final Context context;
 
     public static SandboxAccountManagerService get() {
-        return sService;
+        return service;
     }
 
     public SandboxAccountManagerService() {
-        mContext = SandboxEngine.getContext();
-        mPms = SandboxPackageManagerService.get();
+        context = SandboxEngine.getContext();
+        pms = SandboxPackageManagerService.get();
     }
 
     @Override
     public void systemReady() {
         loadAccounts();
         loadAuthenticatorCache(null);
-        mPms.addPackageMonitor(this);
+        pms.addPackageMonitor(this);
     }
 
     @Override
@@ -136,10 +136,10 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             HashMap<Integer, SandboxUserAccounts> accountsMap = parcel.readHashMap(SandboxUserAccounts.class.getClassLoader());
             if (accountsMap == null)
                 return;
-            synchronized (mUserAccountsMap) {
-                mUserAccountsMap.clear();
+            synchronized (userAccountsMap) {
+                userAccountsMap.clear();
                 for (Integer key : accountsMap.keySet()) {
-                    mUserAccountsMap.put(key, accountsMap.get(key));
+                    userAccountsMap.put(key, accountsMap.get(key));
                 }
             }
         } catch (Exception e) {
@@ -151,12 +151,12 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
     }
 
     private void saveAllAccounts() {
-        synchronized (mUserAccountsMap) {
+        synchronized (userAccountsMap) {
             Parcel parcel = Parcel.obtain();
             AtomicFile atomicFile = new AtomicFile(SandboxEnvironment.getAccountsConf());
             FileOutputStream fileOutputStream = null;
             try {
-                parcel.writeMap(mUserAccountsMap);
+                parcel.writeMap(userAccountsMap);
                 try {
                     fileOutputStream = atomicFile.startWrite();
                     FileUtils.writeParcelToOutput(parcel, fileOutputStream);
@@ -205,7 +205,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
         List<AuthenticatorDescription> authenticatorDescriptions = new ArrayList<>();
         synchronized (userAccounts.lock) {
             for (SandboxAccount account : userAccounts.accounts) {
-                AuthenticatorInfo authenticatorInfo = mAuthenticatorCache.authenticators.get(account.account.type);
+                AuthenticatorInfo authenticatorInfo = authenticatorCache.authenticators.get(account.account.type);
                 if (authenticatorInfo != null) {
                     authenticatorDescriptions.add(authenticatorInfo.desc);
                 }
@@ -397,7 +397,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
             @Override
             public void run() throws RemoteException {
-                mAuthenticator.getAccountCredentialsForCloning(this, account);
+                authenticator.getAccountCredentialsForCloning(this, account);
             }
 
             @Override
@@ -429,8 +429,8 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             }
         }
 
-        synchronized (mTokenCaches) {
-            Iterator<TokenCache> iterator = mTokenCaches.iterator();
+        synchronized (tokenCaches) {
+            Iterator<TokenCache> iterator = tokenCaches.iterator();
             while (iterator.hasNext()) {
                 TokenCache next = iterator.next();
                 if (next.account.type.equals(accountType) && next.userId == userId && next.authToken.equals(authToken)) {
@@ -478,8 +478,8 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             bAccount.authTokens.clear();
             saveAllAccounts();
         }
-        synchronized (mTokenCaches) {
-            Iterator<TokenCache> iterator = mTokenCaches.iterator();
+        synchronized (tokenCaches) {
+            Iterator<TokenCache> iterator = tokenCaches.iterator();
             while (iterator.hasNext()) {
                 TokenCache next = iterator.next();
                 if (next.account.equals(account) && next.userId == userId) {
@@ -532,7 +532,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             return;
         }
         final SandboxUserAccounts accounts = getUserAccounts(userId);
-        AuthenticatorInfo authenticatorInfo = mAuthenticatorCache.authenticators.get(account.type);
+        AuthenticatorInfo authenticatorInfo = authenticatorCache.authenticators.get(account.type);
 
         final boolean customTokens =
                 authenticatorInfo != null && authenticatorInfo.desc.customTokens;
@@ -604,7 +604,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             public void run() throws RemoteException {
                 
                 
-                mAuthenticator.getAuthToken(this, account, authTokenType, loginOptions);
+                authenticator.getAuthToken(this, account, authTokenType, loginOptions);
             }
 
             @Override
@@ -622,7 +622,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                         Account resultAccount = new Account(name, type);
                         if (!customTokens) {
                             saveAuthTokenToDatabase(
-                                    mAccounts,
+                                    this.accounts,
                                     resultAccount,
                                     authTokenType,
                                     authToken);
@@ -632,7 +632,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                         if (customTokens
                                 && expiryMillis > System.currentTimeMillis()) {
                             saveCachedToken(
-                                    mAccounts,
+                                    this.accounts,
                                     account,
                                     callerPkg,
                                     authTokenType,
@@ -672,7 +672,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                 false , true ) {
             @Override
             public void run() throws RemoteException {
-                mAuthenticator.addAccount(this, mAccountType, authTokenType, requiredFeatures,
+                authenticator.addAccount(this, this.accountType, authTokenType, requiredFeatures,
                         options);
             }
 
@@ -701,7 +701,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                 false , true ) {
             @Override
             public void run() throws RemoteException {
-                mAuthenticator.updateCredentials(this, account, authTokenType, loginOptions);
+                authenticator.updateCredentials(this, account, authTokenType, loginOptions);
             }
             @Override
             protected String toDebugString(long now) {
@@ -725,7 +725,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                 false ) {
             @Override
             public void run() throws RemoteException {
-                mAuthenticator.editProperties(this, mAccountType);
+                authenticator.editProperties(this, this.accountType);
             }
             @Override
             protected String toDebugString(long now) {
@@ -769,7 +769,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
             @Override
             public void run() throws RemoteException {
-                mAuthenticator.getAuthTokenLabel(this, authTokenType);
+                authenticator.getAuthTokenLabel(this, authTokenType);
             }
 
             @Override
@@ -801,8 +801,8 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             return;
         }
         TokenCache cache = new TokenCache(accounts.userId, account, callerPkg, tokenType, token, expiryMillis);
-        synchronized (mTokenCaches) {
-            mTokenCaches.add(cache);
+        synchronized (tokenCaches) {
+            tokenCaches.add(cache);
         }
     }
 
@@ -822,8 +822,8 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             String tokenType,
             String callingPackage) {
         long nowTime = System.currentTimeMillis();
-        synchronized (mTokenCaches) {
-            Iterator<TokenCache> iterator = mTokenCaches.iterator();
+        synchronized (tokenCaches) {
+            Iterator<TokenCache> iterator = tokenCaches.iterator();
             while (iterator.hasNext()) {
                 TokenCache next = iterator.next();
 
@@ -865,9 +865,9 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             @Override
             public void run() throws RemoteException {
                 
-                for (Account acc : getAccounts(parentUserId, mContext.getPackageName())) {
+                for (Account acc : getAccounts(parentUserId, context.getPackageName())) {
                     if (acc.equals(account)) {
-                        mAuthenticator.addAccountFromCredentials(
+                        authenticator.addAccountFromCredentials(
                                 this, account, accountCredentials);
                         break;
                     }
@@ -1027,8 +1027,8 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
         } else {
             int totalLength = 0;
             Account[] accountsArray;
-            synchronized (mUserAccountsMap) {
-                for (SandboxUserAccounts bUserAccounts : mUserAccountsMap.values()) {
+            synchronized (userAccountsMap) {
+                for (SandboxUserAccounts bUserAccounts : userAccountsMap.values()) {
                     totalLength += bUserAccounts.toAccounts().length;
                 }
 
@@ -1037,7 +1037,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                 }
                 accountsArray = new Account[totalLength];
                 totalLength = 0;
-                for (SandboxUserAccounts bUserAccounts : mUserAccountsMap.values()) {
+                for (SandboxUserAccounts bUserAccounts : userAccountsMap.values()) {
                     Account[] accountsOfType = bUserAccounts.toAccounts();
                     System.arraycopy(accountsOfType, 0, accountsArray, totalLength,
                             accountsOfType.length);
@@ -1158,13 +1158,13 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
     }
 
     public SandboxUserAccounts getUserAccounts(int userId) {
-        synchronized (mUserAccountsMap) {
-            SandboxUserAccounts bUserAccounts = mUserAccountsMap.get(userId);
+        synchronized (userAccountsMap) {
+            SandboxUserAccounts bUserAccounts = userAccountsMap.get(userId);
             if (bUserAccounts == null) {
                 bUserAccounts = new SandboxUserAccounts();
-                mUserAccountsMap.put(userId, bUserAccounts);
+                userAccountsMap.put(userId, bUserAccounts);
             }
-            return mUserAccountsMap.get(userId);
+            return userAccountsMap.get(userId);
         }
     }
 
@@ -1188,24 +1188,24 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
     }
 
     private class RemoveAccountSession extends Session {
-        final Account mAccount;
+        final Account account;
         public RemoveAccountSession(SandboxUserAccounts accounts, IAccountManagerResponse response,
                                     Account account, boolean expectActivityLaunch) {
             super(accounts, response, account.type, expectActivityLaunch,
                     true , account.name,
                     false );
-            mAccount = account;
+            this.account = account;
         }
 
         @Override
         protected String toDebugString(long now) {
             return super.toDebugString(now) + ", removeAccount"
-                    + ", account " + mAccount;
+                    + ", account " + account;
         }
 
         @Override
         public void run() throws RemoteException {
-            mAuthenticator.getAccountRemovalAllowed(this, mAccount);
+            authenticator.getAccountRemovalAllowed(this, account);
         }
 
         @Override
@@ -1214,7 +1214,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                     && !result.containsKey(AccountManager.KEY_INTENT)) {
                 final boolean removalAllowed = result.getBoolean(AccountManager.KEY_BOOLEAN_RESULT);
                 if (removalAllowed) {
-                    removeAccountInternal(mAccounts, mAccount);
+                    removeAccountInternal(accounts, account);
                 }
                 IAccountManagerResponse response = getResponseAndClose();
                 if (response != null) {
@@ -1234,13 +1234,13 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
     }
 
     private class GetAccountsByTypeAndFeatureSession extends Session {
-        private final String[] mFeatures;
-        private volatile Account[] mAccountsOfType = null;
-        private volatile ArrayList<Account> mAccountsWithFeatures = null;
-        private volatile int mCurrentAccount = 0;
-        private final int mUserId;
-        private final String mPackageName;
-        private final boolean mIncludeManagedNotVisible;
+        private final String[] features;
+        private volatile Account[] accountsOfType = null;
+        private volatile ArrayList<Account> accountsWithFeatures = null;
+        private volatile int currentAccount = 0;
+        private final int userId;
+        private final String packageName;
+        private final boolean includeManagedNotVisible;
 
         public GetAccountsByTypeAndFeatureSession(
                 SandboxUserAccounts accounts,
@@ -1253,29 +1253,29 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             super(accounts, response, type, false ,
                     true , null ,
                     false );
-            mUserId = userId;
-            mFeatures = features;
-            mPackageName = packageName;
-            mIncludeManagedNotVisible = includeManagedNotVisible;
+            this.userId = userId;
+            this.features = features;
+            this.packageName = packageName;
+            this.includeManagedNotVisible = includeManagedNotVisible;
         }
 
         @Override
         public void run() throws RemoteException {
-            mAccountsOfType = getAccountsFromCache(mAccounts, mAccountType, mPackageName, mIncludeManagedNotVisible);
+            accountsOfType = getAccountsFromCache(accounts, accountType, packageName, includeManagedNotVisible);
             
-            mAccountsWithFeatures = new ArrayList<>(mAccountsOfType.length);
-            mCurrentAccount = 0;
+            accountsWithFeatures = new ArrayList<>(accountsOfType.length);
+            currentAccount = 0;
 
             checkAccount();
         }
 
         public void checkAccount() {
-            if (mCurrentAccount >= mAccountsOfType.length) {
+            if (currentAccount >= accountsOfType.length) {
                 sendResult();
                 return;
             }
 
-            final IAccountAuthenticator accountAuthenticator = mAuthenticator;
+            final IAccountAuthenticator accountAuthenticator = authenticator;
             if (accountAuthenticator == null) {
                 
                 
@@ -1288,7 +1288,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                 return;
             }
             try {
-                accountAuthenticator.hasFeatures(this, mAccountsOfType[mCurrentAccount], mFeatures);
+                accountAuthenticator.hasFeatures(this, accountsOfType[currentAccount], features);
             } catch (RemoteException e) {
                 onError(AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "remote exception");
             }
@@ -1296,15 +1296,15 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
         @Override
         public void onResult(Bundle result) {
-            mNumResults++;
+            numResults++;
             if (result == null) {
                 onError(AccountManager.ERROR_CODE_INVALID_RESPONSE, "null bundle");
                 return;
             }
             if (result.getBoolean(AccountManager.KEY_BOOLEAN_RESULT, false)) {
-                mAccountsWithFeatures.add(mAccountsOfType[mCurrentAccount]);
+                accountsWithFeatures.add(accountsOfType[currentAccount]);
             }
-            mCurrentAccount++;
+            currentAccount++;
             checkAccount();
         }
 
@@ -1312,9 +1312,9 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             IAccountManagerResponse response = getResponseAndClose();
             if (response != null) {
                 try {
-                    Account[] accounts = new Account[mAccountsWithFeatures.size()];
+                    Account[] accounts = new Account[accountsWithFeatures.size()];
                     for (int i = 0; i < accounts.length; i++) {
-                        accounts[i] = mAccountsWithFeatures.get(i);
+                        accounts[i] = accountsWithFeatures.get(i);
                     }
                     if (Log.isLoggable(TAG, Log.VERBOSE)) {
                         Log.v(TAG, getClass().getSimpleName() + " calling onResult() on response "
@@ -1335,7 +1335,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
         @Override
         protected String toDebugString(long now) {
             return super.toDebugString(now) + ", getAccountsByTypeAndFeatures"
-                    + ", " + (mFeatures != null ? TextUtils.join(",", mFeatures) : null);
+                    + ", " + (features != null ? TextUtils.join(",", features) : null);
         }
     }
 
@@ -1375,20 +1375,20 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
     }
 
     public void loadAuthenticatorCache(String packageName) {
-        mAuthenticatorCache.authenticators.clear();
+        authenticatorCache.authenticators.clear();
         Intent intent = new Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT);
         if (packageName != null) {
             intent.setPackage(packageName);
         }
         generateServicesMap(
-                mPms.queryIntentServices(intent, PackageManager.GET_META_DATA, SandboxUserHandle.USER_ALL),
-                mAuthenticatorCache.authenticators, new RegisteredServicesParser());
+                pms.queryIntentServices(intent, PackageManager.GET_META_DATA, SandboxUserHandle.USER_ALL),
+                authenticatorCache.authenticators, new RegisteredServicesParser());
     }
 
     private void generateServicesMap(List<ResolveInfo> services, Map<String, AuthenticatorInfo> map,
                                      RegisteredServicesParser accountParser) {
         for (ResolveInfo info : services) {
-            XmlResourceParser parser = accountParser.getParser(mContext, info.serviceInfo,
+            XmlResourceParser parser = accountParser.getParser(context, info.serviceInfo,
                     AccountManager.AUTHENTICATOR_META_DATA_NAME);
             if (parser != null) {
                 try {
@@ -1399,7 +1399,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                     }
                     if (AccountManager.AUTHENTICATOR_ATTRIBUTES_NAME.equals(parser.getName())) {
                         AuthenticatorDescription desc = parseAuthenticatorDescription(
-                                accountParser.getResources(mContext, info.serviceInfo.applicationInfo),
+                                accountParser.getResources(context, info.serviceInfo.applicationInfo),
                                 info.serviceInfo.packageName, attributeSet);
                         if (desc != null) {
                             map.put(desc.type, new AuthenticatorInfo(desc, info.serviceInfo));
@@ -1414,27 +1414,27 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
     private abstract class Session extends IAccountAuthenticatorResponse.Stub
             implements IBinder.DeathRecipient, ServiceConnection {
-        IAccountManagerResponse mResponse;
-        final String mAccountType;
-        final boolean mExpectActivityLaunch;
-        final long mCreationTime;
-        final String mAccountName;
+        IAccountManagerResponse response;
+        final String accountType;
+        final boolean expectActivityLaunch;
+        final long creationTime;
+        final String accountName;
         
-        final boolean mAuthDetailsRequired;
-        
-        
+        final boolean authDetailsRequired;
         
         
-        final boolean mUpdateLastAuthenticatedTime;
+        
+        
+        final boolean updateLastAuthenticatedTime;
 
-        public int mNumResults = 0;
-        private int mNumRequestContinued = 0;
-        private int mNumErrors = 0;
+        public int numResults = 0;
+        private int numRequestContinued = 0;
+        private int numErrors = 0;
 
-        IAccountAuthenticator mAuthenticator = null;
+        IAccountAuthenticator authenticator = null;
 
-        private final boolean mStripAuthTokenFromResult;
-        protected final SandboxUserAccounts mAccounts;
+        private final boolean stripAuthTokenFromResult;
+        protected final SandboxUserAccounts accounts;
 
         public Session(SandboxUserAccounts accounts, IAccountManagerResponse response, String accountType,
                        boolean expectActivityLaunch, boolean stripAuthTokenFromResult, String accountName,
@@ -1449,35 +1449,35 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             super();
             
             if (accountType == null) throw new IllegalArgumentException("accountType is null");
-            mAccounts = accounts;
-            mStripAuthTokenFromResult = stripAuthTokenFromResult;
-            mResponse = response;
-            mAccountType = accountType;
-            mExpectActivityLaunch = expectActivityLaunch;
-            mCreationTime = SystemClock.elapsedRealtime();
-            mAccountName = accountName;
-            mAuthDetailsRequired = authDetailsRequired;
-            mUpdateLastAuthenticatedTime = updateLastAuthenticatedTime;
+            this.accounts = accounts;
+            this.stripAuthTokenFromResult = stripAuthTokenFromResult;
+            this.response = response;
+            this.accountType = accountType;
+            this.expectActivityLaunch = expectActivityLaunch;
+            creationTime = SystemClock.elapsedRealtime();
+            this.accountName = accountName;
+            this.authDetailsRequired = authDetailsRequired;
+            this.updateLastAuthenticatedTime = updateLastAuthenticatedTime;
 
-            synchronized (mSessions) {
-                mSessions.put(toString(), this);
+            synchronized (sessions) {
+                sessions.put(toString(), this);
             }
             if (response != null) {
                 try {
                     response.asBinder().linkToDeath(this, 0 );
                 } catch (RemoteException e) {
-                    mResponse = null;
+                    this.response = null;
                     binderDied();
                 }
             }
         }
 
         IAccountManagerResponse getResponseAndClose() {
-            if (mResponse == null) {
+            if (response == null) {
                 
                 return null;
             }
-            IAccountManagerResponse response = mResponse;
+            IAccountManagerResponse response = this.response;
             close(); 
             return response;
         }
@@ -1495,7 +1495,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                     | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
             long bid = Binder.clearCallingIdentity();
             try {
-                ResolveInfo resolveInfo = mPms.resolveActivity(intent, 0, null, mAccounts.userId);
+                ResolveInfo resolveInfo = pms.resolveActivity(intent, 0, null, accounts.userId);
                 if (resolveInfo == null) {
                     return false;
                 }
@@ -1507,18 +1507,18 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
         }
 
         private void close() {
-            synchronized (mSessions) {
-                if (mSessions.remove(toString()) == null) {
+            synchronized (sessions) {
+                if (sessions.remove(toString()) == null) {
                     
                     return;
                 }
             }
-            if (mResponse != null) {
+            if (response != null) {
                 
-                mResponse.asBinder().unlinkToDeath(this, 0 );
+                response.asBinder().unlinkToDeath(this, 0 );
 
                 
-                mResponse = null;
+                response = null;
             }
             cancelTimeout();
             unbind();
@@ -1526,7 +1526,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
         @Override
         public void binderDied() {
-            mResponse = null;
+            response = null;
             close();
         }
 
@@ -1535,37 +1535,37 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
         }
 
         protected String toDebugString(long now) {
-            return "Session: expectLaunch " + mExpectActivityLaunch
-                    + ", connected " + (mAuthenticator != null)
-                    + ", stats (" + mNumResults + "/" + mNumRequestContinued
-                    + "/" + mNumErrors + ")"
-                    + ", lifetime " + ((now - mCreationTime) / 1000.0);
+            return "Session: expectLaunch " + expectActivityLaunch
+                    + ", connected " + (authenticator != null)
+                    + ", stats (" + numResults + "/" + numRequestContinued
+                    + "/" + numErrors + ")"
+                    + ", lifetime " + ((now - creationTime) / 1000.0);
         }
 
         void bind() {
             if (Log.isLoggable(TAG, Log.VERBOSE)) {
-                Log.v(TAG, "initiating bind to authenticator type " + mAccountType);
+                Log.v(TAG, "initiating bind to authenticator type " + accountType);
             }
-            if (!bindToAuthenticator(mAccountType)) {
+            if (!bindToAuthenticator(accountType)) {
                 Log.d(TAG, "bind attempt failed for " + toDebugString());
                 onError(AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "bind failure");
             }
         }
 
         private void unbind() {
-            if (mAuthenticator != null) {
-                mAuthenticator = null;
-                mContext.unbindService(this);
+            if (authenticator != null) {
+                authenticator = null;
+                context.unbindService(this);
             }
         }
 
         public void cancelTimeout() {
-            mHandler.removeMessages(MESSAGE_TIMED_OUT, this);
+            handler.removeMessages(MESSAGE_TIMED_OUT, this);
         }
 
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
-            mAuthenticator = IAccountAuthenticator.Stub.asInterface(service);
+            authenticator = IAccountAuthenticator.Stub.asInterface(service);
             try {
                 run();
             } catch (RemoteException e) {
@@ -1576,7 +1576,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
-            mAuthenticator = null;
+            authenticator = null;
             IAccountManagerResponse response = getResponseAndClose();
             if (response != null) {
                 try {
@@ -1610,7 +1610,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
         @Override
         public void onResult(Bundle result) {
-            mNumResults++;
+            numResults++;
             Intent intent = null;
             if (result != null) {
                 boolean isSuccessfulConfirmCreds = result.getBoolean(
@@ -1621,19 +1621,19 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                 
                 
                 
-                boolean needUpdate = mUpdateLastAuthenticatedTime
+                boolean needUpdate = updateLastAuthenticatedTime
                         && (isSuccessfulConfirmCreds || isSuccessfulUpdateCredsOrAddAccount);
-                if (needUpdate || mAuthDetailsRequired) {
-                    boolean accountPresent = isAccountPresentForCaller(mAccountName, mAccountType, mAccounts.userId);
+                if (needUpdate || authDetailsRequired) {
+                    boolean accountPresent = isAccountPresentForCaller(accountName, accountType, accounts.userId);
                     if (needUpdate && accountPresent) {
-                        updateLastAuthenticatedTime(mAccounts, new Account(mAccountName, mAccountType));
+                        updateLastAuthenticatedTime(accounts, new Account(accountName, accountType));
                     }
-                    if (mAuthDetailsRequired) {
+                    if (authDetailsRequired) {
                         long lastAuthenticatedTime = -1;
                         if (accountPresent) {
-                            lastAuthenticatedTime = mAccounts
+                            lastAuthenticatedTime = accounts
                                     .findAccountLastAuthenticatedTime(
-                                            new Account(mAccountName, mAccountType));
+                                            new Account(accountName, accountType));
                         }
                         result.putLong(AccountManager.KEY_LAST_AUTHENTICATED_TIME,
                                 lastAuthenticatedTime);
@@ -1661,9 +1661,9 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                 }
             }
             IAccountManagerResponse response;
-            if (mExpectActivityLaunch && result != null
+            if (expectActivityLaunch && result != null
                     && result.containsKey(AccountManager.KEY_INTENT)) {
-                response = mResponse;
+                response = this.response;
             } else {
                 response = getResponseAndClose();
             }
@@ -1677,7 +1677,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
                         response.onError(AccountManager.ERROR_CODE_INVALID_RESPONSE,
                                 "null bundle returned");
                     } else {
-                        if (mStripAuthTokenFromResult) {
+                        if (stripAuthTokenFromResult) {
                             result.remove(AccountManager.KEY_AUTHTOKEN);
                         }
                         if (Log.isLoggable(TAG, Log.VERBOSE)) {
@@ -1704,12 +1704,12 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
         @Override
         public void onRequestContinued() {
-            mNumRequestContinued++;
+            numRequestContinued++;
         }
 
         @Override
         public void onError(int errorCode, String errorMessage) {
-            mNumErrors++;
+            numErrors++;
             IAccountManagerResponse response = getResponseAndClose();
             if (response != null) {
                 if (Log.isLoggable(TAG, Log.VERBOSE)) {
@@ -1732,7 +1732,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
         
         private boolean bindToAuthenticator(String authenticatorType) {
-            AuthenticatorInfo authenticatorInfo = mAuthenticatorCache.authenticators.get(authenticatorType);
+            AuthenticatorInfo authenticatorInfo = authenticatorCache.authenticators.get(authenticatorType);
             if (authenticatorInfo == null) {
                 if (Log.isLoggable(TAG, Log.VERBOSE)) {
                     Log.v(TAG, "there is no authenticator for " + authenticatorType
@@ -1753,7 +1753,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
             ComponentName componentName = new ComponentName(authenticatorInfo.serviceInfo.packageName, authenticatorInfo.serviceInfo.name);
             intent.setComponent(componentName);
             
-            intent.putExtra("_B_|_UserId", mAccounts.userId);
+            intent.putExtra("_B_|_UserId", accounts.userId);
 
             if (Log.isLoggable(TAG, Log.VERBOSE)) {
                 Log.v(TAG, "performing bindService to " + componentName);
@@ -1762,7 +1762,7 @@ public class SandboxAccountManagerService extends IBAccountManagerService.Stub i
 
 
 
-            if (!mContext.bindService(intent, this, flags)) {
+            if (!context.bindService(intent, this, flags)) {
                 if (Log.isLoggable(TAG, Log.VERBOSE)) {
                     Log.v(TAG, "bindService to " + componentName + " failed");
                 }

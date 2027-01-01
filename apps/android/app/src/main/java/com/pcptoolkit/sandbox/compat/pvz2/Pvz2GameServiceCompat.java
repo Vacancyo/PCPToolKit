@@ -25,7 +25,7 @@ public final class Pvz2GameServiceCompat {
      * 若将来小米 SDK 放宽了调用方校验，把这里改成 true 即可恢复直通。
      */
     private static final boolean ROUTE_XIAOMI_GAME_SERVICE_TO_HOST = false;
-    private static volatile int sLastXiaomiRoute = -1;
+    private static volatile int lastXiaomiRoute = -1;
 
     /**
      * 小米游戏服务：SDK 初始化时会尝试绑定它，并在服务侧校验调用方包名与 AppId。
@@ -41,8 +41,8 @@ public final class Pvz2GameServiceCompat {
             return false;
         }
         int route = ROUTE_XIAOMI_GAME_SERVICE_TO_HOST ? 1 : 0;
-        if (sLastXiaomiRoute != route) {
-            sLastXiaomiRoute = route;
+        if (lastXiaomiRoute != route) {
+            lastXiaomiRoute = route;
             Log.i(XIAOMI_TAG, ROUTE_XIAOMI_GAME_SERVICE_TO_HOST
                     ? "小米游戏服务：转交宿主，SDK 将尝试系统服务初始化"
                     : "小米游戏服务：沙箱内不暴露，SDK 将走本地/账号登录初始化");

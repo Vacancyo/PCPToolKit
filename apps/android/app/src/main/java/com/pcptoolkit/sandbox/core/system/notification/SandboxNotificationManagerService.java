@@ -29,34 +29,34 @@ import com.pcptoolkit.sandbox.core.system.ProcessRecord;
 import com.pcptoolkit.sandbox.compat.android.BuildCompat;
 
 
-public class SandboxNotificationManagerService extends IBNotificationManagerService.Stub implements ISystemService {
-    private final static SandboxNotificationManagerService sService = new SandboxNotificationManagerService();
+public class SandboxNotificationManagerService extends ISandboxNotificationManagerService.Stub implements ISystemService {
+    private final static SandboxNotificationManagerService INSTANCE = new SandboxNotificationManagerService();
     public static final String CHANNEL_BLACK = "@black-";
     public static final String GROUP_BLACK = "@black-group-";
 
-    private NotificationChannelManager mNotificationChannelManager;
-    private final Map<String, NotificationRecord> mNotificationRecords = new HashMap<>();
+    private NotificationChannelManager notificationChannelManager;
+    private final Map<String, NotificationRecord> notificationRecords = new HashMap<>();
 
-    private final NotificationManager mRealNotificationManager =
+    private final NotificationManager realNotificationManager =
             (NotificationManager) SandboxEngine.getContext().getSystemService(Context.NOTIFICATION_SERVICE);
 
     public static SandboxNotificationManagerService get() {
-        return sService;
+        return INSTANCE;
     }
 
     @Override
     public void systemReady() {
-        mNotificationChannelManager = NotificationChannelManager.get();
+        notificationChannelManager = NotificationChannelManager.get();
     }
 
 
     private NotificationRecord getNotificationRecord(String packageName, int userId) {
         String key = packageName + "-" + userId;
-        synchronized (mNotificationRecords) {
-            NotificationRecord notificationRecord = mNotificationRecords.get(key);
+        synchronized (notificationRecords) {
+            NotificationRecord notificationRecord = notificationRecords.get(key);
             if (notificationRecord == null) {
                 notificationRecord = new NotificationRecord();
-                mNotificationRecords.put(key, notificationRecord);
+                notificationRecords.put(key, notificationRecord);
             }
             return notificationRecord;
         }
@@ -64,110 +64,110 @@ public class SandboxNotificationManagerService extends IBNotificationManagerServ
 
     private void removeNotificationRecord(String packageName, int userId) {
         String key = packageName + "-" + userId;
-        synchronized (mNotificationRecords) {
-            mNotificationRecords.remove(key);
+        synchronized (notificationRecords) {
+            notificationRecords.remove(key);
         }
     }
 
     @Override
     @TargetApi(Build.VERSION_CODES.O)
-    public NotificationChannel getNotificationChannel(String channelId, int userId) throws RemoteException {
+    public synchronized NotificationChannel getNotificationChannel(String channelId, int userId) throws RemoteException {
         int callingPid = getCallingPid();
         ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(callingPid);
         if (processByPid == null)
             return null;
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mNotificationChannels) {
-            return notificationRecord.mNotificationChannels.get(channelId);
+        synchronized (notificationRecord.notificationChannels) {
+            return notificationRecord.notificationChannels.get(channelId);
         }
     }
 
     @Override
-    public List<NotificationChannel> getNotificationChannels(String packageName, int userId) throws RemoteException {
+    public synchronized List<NotificationChannel> getNotificationChannels(String packageName, int userId) throws RemoteException {
         NotificationRecord notificationRecord = getNotificationRecord(packageName, userId);
-        synchronized (notificationRecord.mNotificationChannels) {
-            return new ArrayList<>(notificationRecord.mNotificationChannels.values());
+        synchronized (notificationRecord.notificationChannels) {
+            return new ArrayList<>(notificationRecord.notificationChannels.values());
         }
     }
 
     @Override
-    public List<NotificationChannelGroup> getNotificationChannelGroups(String packageName, int userId) throws RemoteException {
+    public synchronized List<NotificationChannelGroup> getNotificationChannelGroups(String packageName, int userId) throws RemoteException {
         NotificationRecord notificationRecord = getNotificationRecord(packageName, userId);
-        synchronized (notificationRecord.mNotificationChannelGroups) {
-            return new ArrayList<>(notificationRecord.mNotificationChannelGroups.values());
+        synchronized (notificationRecord.notificationChannelGroups) {
+            return new ArrayList<>(notificationRecord.notificationChannelGroups.values());
         }
     }
 
     @Override
     @TargetApi(Build.VERSION_CODES.O)
-    public void createNotificationChannel(NotificationChannel notificationChannel, int userId) {
+    public synchronized void createNotificationChannel(NotificationChannel notificationChannel, int userId) {
         int callingPid = getCallingPid();
         ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(callingPid);
         if (processByPid == null)
             return;
         handleNotificationChannel(notificationChannel, userId);
-        mRealNotificationManager.createNotificationChannel(notificationChannel);
+        realNotificationManager.createNotificationChannel(notificationChannel);
 
         resetNotificationChannel(notificationChannel);
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mNotificationChannels) {
-            notificationRecord.mNotificationChannels.put(notificationChannel.getId(), notificationChannel);
+        synchronized (notificationRecord.notificationChannels) {
+            notificationRecord.notificationChannels.put(notificationChannel.getId(), notificationChannel);
         }
     }
 
     @Override
     @TargetApi(Build.VERSION_CODES.O)
-    public void deleteNotificationChannel(String channelId, int userId) {
+    public synchronized void deleteNotificationChannel(String channelId, int userId) {
         int callingPid = getCallingPid();
         ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(callingPid);
         if (processByPid == null)
             return;
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mNotificationChannels) {
-            NotificationChannel remove = notificationRecord.mNotificationChannels.remove(channelId);
+        synchronized (notificationRecord.notificationChannels) {
+            NotificationChannel remove = notificationRecord.notificationChannels.remove(channelId);
             if (remove != null) {
                 String blackChannelId = getBlackChannelId(remove.getId(), userId);
-                mRealNotificationManager.deleteNotificationChannel(blackChannelId);
+                realNotificationManager.deleteNotificationChannel(blackChannelId);
             }
         }
     }
 
     @Override
     @TargetApi(Build.VERSION_CODES.O)
-    public void createNotificationChannelGroup(NotificationChannelGroup notificationChannelGroup, int userId) {
+    public synchronized void createNotificationChannelGroup(NotificationChannelGroup notificationChannelGroup, int userId) {
         int callingPid = getCallingPid();
         ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(callingPid);
         if (processByPid == null)
             return;
         handleNotificationGroup(notificationChannelGroup, userId);
-        mRealNotificationManager.createNotificationChannelGroup(notificationChannelGroup);
+        realNotificationManager.createNotificationChannelGroup(notificationChannelGroup);
 
         resetNotificationGroup(notificationChannelGroup);
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mNotificationChannelGroups) {
-            notificationRecord.mNotificationChannelGroups.put(notificationChannelGroup.getId(), notificationChannelGroup);
+        synchronized (notificationRecord.notificationChannelGroups) {
+            notificationRecord.notificationChannelGroups.put(notificationChannelGroup.getId(), notificationChannelGroup);
         }
     }
 
     @Override
     @TargetApi(Build.VERSION_CODES.O)
-    public void deleteNotificationChannelGroup(String groupId, int userId) {
+    public synchronized void deleteNotificationChannelGroup(String groupId, int userId) {
         int callingPid = getCallingPid();
         ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(callingPid);
         if (processByPid == null)
             return;
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mNotificationChannelGroups) {
-            NotificationChannelGroup remove = notificationRecord.mNotificationChannelGroups.remove(groupId);
+        synchronized (notificationRecord.notificationChannelGroups) {
+            NotificationChannelGroup remove = notificationRecord.notificationChannelGroups.remove(groupId);
             if (remove != null) {
                 String blackGroupId = getBlackGroupId(remove.getId(), userId);
-                mRealNotificationManager.deleteNotificationChannelGroup(blackGroupId);
+                realNotificationManager.deleteNotificationChannelGroup(blackGroupId);
             }
         }
     }
 
     @Override
-    public void enqueueNotificationWithTag(int id, String tag, Notification notification, int userId) {
+    public synchronized void enqueueNotificationWithTag(int id, String tag, Notification notification, int userId) {
         ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(Binder.getCallingPid());
         if (processByPid == null)
             return;
@@ -187,23 +187,23 @@ public class SandboxNotificationManagerService extends IBNotificationManagerServ
             }
         }
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mIds) {
-            notificationRecord.mIds.add(notificationId);
+        synchronized (notificationRecord.ids) {
+            notificationRecord.ids.add(notificationId);
         }
-        mRealNotificationManager.notify(notificationId, notification);
+        realNotificationManager.notify(notificationId, notification);
     }
 
     @Override
-    public void cancelNotificationWithTag(int id, String tag, int userId) throws RemoteException {
+    public synchronized void cancelNotificationWithTag(int id, String tag, int userId) throws RemoteException {
         ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(Binder.getCallingPid());
         if (processByPid == null)
             return;
         int notificationId = getNotificationId(userId, id, processByPid.getPackageName());
-        mRealNotificationManager.cancel(notificationId);
+        realNotificationManager.cancel(notificationId);
 
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mIds) {
-            notificationRecord.mIds.remove(notificationId);
+        synchronized (notificationRecord.ids) {
+            notificationRecord.ids.remove(notificationId);
         }
     }
 
@@ -253,22 +253,26 @@ public class SandboxNotificationManagerService extends IBNotificationManagerServ
     }
 
     @SuppressLint("NewApi")
-    public void deletePackageNotification(String packageName, int userId) {
-        NotificationRecord notificationRecord = getNotificationRecord(packageName, userId);
+    public synchronized void deletePackageNotification(String packageName, int userId) {
+        if (SandboxProcessManagerService.get().hasLivePackageProcess(packageName, userId)) return;
+        NotificationRecord notificationRecord;
+        synchronized (notificationRecords) {
+            notificationRecord = notificationRecords.remove(packageName + "-" + userId);
+        }
+        if (notificationRecord == null) return;
         if (BuildCompat.isOreo()) {
-            for (NotificationChannelGroup value : notificationRecord.mNotificationChannelGroups.values()) {
+            for (NotificationChannelGroup value : notificationRecord.notificationChannelGroups.values()) {
                 String blackGroupId = getBlackGroupId(value.getId(), userId);
-                mRealNotificationManager.deleteNotificationChannelGroup(blackGroupId);
+                realNotificationManager.deleteNotificationChannelGroup(blackGroupId);
             }
-            for (NotificationChannel value : notificationRecord.mNotificationChannels.values()) {
+            for (NotificationChannel value : notificationRecord.notificationChannels.values()) {
                 String blackChannelId = getBlackChannelId(value.getId(), userId);
-                mRealNotificationManager.deleteNotificationChannel(blackChannelId);
+                realNotificationManager.deleteNotificationChannel(blackChannelId);
             }
         }
-        for (Integer id : notificationRecord.mIds) {
-            mRealNotificationManager.cancel(id);
+        for (Integer id : notificationRecord.ids) {
+            realNotificationManager.cancel(id);
         }
-        removeNotificationRecord(packageName, userId);
     }
 
     private String getBlackChannelId(String channelId, int userId) {

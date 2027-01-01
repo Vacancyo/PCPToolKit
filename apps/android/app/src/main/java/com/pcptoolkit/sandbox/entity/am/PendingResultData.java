@@ -16,52 +16,52 @@ import com.pcptoolkit.sandbox.compat.android.BuildCompat;
 
 
 public class PendingResultData implements Parcelable {
-    public int mType;
-    public boolean mOrderedHint;
-    public boolean mInitialStickyHint;
-    public IBinder mToken;
-    public int mSendingUser;
-    public int mFlags;
-    public int mResultCode;
-    public String mResultData;
-    public Bundle mResultExtras;
-    public boolean mAbortBroadcast;
-    public boolean mFinished;
-    public String mBToken;
+    public int type;
+    public boolean orderedHint;
+    public boolean initialStickyHint;
+    public IBinder token;
+    public int sendingUser;
+    public int flags;
+    public int resultCode;
+    public String resultData;
+    public Bundle resultExtras;
+    public boolean abortBroadcast;
+    public boolean finished;
+    public String broadcastToken;
 
     public PendingResultData(BroadcastReceiver.PendingResult pendingResult) {
-        mBToken = UUID.randomUUID().toString();
+        broadcastToken = UUID.randomUUID().toString();
         if (BuildCompat.isM()) {
             BroadcastReceiverPendingResultMContext resultMContext = MirrorBroadcastReceiverPendingResultM.get(pendingResult);
-            mType = resultMContext.mType();
-            mOrderedHint = resultMContext.mOrderedHint();
-            mInitialStickyHint = resultMContext.mInitialStickyHint();
-            mToken = resultMContext.mToken();
-            mSendingUser = resultMContext.mSendingUser();
-            mFlags = resultMContext.mFlags();
-            mResultData = resultMContext.mResultData();
-            mResultExtras = resultMContext.mResultExtras();
-            mAbortBroadcast = resultMContext.mAbortBroadcast();
-            mFinished = resultMContext.mFinished();
+            type = resultMContext.mType();
+            orderedHint = resultMContext.mOrderedHint();
+            initialStickyHint = resultMContext.mInitialStickyHint();
+            token = resultMContext.mToken();
+            sendingUser = resultMContext.mSendingUser();
+            flags = resultMContext.mFlags();
+            resultData = resultMContext.mResultData();
+            resultExtras = resultMContext.mResultExtras();
+            abortBroadcast = resultMContext.mAbortBroadcast();
+            finished = resultMContext.mFinished();
         } else {
             BroadcastReceiverPendingResultContext resultContext = MirrorBroadcastReceiverPendingResult.get(pendingResult);
-            mType = resultContext.mType();
-            mOrderedHint = resultContext.mOrderedHint();
-            mInitialStickyHint = resultContext.mInitialStickyHint();
-            mToken = resultContext.mToken();
-            mSendingUser = resultContext.mSendingUser();
-            mResultData = resultContext.mResultData();
-            mResultExtras = resultContext.mResultExtras();
-            mAbortBroadcast = resultContext.mAbortBroadcast();
-            mFinished = resultContext.mFinished();
+            type = resultContext.mType();
+            orderedHint = resultContext.mOrderedHint();
+            initialStickyHint = resultContext.mInitialStickyHint();
+            token = resultContext.mToken();
+            sendingUser = resultContext.mSendingUser();
+            resultData = resultContext.mResultData();
+            resultExtras = resultContext.mResultExtras();
+            abortBroadcast = resultContext.mAbortBroadcast();
+            finished = resultContext.mFinished();
         }
     }
 
     public BroadcastReceiver.PendingResult build() {
         if (BuildCompat.isM()) {
-            return MirrorBroadcastReceiverPendingResultM.get()._new(mResultCode, mResultData, mResultExtras, mType, mOrderedHint, mInitialStickyHint, mToken, mSendingUser, mFlags);
+            return MirrorBroadcastReceiverPendingResultM.get()._new(resultCode, resultData, resultExtras, type, orderedHint, initialStickyHint, token, sendingUser, flags);
         } else {
-            return MirrorBroadcastReceiverPendingResult.get()._new(mResultCode, mResultData, mResultExtras, mType, mOrderedHint, mInitialStickyHint, mToken, mSendingUser);
+            return MirrorBroadcastReceiverPendingResult.get()._new(resultCode, resultData, resultExtras, type, orderedHint, initialStickyHint, token, sendingUser);
         }
     }
 
@@ -73,48 +73,48 @@ public class PendingResultData implements Parcelable {
 
     @Override
     public void writeToParcel(Parcel dest, int flags) {
-        dest.writeInt(this.mType);
-        dest.writeByte(this.mOrderedHint ? (byte) 1 : (byte) 0);
-        dest.writeByte(this.mInitialStickyHint ? (byte) 1 : (byte) 0);
-        dest.writeStrongBinder(this.mToken);
-        dest.writeInt(this.mSendingUser);
-        dest.writeInt(this.mFlags);
-        dest.writeInt(this.mResultCode);
-        dest.writeString(this.mResultData);
-        dest.writeBundle(this.mResultExtras);
-        dest.writeByte(this.mAbortBroadcast ? (byte) 1 : (byte) 0);
-        dest.writeByte(this.mFinished ? (byte) 1 : (byte) 0);
-        dest.writeString(this.mBToken);
+        dest.writeInt(this.type);
+        dest.writeByte(this.orderedHint ? (byte) 1 : (byte) 0);
+        dest.writeByte(this.initialStickyHint ? (byte) 1 : (byte) 0);
+        dest.writeStrongBinder(this.token);
+        dest.writeInt(this.sendingUser);
+        dest.writeInt(this.flags);
+        dest.writeInt(this.resultCode);
+        dest.writeString(this.resultData);
+        dest.writeBundle(this.resultExtras);
+        dest.writeByte(this.abortBroadcast ? (byte) 1 : (byte) 0);
+        dest.writeByte(this.finished ? (byte) 1 : (byte) 0);
+        dest.writeString(this.broadcastToken);
     }
 
     public void readFromParcel(Parcel source) {
-        this.mType = source.readInt();
-        this.mOrderedHint = source.readByte() != 0;
-        this.mInitialStickyHint = source.readByte() != 0;
-        this.mToken = source.readStrongBinder();
-        this.mSendingUser = source.readInt();
-        this.mFlags = source.readInt();
-        this.mResultCode = source.readInt();
-        this.mResultData = source.readString();
-        this.mResultExtras = source.readBundle();
-        this.mAbortBroadcast = source.readByte() != 0;
-        this.mFinished = source.readByte() != 0;
-        this.mBToken = source.readString();
+        this.type = source.readInt();
+        this.orderedHint = source.readByte() != 0;
+        this.initialStickyHint = source.readByte() != 0;
+        this.token = source.readStrongBinder();
+        this.sendingUser = source.readInt();
+        this.flags = source.readInt();
+        this.resultCode = source.readInt();
+        this.resultData = source.readString();
+        this.resultExtras = source.readBundle();
+        this.abortBroadcast = source.readByte() != 0;
+        this.finished = source.readByte() != 0;
+        this.broadcastToken = source.readString();
     }
 
     protected PendingResultData(Parcel in) {
-        this.mType = in.readInt();
-        this.mOrderedHint = in.readByte() != 0;
-        this.mInitialStickyHint = in.readByte() != 0;
-        this.mToken = in.readStrongBinder();
-        this.mSendingUser = in.readInt();
-        this.mFlags = in.readInt();
-        this.mResultCode = in.readInt();
-        this.mResultData = in.readString();
-        this.mResultExtras = in.readBundle();
-        this.mAbortBroadcast = in.readByte() != 0;
-        this.mFinished = in.readByte() != 0;
-        this.mBToken = in.readString();
+        this.type = in.readInt();
+        this.orderedHint = in.readByte() != 0;
+        this.initialStickyHint = in.readByte() != 0;
+        this.token = in.readStrongBinder();
+        this.sendingUser = in.readInt();
+        this.flags = in.readInt();
+        this.resultCode = in.readInt();
+        this.resultData = in.readString();
+        this.resultExtras = in.readBundle();
+        this.abortBroadcast = in.readByte() != 0;
+        this.finished = in.readByte() != 0;
+        this.broadcastToken = in.readString();
     }
 
     public static final Parcelable.Creator<PendingResultData> CREATOR = new Parcelable.Creator<PendingResultData>() {
@@ -132,17 +132,17 @@ public class PendingResultData implements Parcelable {
     @Override
     public String toString() {
         return "PendingResultData{" +
-                "mType=" + mType +
-                ", mOrderedHint=" + mOrderedHint +
-                ", mInitialStickyHint=" + mInitialStickyHint +
-                ", mToken=" + mToken +
-                ", mSendingUser=" + mSendingUser +
-                ", mFlags=" + mFlags +
-                ", mResultCode=" + mResultCode +
-                ", mResultData='" + mResultData + '\'' +
-                ", mResultExtras=" + mResultExtras +
-                ", mAbortBroadcast=" + mAbortBroadcast +
-                ", mFinished=" + mFinished +
+                "mType=" + type +
+                ", mOrderedHint=" + orderedHint +
+                ", mInitialStickyHint=" + initialStickyHint +
+                ", mToken=" + token +
+                ", mSendingUser=" + sendingUser +
+                ", mFlags=" + flags +
+                ", mResultCode=" + resultCode +
+                ", mResultData='" + resultData + '\'' +
+                ", mResultExtras=" + resultExtras +
+                ", mAbortBroadcast=" + abortBroadcast +
+                ", mFinished=" + finished +
                 '}';
     }
 }

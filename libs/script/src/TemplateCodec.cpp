@@ -42,28 +42,28 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 /** 81 个安全 ASCII 字符，前四个同时用作格式版本。 */
-const std::string kAlpha =
+const std::string ALPHA =
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!$%&*+-./:<=>?@^_|~";
 
 /** 可选的灰度级数。 */
-const int kLevels[3] = {4, 8, 16};
+const int LEVELS[3] = {4, 8, 16};
 
 /** 不透明判定阈值，与 TemplateMatcher 一致。 */
-constexpr int kAlphaThreshold = 32;
+constexpr int ALPHA_THRESHOLD = 32;
 
 /** 通道数量上限。 */
-constexpr int kMaxChannels = 3;
+constexpr int MAX_CHANNELS = 3;
 
 /** 畸形输入防护上限。 */
-constexpr size_t kMaxTextLength = 2'000'000;
-constexpr int kMaxTemplateDimension = 8192;
-constexpr std::uint64_t kMaxTemplatePixels = 16'777'216;
+constexpr size_t MAX_TEXT_LENGTH = 2'000'000;
+constexpr int MAX_TEMPLATE_DIMENSION = 8192;
+constexpr std::uint64_t MAX_TEMPLATE_PIXELS = 16'777'216;
 
 /** 进制转换的分块基数：81^5 < 2^32。 */
-constexpr std::uint64_t kDigitBase = 3486784401ull;
+constexpr std::uint64_t DIGIT_BASE = 3486784401ull;
 
 /** 录制高度的量化桶，索引 1..N 写入文本；不在表内用 255 加字面量。 */
-const int kHeightBuckets[] = {600, 720, 800, 1080, 1200, 1440, 1600, 1920, 2160, 2400, 2560, 3200};
+const int HEIGHT_BUCKETS[] = {600, 720, 800, 1080, 1200, 1440, 1600, 1920, 2160, 2400, 2560, 3200};
 
 /**
  * @brief 灰度换算，与 TemplateMatcher::gray 一致。
@@ -265,12 +265,12 @@ std::string toText(const Bytes& bytes) {
         std::uint64_t rem = 0;
         for (size_t i = limbs.size(); i-- > 0;) {
             const std::uint64_t value = (rem << 32) | limbs[i];
-            limbs[i] = static_cast<std::uint32_t>(value / kDigitBase);
-            rem = value % kDigitBase;
+            limbs[i] = static_cast<std::uint32_t>(value / DIGIT_BASE);
+            rem = value % DIGIT_BASE;
         }
         while (!limbs.empty() && limbs.back() == 0) limbs.pop_back();
         for (int i = 0; i < 5; i++) {
-            out += kAlpha[rem % 81];
+            out += ALPHA[rem % 81];
             rem /= 81;
             if (limbs.empty() && rem == 0) break;
         }
@@ -283,7 +283,7 @@ std::string toText(const Bytes& bytes) {
  * @brief 把 81 进制文本还原成字节串。
  */
 Bytes fromText(const std::string& text) {
-    if (text.size() > kMaxTextLength) {
+    if (text.size() > MAX_TEXT_LENGTH) {
         throw std::invalid_argument("template text too long");
     }
     std::vector<std::uint32_t> limbs;  // 小端，基数 81^5
@@ -292,7 +292,7 @@ Bytes fromText(const std::string& text) {
         std::uint64_t chunk = 0;
         int count = 0;
         for (; count < 5 && index < text.size(); ++count, ++index) {
-            const size_t pos = kAlpha.find(text[index]);
+            const size_t pos = ALPHA.find(text[index]);
             if (pos == std::string::npos) throw std::invalid_argument("invalid template text");
             chunk = chunk * 81 + pos;
         }
@@ -351,8 +351,8 @@ int getVar(const Bytes& b, size_t& p) {
  * @brief 把录制高度压成 1 字节桶。
  */
 void putReferenceHeight(Bytes& o, int height) {
-    for (size_t i = 0; i < std::size(kHeightBuckets); i++) {
-        if (kHeightBuckets[i] == height) {
+    for (size_t i = 0; i < std::size(HEIGHT_BUCKETS); i++) {
+        if (HEIGHT_BUCKETS[i] == height) {
             o.push_back(static_cast<std::uint8_t>(i + 1));
             return;
         }
@@ -373,15 +373,15 @@ int readReferenceHeight(const Bytes& b, size_t& p) {
     const int code = b[p++];
     if (code == 0) return 0;
     if (code == 255) return getVar(b, p);
-    if (code > static_cast<int>(std::size(kHeightBuckets))) return 0;
-    return kHeightBuckets[code - 1];
+    if (code > static_cast<int>(std::size(HEIGHT_BUCKETS))) return 0;
+    return HEIGHT_BUCKETS[code - 1];
 }
 
 /** 分层图像：彩色时 3 个通道，灰度时 1 个。 */
 struct Layers {
     int w = 0, h = 0;
     int channels = 1;
-    std::array<std::vector<int>, kMaxChannels> v;
+    std::array<std::vector<int>, MAX_CHANNELS> v;
     std::vector<std::uint8_t> opaque;
     bool anyTransparent = false;
 };
@@ -399,7 +399,7 @@ Layers toLayers(const RgbaImage& img, bool color) {
     r.opaque.resize(count);
     for (size_t i = 0; i < count; i++) {
         const std::uint32_t p = img.pixels[i];
-        r.opaque[i] = ((p >> 24) & 255u) >= kAlphaThreshold;
+        r.opaque[i] = ((p >> 24) & 255u) >= ALPHA_THRESHOLD;
         if (!r.opaque[i]) r.anyTransparent = true;
         for (int c = 0; c < r.channels; c++) r.v[c][i] = channelValue(p, c, color);
     }
@@ -409,7 +409,7 @@ Layers toLayers(const RgbaImage& img, bool color) {
 /** 缩略图：一次下采样，三种灰度级共用。 */
 struct Thumb {
     int w = 0, h = 0;
-    std::array<std::vector<double>, kMaxChannels> v;
+    std::array<std::vector<double>, MAX_CHANNELS> v;
     std::vector<std::uint8_t> mask;
 };
 
@@ -430,7 +430,7 @@ Thumb makeThumb(const Layers& g, int side) {
             const int y1 = std::max(y0 + 1, (sy + 1) * g.h / t.h);
             const int x0 = sx * g.w / t.w;
             const int x1 = std::max(x0 + 1, (sx + 1) * g.w / t.w);
-            std::array<double, kMaxChannels> sums{};
+            std::array<double, MAX_CHANNELS> sums{};
             int count = 0, total = 0;
             for (int y = y0; y < y1; y++)
                 for (int x = x0; x < x1; x++) {
@@ -519,12 +519,12 @@ Thumb encodeThumb(
     bool color,
     int referenceHeight,
     std::string* textOut) {
-    const int L = kLevels[lvl];
+    const int L = LEVELS[lvl];
     const int channels = color ? 3 : 1;
     const bool hasMask = std::find(t.mask.begin(), t.mask.end(), 0) != t.mask.end();
 
-    std::array<int, kMaxChannels> lo{}, hi{};
-    std::array<std::vector<int>, kMaxChannels> quantized;
+    std::array<int, MAX_CHANNELS> lo{}, hi{};
+    std::array<std::vector<int>, MAX_CHANNELS> quantized;
     for (int c = 0; c < channels; c++) {
         int min = 255, max = 0;
         for (size_t i = 0; i < t.mask.size(); i++) {
@@ -569,7 +569,7 @@ Thumb encodeThumb(
 
     // 版本字符：0 灰度无掩码 / 1 灰度带掩码 / 2 彩色无掩码 / 3 彩色带掩码
     const int version = (color ? 2 : 0) + (hasMask ? 1 : 0);
-    *textOut = std::string(1, kAlpha[static_cast<size_t>(version)]) + toText(payload);
+    *textOut = std::string(1, ALPHA[static_cast<size_t>(version)]) + toText(payload);
 
     // 返回量化再反量化后的缩略图，用于粗筛评分
     Thumb rebuilt;
@@ -612,7 +612,7 @@ struct ParsedTemplate {
  * @brief 校验并解析已经完成 Base81 转换的 payload 头部。
  */
 std::optional<Header> parseHeader(size_t version, const Bytes& payload) {
-    if (payload.size() > kMaxTextLength) return std::nullopt;
+    if (payload.size() > MAX_TEXT_LENGTH) return std::nullopt;
     size_t p = 0;
     Header header;
     header.color = (version & 2) != 0;
@@ -627,12 +627,12 @@ std::optional<Header> parseHeader(size_t version, const Bytes& payload) {
     header.thumbWidth = (first & 63) + 1;
     header.thumbHeight = second + 1;
     if (header.w <= 0 || header.h <= 0 || header.lvl > 2 ||
-        header.w > kMaxTemplateDimension || header.h > kMaxTemplateDimension) {
+        header.w > MAX_TEMPLATE_DIMENSION || header.h > MAX_TEMPLATE_DIMENSION) {
         return std::nullopt;
     }
     const std::uint64_t pixels =
         static_cast<std::uint64_t>(header.w) * static_cast<std::uint64_t>(header.h);
-    if (pixels > kMaxTemplatePixels) return std::nullopt;
+    if (pixels > MAX_TEMPLATE_PIXELS) return std::nullopt;
     if (header.thumbWidth > 64 || header.thumbHeight > 64) return std::nullopt;
     header.payloadOffset = p;
     return header;
@@ -642,8 +642,8 @@ std::optional<Header> parseHeader(size_t version, const Bytes& payload) {
  * @brief 一次性完成版本字符校验、Base81 转换与头部解析。
  */
 std::optional<ParsedTemplate> parseTemplateText(const std::string& text) {
-    if (text.size() < 2 || text.size() > kMaxTextLength + 1) return std::nullopt;
-    const size_t version = kAlpha.find(text[0]);
+    if (text.size() < 2 || text.size() > MAX_TEXT_LENGTH + 1) return std::nullopt;
+    const size_t version = ALPHA.find(text[0]);
     if (version == std::string::npos || version > 3) return std::nullopt;
     try {
         Bytes payload = fromText(text.substr(1));
@@ -669,7 +669,7 @@ std::optional<Header> readHeader(const std::string& text) {
  */
 struct DecodedBase {
     Header header;
-    std::array<std::vector<double>, kMaxChannels> thumb;
+    std::array<std::vector<double>, MAX_CHANNELS> thumb;
     std::vector<std::uint8_t> mask;
     int sw = 0;
     int sh = 0;
@@ -684,10 +684,10 @@ DecodedBase decodeBase(const ParsedTemplate& parsed) {
     const int channels = header.color ? 3 : 1;
     const int sw = header.thumbWidth;
     const int sh = header.thumbHeight;
-    const int L = kLevels[header.lvl];
+    const int L = LEVELS[header.lvl];
     size_t p = header.payloadOffset;
 
-    std::array<int, kMaxChannels> lo{}, hi{};
+    std::array<int, MAX_CHANNELS> lo{}, hi{};
     if (p + static_cast<size_t>(2 * channels) > payload.size()) {
         throw std::invalid_argument("invalid template text");
     }
@@ -710,7 +710,7 @@ DecodedBase decodeBase(const ParsedTemplate& parsed) {
         mask.assign(size_t(sw) * sh, 1);
     }
 
-    std::array<std::vector<double>, kMaxChannels> thumb;
+    std::array<std::vector<double>, MAX_CHANNELS> thumb;
     for (int c = 0; c < channels; c++) {
         std::vector<Model> models(4, Model(L));
         auto q = walk(sw, sh, L, mask,
@@ -732,8 +732,8 @@ DecodedBase decodeBase(const ParsedTemplate& parsed) {
 /**
  * @brief 有界模板基准解码缓存（跨轮询复用同一模板的原始缩略图解码结果）。
  */
-constexpr size_t kMaxBaseCacheBytes = 4u * 1024u * 1024u;
-constexpr size_t kMaxBaseCacheEntries = 64;
+constexpr size_t MAX_BASE_CACHE_BYTES = 4u * 1024u * 1024u;
+constexpr size_t MAX_BASE_CACHE_ENTRIES = 64;
 
 struct BaseCacheEntry {
     std::shared_ptr<const DecodedBase> base;
@@ -741,10 +741,10 @@ struct BaseCacheEntry {
     std::uint64_t tick = 0;
 };
 
-std::mutex gBaseCacheMutex;
-std::unordered_map<std::string, BaseCacheEntry> gBaseCache;
-size_t gBaseCacheBytes = 0;
-std::uint64_t gBaseCacheTick = 0;
+std::mutex baseCacheMutex;
+std::unordered_map<std::string, BaseCacheEntry> baseCache;
+size_t baseCacheBytes = 0;
+std::uint64_t baseCacheTick = 0;
 
 size_t estimateBaseBytes(const DecodedBase& base, const std::string& text) {
     size_t bytes = text.size() + base.mask.size() + sizeof(DecodedBase);
@@ -760,10 +760,10 @@ std::shared_ptr<const DecodedBase> decodeBaseCached(
 ) {
     if (invalidTemplate) *invalidTemplate = false;
     {
-        std::lock_guard<std::mutex> lock(gBaseCacheMutex);
-        const auto it = gBaseCache.find(text);
-        if (it != gBaseCache.end()) {
-            it->second.tick = ++gBaseCacheTick;
+        std::lock_guard<std::mutex> lock(baseCacheMutex);
+        const auto it = baseCache.find(text);
+        if (it != baseCache.end()) {
+            it->second.tick = ++baseCacheTick;
             return it->second.base;
         }
     }
@@ -774,28 +774,28 @@ std::shared_ptr<const DecodedBase> decodeBaseCached(
     }
     auto decoded = std::make_shared<const DecodedBase>(decodeBase(*parsed));
     const size_t bytes = estimateBaseBytes(*decoded, text);
-    if (bytes <= kMaxBaseCacheBytes) {
-        std::lock_guard<std::mutex> lock(gBaseCacheMutex);
-        const auto existing = gBaseCache.find(text);
-        if (existing != gBaseCache.end()) {
-            existing->second.tick = ++gBaseCacheTick;
+    if (bytes <= MAX_BASE_CACHE_BYTES) {
+        std::lock_guard<std::mutex> lock(baseCacheMutex);
+        const auto existing = baseCache.find(text);
+        if (existing != baseCache.end()) {
+            existing->second.tick = ++baseCacheTick;
             return existing->second.base;
         }
-        while (!gBaseCache.empty() &&
-               (gBaseCacheBytes + bytes > kMaxBaseCacheBytes ||
-                gBaseCache.size() >= kMaxBaseCacheEntries)) {
-            auto oldest = gBaseCache.begin();
-            for (auto it = gBaseCache.begin(); it != gBaseCache.end(); ++it) {
+        while (!baseCache.empty() &&
+               (baseCacheBytes + bytes > MAX_BASE_CACHE_BYTES ||
+                baseCache.size() >= MAX_BASE_CACHE_ENTRIES)) {
+            auto oldest = baseCache.begin();
+            for (auto it = baseCache.begin(); it != baseCache.end(); ++it) {
                 if (it->second.tick < oldest->second.tick) oldest = it;
             }
-            gBaseCacheBytes -= oldest->second.bytes;
-            gBaseCache.erase(oldest);
+            baseCacheBytes -= oldest->second.bytes;
+            baseCache.erase(oldest);
         }
-        gBaseCache.emplace(
+        baseCache.emplace(
             text,
-            BaseCacheEntry{decoded, bytes, ++gBaseCacheTick}
+            BaseCacheEntry{decoded, bytes, ++baseCacheTick}
         );
-        gBaseCacheBytes += bytes;
+        baseCacheBytes += bytes;
     }
     return decoded;
 }
@@ -814,12 +814,12 @@ Layers resampleBase(const DecodedBase& base, int targetWidth, int targetHeight) 
     Layers out;
     out.w = targetWidth > 0 ? targetWidth : header.w;
     out.h = targetHeight > 0 ? targetHeight : header.h;
-    if (out.w > kMaxTemplateDimension || out.h > kMaxTemplateDimension) {
+    if (out.w > MAX_TEMPLATE_DIMENSION || out.h > MAX_TEMPLATE_DIMENSION) {
         throw std::invalid_argument("template size out of range");
     }
     const std::uint64_t pixelCount =
         static_cast<std::uint64_t>(out.w) * static_cast<std::uint64_t>(out.h);
-    if (pixelCount == 0 || pixelCount > kMaxTemplatePixels) {
+    if (pixelCount == 0 || pixelCount > MAX_TEMPLATE_PIXELS) {
         throw std::invalid_argument("template size out of range");
     }
     out.channels = channels;
@@ -954,7 +954,7 @@ double similarityAgainstTemplate(const Layers& screen, const Layers& tmpl) {
  */
 double thumbSimilarity(const Thumb& a, const Thumb& b) {
     int channels = 0;
-    while (channels < kMaxChannels && !a.v[static_cast<size_t>(channels)].empty()) {
+    while (channels < MAX_CHANNELS && !a.v[static_cast<size_t>(channels)].empty()) {
         ++channels;
     }
     if (channels == 0 || a.mask.size() != b.mask.size()) return 0.0;
@@ -987,12 +987,12 @@ double templateSimilarity(const RgbaImage& original, const RgbaImage& decoded, b
 TemplateEncodeReport encodeTemplateImageReport(
     const RgbaImage& image, double minScore, bool color, int referenceHeight) {
     if (image.width <= 0 || image.height <= 0 ||
-        image.width > kMaxTemplateDimension || image.height > kMaxTemplateDimension) {
+        image.width > MAX_TEMPLATE_DIMENSION || image.height > MAX_TEMPLATE_DIMENSION) {
         throw std::invalid_argument("invalid template image");
     }
     const std::uint64_t pixelCount =
         static_cast<std::uint64_t>(image.width) * static_cast<std::uint64_t>(image.height);
-    if (image.pixels.size() < pixelCount || pixelCount > kMaxTemplatePixels) {
+    if (image.pixels.size() < pixelCount || pixelCount > MAX_TEMPLATE_PIXELS) {
         throw std::invalid_argument("invalid template image");
     }
     const Layers original = toLayers(image, color);
@@ -1144,15 +1144,15 @@ MultiScaleSearchResult searchMultiScale(
     try {
         if (roi.width <= 0 || roi.height <= 0 ||
             roi.pixels.size() < static_cast<size_t>(roi.width) * roi.height) {
-            output.status = VisionStatusCode::InvalidRoi;
+            output.status = VisionStatusCode::INVALID_ROI;
             return output;
         }
         if (!std::isfinite(threshold) || threshold < 0.0 || threshold > 1.0) {
-            output.status = VisionStatusCode::InvalidRoi;
+            output.status = VisionStatusCode::INVALID_ROI;
             return output;
         }
-        if (templateText.empty() || templateText.size() > kMaxTextLength + 1) {
-            output.status = VisionStatusCode::InvalidTemplate;
+        if (templateText.empty() || templateText.size() > MAX_TEXT_LENGTH + 1) {
+            output.status = VisionStatusCode::INVALID_TEMPLATE;
             return output;
         }
         SearchControl control = makeSearchControl(budgetMillis, cancelFlag);
@@ -1161,13 +1161,13 @@ MultiScaleSearchResult searchMultiScale(
         try {
             base = decodeBaseCached(templateText, &invalidTemplate);
         } catch (const std::exception&) {
-            output.status = VisionStatusCode::DecodeFailed;
+            output.status = VisionStatusCode::DECODE_FAILED;
             return output;
         }
         if (!base) {
             output.status = invalidTemplate
-                ? VisionStatusCode::InvalidTemplate
-                : VisionStatusCode::DecodeFailed;
+                ? VisionStatusCode::INVALID_TEMPLATE
+                : VisionStatusCode::DECODE_FAILED;
             return output;
         }
 
@@ -1175,11 +1175,11 @@ MultiScaleSearchResult searchMultiScale(
         const auto region = matcher.prepareRegion(roi, nullptr, color, &control);
         if (!region) {
             if (control.cancelled()) {
-                output.status = VisionStatusCode::Cancelled;
+                output.status = VisionStatusCode::CANCELLED;
             } else if (control.timedOut()) {
-                output.status = VisionStatusCode::Timeout;
+                output.status = VisionStatusCode::TIMEOUT;
             } else {
-                output.status = VisionStatusCode::InvalidRoi;
+                output.status = VisionStatusCode::INVALID_ROI;
             }
             return output;
         }
@@ -1236,22 +1236,22 @@ MultiScaleSearchResult searchMultiScale(
             if (!scale.complete) allComplete = false;
         }
         if (control.cancelled()) {
-            output.status = VisionStatusCode::Cancelled;
+            output.status = VisionStatusCode::CANCELLED;
         } else if (control.timedOut()) {
-            output.status = VisionStatusCode::Timeout;
+            output.status = VisionStatusCode::TIMEOUT;
         } else if (selectedHit) {
-            output.status = VisionStatusCode::Ok;
+            output.status = VisionStatusCode::OK;
         } else if (!allComplete) {
-            output.status = VisionStatusCode::SearchIncomplete;
+            output.status = VisionStatusCode::SEARCH_INCOMPLETE;
         } else {
-            output.status = VisionStatusCode::Ok;
+            output.status = VisionStatusCode::OK;
         }
         return output;
     } catch (const std::exception&) {
-        output.status = VisionStatusCode::NativeError;
+        output.status = VisionStatusCode::NATIVE_ERROR;
         return output;
     } catch (...) {
-        output.status = VisionStatusCode::NativeError;
+        output.status = VisionStatusCode::NATIVE_ERROR;
         return output;
     }
 }

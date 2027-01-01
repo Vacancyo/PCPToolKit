@@ -8,9 +8,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
-import android.content.pm.Signature;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.RemoteException;
 import android.util.Log;
 
@@ -21,20 +19,19 @@ import java.util.List;
 import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.core.system.ServiceManager;
-import com.pcptoolkit.sandbox.core.system.pm.IBPackageManagerService;
+import com.pcptoolkit.sandbox.core.system.pm.ISandboxPackageManagerService;
 import com.pcptoolkit.sandbox.entity.pm.InstallOption;
 import com.pcptoolkit.sandbox.entity.pm.InstallResult;
 import com.pcptoolkit.sandbox.entity.pm.InstalledPackage;
 import com.pcptoolkit.sandbox.utils.TransactionThrottler;
 
 
-public class SandboxPackageManager extends SandboxServiceClient<IBPackageManagerService> {
-    private static final SandboxPackageManager sPackageManager = new SandboxPackageManager();
+public class SandboxPackageManager extends SandboxServiceClient<ISandboxPackageManagerService> {
+    private static final SandboxPackageManager INSTANCE = new SandboxPackageManager();
     private final TransactionThrottler transactionThrottler = new TransactionThrottler();
-    private static volatile boolean sIsFindingApkPath = false; 
 
     public static SandboxPackageManager get() {
-        return sPackageManager;
+        return INSTANCE;
     }
     
     
@@ -43,21 +40,6 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
     }
     
     
-    private boolean shouldUseFallbackMode() {
-        if (transactionThrottler.getFailureCount() >= 2) {
-            return true;
-        }
-
-        if (isServiceHealthy()) {
-            return false;
-        }
-
-        // Service may be uninitialized on first call; attempt a lazy init before falling back.
-        IBPackageManagerService service = getService();
-        return service == null || !isServiceHealthy();
-    }
-
-    
     public void forceReinitialize() {
         Log.d(TAG, "Force reinitializing PackageManager service");
         clearServiceCache();
@@ -65,7 +47,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
         
         
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service != null) {
                 Log.d(TAG, "Successfully reinitialized PackageManager service");
             } else {
@@ -77,8 +59,8 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
     }
 
     
-    public IBPackageManagerService getServiceWithFallback() {
-        IBPackageManagerService service = getService();
+    public ISandboxPackageManagerService getServiceWithFallback() {
+        ISandboxPackageManagerService service = getService();
         if (service == null) {
             Log.w(TAG, "PackageManager service is null, attempting reinitialization");
             forceReinitialize();
@@ -94,15 +76,10 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
 
     public Intent getLaunchIntentForPackage(String packageName, int userId) {
         
-        if (shouldUseFallbackMode()) {
-            Log.w(TAG, "Using fallback launch intent for " + packageName + " due to service failures");
-            return createFallbackLaunchIntent(packageName);
-        }
-        
         Intent intentToResolve = new Intent(Intent.ACTION_MAIN);
         intentToResolve.addCategory(Intent.CATEGORY_INFO);
         intentToResolve.setPackage(packageName);
-        List<ResolveInfo> ris = queryIntentActivities(intentToResolve,
+        List<ResolveInfo> ris = queryLaunchActivities(intentToResolve,
                 0,
                 intentToResolve.resolveTypeIfNeeded(SandboxEngine.getContext().getContentResolver()),
                 userId);
@@ -113,7 +90,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
             intentToResolve.removeCategory(Intent.CATEGORY_INFO);
             intentToResolve.addCategory(Intent.CATEGORY_LAUNCHER);
             intentToResolve.setPackage(packageName);
-            ris = queryIntentActivities(intentToResolve,
+            ris = queryLaunchActivities(intentToResolve,
                     0,
                     intentToResolve.resolveTypeIfNeeded(SandboxEngine.getContext().getContentResolver()),
                     userId);
@@ -129,24 +106,33 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
     }
     
     
-    private Intent createFallbackLaunchIntent(String packageName) {
-        try {
-            
-            Intent intent = SandboxEngine.getContext().getPackageManager().getLaunchIntentForPackage(packageName);
-            if (intent != null) {
-                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                return intent;
+    private List<ResolveInfo> queryLaunchActivities(Intent intent, int flags, String type, int userId) {
+        return readStrict(service -> service.queryIntentActivities(intent, flags, type, userId));
+    }
+
+    @FunctionalInterface
+    private interface Query<T> {
+        T run(ISandboxPackageManagerService service) throws RemoteException;
+    }
+
+    // Reads are safe to retry once after a dead Binder. Never invent metadata
+    // or infer installation state from the host package manager.
+    private <T> T readStrict(Query<T> query) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            ISandboxPackageManagerService service = getService();
+            if (service == null) throw new IllegalStateException("Sandbox package manager unavailable");
+            try {
+                T value = query.run(service);
+                transactionThrottler.reset();
+                return value;
+            } catch (android.os.DeadObjectException dead) {
+                clearDeadServiceCache();
+                if (attempt == 1) throw new IllegalStateException("Sandbox package manager died", dead);
+            } catch (RemoteException error) {
+                throw new IllegalStateException("Sandbox package query failed", error);
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Fallback launch intent failed for " + packageName, e);
         }
-        
-        
-        Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_LAUNCHER);
-        intent.setPackage(packageName);
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return intent;
+        throw new IllegalStateException("Sandbox package manager unavailable");
     }
 
     public ResolveInfo resolveService(Intent intent, int flags, String resolvedType, int userId) {
@@ -157,7 +143,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
         }
         
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service != null) {
                 ResolveInfo result = service.resolveService(intent, flags, resolvedType, userId);
                 
@@ -173,7 +159,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
             clearServiceCache();
             
             try {
-                IBPackageManagerService service = getService();
+                ISandboxPackageManagerService service = getService();
                 if (service != null) {
                     ResolveInfo result = service.resolveService(intent, flags, resolvedType, userId);
                     transactionThrottler.reset(); 
@@ -201,7 +187,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
         }
         
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service != null) {
                 ResolveInfo result = service.resolveActivity(intent, flags, resolvedType, userId);
                 
@@ -217,7 +203,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
             clearServiceCache();
             
             try {
-                IBPackageManagerService service = getService();
+                ISandboxPackageManagerService service = getService();
                 if (service != null) {
                     ResolveInfo result = service.resolveActivity(intent, flags, resolvedType, userId);
                     transactionThrottler.reset(); 
@@ -245,7 +231,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
         }
         
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service != null) {
                 ProviderInfo result = service.resolveContentProvider(authority, flags, userId);
                 
@@ -261,7 +247,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
             clearServiceCache();
             
             try {
-                IBPackageManagerService service = getService();
+                ISandboxPackageManagerService service = getService();
                 if (service != null) {
                     ProviderInfo result = service.resolveContentProvider(authority, flags, userId);
                     transactionThrottler.reset(); 
@@ -292,75 +278,47 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
 
     public ApplicationInfo getApplicationInfo(String packageName, int flags, int userId) {
         try {
-            IBPackageManagerService service = getServiceWithFallback();
-            if (service == null) {
-                Log.w(TAG, "PackageManager service is null for getApplicationInfo, using fallback");
-                return createFallbackApplicationInfo(packageName, flags, userId);
-            }
-            return service.getApplicationInfo(packageName, flags, userId);
-        } catch (RemoteException e) {
-            Log.e(TAG, "RemoteException in getApplicationInfo for " + packageName, e);
-            return createFallbackApplicationInfo(packageName, flags, userId);
-        } catch (Exception e) {
-            Log.e(TAG, "Exception in getApplicationInfo for " + packageName, e);
-            return createFallbackApplicationInfo(packageName, flags, userId);
+            return readStrict(service -> service.getApplicationInfo(packageName, flags, userId));
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Application metadata unavailable for " + packageName, error);
+            return null;
         }
+    }
+
+    public PackageInfo getPackageInfoStrict(String packageName, int flags, int userId) {
+        return readStrict(service -> service.getPackageInfo(packageName, flags, userId));
     }
 
     public PackageInfo getPackageInfo(String packageName, int flags, int userId) {
         try {
-            IBPackageManagerService service = getServiceWithFallback();
-            if (service == null) {
-                Log.w(TAG, "PackageManager service is null for getPackageInfo, using fallback");
-                return createFallbackPackageInfo(packageName, flags, userId);
-            }
-            return service.getPackageInfo(packageName, flags, userId);
-        } catch (RemoteException e) {
-            Log.e(TAG, "RemoteException in getPackageInfo for " + packageName, e);
-            return createFallbackPackageInfo(packageName, flags, userId);
-        } catch (Exception e) {
-            Log.e(TAG, "Exception in getPackageInfo for " + packageName, e);
-            return createFallbackPackageInfo(packageName, flags, userId);
+            return getPackageInfoStrict(packageName, flags, userId);
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Package metadata unavailable for " + packageName, error);
+            return null;
+        }
+    }
+
+    public ActivityInfo getReceiverInfo(ComponentName component, int flags, int userId) {
+        try {
+            return readStrict(service -> service.getReceiverInfo(component, flags, userId));
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Receiver metadata unavailable for " + component, error);
+            return null;
         }
     }
 
     public ServiceInfo getServiceInfo(ComponentName component, int flags, int userId) {
         try {
-            IBPackageManagerService service = getService();
-            if (service == null) {
-                Log.w(TAG, "PackageManager service is null for getServiceInfo, returning null");
-                return null;
-            }
-            return service.getServiceInfo(component, flags, userId);
-        } catch (RemoteException e) {
-            Log.e(TAG, "RemoteException in getServiceInfo for " + component, e);
-            return null;
-        } catch (Exception e) {
-            Log.e(TAG, "Exception in getServiceInfo for " + component, e);
-            return null;
-        }
-    }
-
-    public ActivityInfo getReceiverInfo(ComponentName componentName, int flags, int userId) {
-        try {
-            IBPackageManagerService service = getService();
-            if (service == null) {
-                Log.w(TAG, "PackageManager service is null for getReceiverInfo, returning null");
-                return null;
-            }
-            return service.getReceiverInfo(componentName, flags, userId);
-        } catch (RemoteException e) {
-            Log.e(TAG, "RemoteException in getReceiverInfo for " + componentName, e);
-            return null;
-        } catch (Exception e) {
-            Log.e(TAG, "Exception in getReceiverInfo for " + componentName, e);
+            return readStrict(service -> service.getServiceInfo(component, flags, userId));
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Service metadata unavailable for " + component, error);
             return null;
         }
     }
 
     public ActivityInfo getActivityInfo(ComponentName component, int flags, int userId) {
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service == null) {
                 Log.w(TAG, "PackageManager service is null for getActivityInfo, returning null");
                 return null;
@@ -377,7 +335,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
 
     public ProviderInfo getProviderInfo(ComponentName component, int flags, int userId) {
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service == null) {
                 Log.w(TAG, "PackageManager service is null for getProviderInfo, returning null");
                 return null;
@@ -393,63 +351,18 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
     }
 
     public List<ResolveInfo> queryIntentActivities(Intent intent, int flags, String resolvedType, int userId) {
-        
-        if (transactionThrottler.shouldThrottle()) {
-            Log.w(TAG, "Throttling queryIntentActivities due to recent failures");
-            return Collections.emptyList();
-        }
-        
-        
-        if (transactionThrottler.getFailureCount() >= 2) {
-            Log.w(TAG, "Too many failures, returning empty list for queryIntentActivities");
-            return Collections.emptyList();
-        }
-        
         try {
-            IBPackageManagerService service = getService();
-            if (service != null) {
-                List<ResolveInfo> result = service.queryIntentActivities(intent, flags, resolvedType, userId);
-                
-                transactionThrottler.reset();
-                return result;
-            } else {
-                Log.w(TAG, "PackageManager service is null, returning empty list for queryIntentActivities");
-                return Collections.emptyList();
-            }
-        } catch (android.os.DeadObjectException e) {
-            Log.w(TAG, "PackageManager service died during queryIntentActivities, clearing cache and retrying", e);
-            transactionThrottler.recordFailure();
-            clearServiceCache(); 
-            
-            
-            if (transactionThrottler.getFailureCount() < 3) {
-                try {
-                    
-                    IBPackageManagerService service = getService();
-                    if (service != null) {
-                        List<ResolveInfo> result = service.queryIntentActivities(intent, flags, resolvedType, userId);
-                        transactionThrottler.reset(); 
-                        return result;
-                    }
-                } catch (Exception retryException) {
-                    Log.e(TAG, "Retry failed for queryIntentActivities", retryException);
-                    transactionThrottler.recordFailure();
-                }
-            } else {
-                Log.w(TAG, "Skipping retry due to too many failures");
-            }
+            List<ResolveInfo> result = readStrict(service -> service.queryIntentActivities(intent, flags, resolvedType, userId));
+            return result == null ? Collections.emptyList() : result;
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Activity query unavailable", error);
             return Collections.emptyList();
-        } catch (RemoteException e) {
-            Log.e(TAG, "RemoteException in queryIntentActivities", e);
-            transactionThrottler.recordFailure();
-            crash(e);
         }
-        return Collections.emptyList();
     }
 
     public List<ResolveInfo> queryBroadcastReceivers(Intent intent, int flags, String resolvedType, int userId) {
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service != null) {
                 return service.queryBroadcastReceivers(intent, flags, resolvedType, userId);
             } else {
@@ -461,7 +374,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
             clearServiceCache(); 
             try {
                 
-                IBPackageManagerService service = getService();
+                ISandboxPackageManagerService service = getService();
                 if (service != null) {
                     return service.queryBroadcastReceivers(intent, flags, resolvedType, userId);
                 }
@@ -478,7 +391,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
 
     public List<ProviderInfo> queryContentProviders(String processName, int uid, int flags, int userId) {
         try {
-            IBPackageManagerService service = getService();
+            ISandboxPackageManagerService service = getService();
             if (service != null) {
                 return service.queryContentProviders(processName, uid, flags, userId);
             } else {
@@ -490,7 +403,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
             clearServiceCache(); 
             try {
                 
-                IBPackageManagerService service = getService();
+                ISandboxPackageManagerService service = getService();
                 if (service != null) {
                     return service.queryContentProviders(processName, uid, flags, userId);
                 }
@@ -534,7 +447,7 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
                 }
             }
             
-            IBPackageManagerService service = getServiceWithFallback();
+            ISandboxPackageManagerService service = getServiceWithFallback();
             if (service == null) {
                 Log.w(TAG, "PackageManager service is null in installPackageAsUser, returning install error");
                 return new InstallResult().installError("PackageManager service unavailable");
@@ -548,7 +461,8 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
 
     public List<ApplicationInfo> getInstalledApplications(int flags, int userId) {
         try {
-            return getService().getInstalledApplications(flags, userId);
+            ISandboxPackageManagerService service = getService();
+            return service == null ? Collections.emptyList() : service.getInstalledApplications(flags, userId);
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -557,7 +471,8 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
 
     public List<PackageInfo> getInstalledPackages(int flags, int userId) {
         try {
-            return getService().getInstalledPackages(flags, userId);
+            ISandboxPackageManagerService service = getService();
+            return service == null ? Collections.emptyList() : service.getInstalledPackages(flags, userId);
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -596,69 +511,23 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
         }
     }
 
-    public boolean isInstalled(String packageName, int userId) {
-        
-        if (shouldUseFallbackMode()) {
-            Log.w(TAG, "Using fallback isInstalled check for " + packageName + " due to service failures");
-            return isInstalledFallback(packageName);
-        }
-        
-        try {
-            IBPackageManagerService service = getService();
-            if (service != null) {
-                boolean result = service.isInstalled(packageName, userId);
-                transactionThrottler.reset(); 
-                return result;
-            } else {
-                Log.w(TAG, "PackageManager service is null, returning false for isInstalled check");
-            }
-        } catch (android.os.DeadObjectException e) {
-            Log.w(TAG, "PackageManager service died during isInstalled check, clearing service and retrying", e);
-            transactionThrottler.recordFailure();
-            
-            clearServiceCache();
-            
-            try {
-                IBPackageManagerService service = getService();
-                if (service != null) {
-                    boolean result = service.isInstalled(packageName, userId);
-                    transactionThrottler.reset(); 
-                    return result;
-                }
-            } catch (Exception retryException) {
-                Log.e(TAG, "Retry failed for isInstalled check", retryException);
-                transactionThrottler.recordFailure();
-            }
-        } catch (RemoteException e) {
-            Log.e(TAG, "RemoteException in isInstalled check", e);
-            transactionThrottler.recordFailure();
-        } catch (Exception e) {
-            Log.e(TAG, "Unexpected error in isInstalled check", e);
-            transactionThrottler.recordFailure();
-        }
-        return false;
+    public boolean isInstalledStrict(String packageName, int userId) {
+        return readStrict(service -> service.isInstalled(packageName, userId));
     }
-    
-    
-    private boolean isInstalledFallback(String packageName) {
+
+    public boolean isInstalled(String packageName, int userId) {
         try {
-            
-            SandboxEngine.getContext().getPackageManager().getPackageInfo(packageName, 0);
-            return true;
-        } catch (Exception e) {
-            Log.d(TAG, "Fallback isInstalled check failed for " + packageName + ", assuming not installed");
-            
-            if (packageName != null && packageName.equals("com.media.bestrecorder.audiorecorder")) {
-                Log.w(TAG, "Returning true for known app " + packageName + " despite fallback failure");
-                return true;
-            }
+            return isInstalledStrict(packageName, userId);
+        } catch (IllegalStateException error) {
+            Log.w(TAG, "Installation state unavailable for " + packageName, error);
             return false;
         }
     }
 
     public List<InstalledPackage> getInstalledPackagesAsUser(int userId) {
         try {
-            return getService().getInstalledPackagesAsUser(userId);
+            ISandboxPackageManagerService service = getService();
+            return service == null ? Collections.emptyList() : service.getInstalledPackagesAsUser(userId);
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -667,7 +536,8 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
 
     public String[] getPackagesForUid(int uid) {
         try {
-            return getService().getPackagesForUid(uid, SandboxActivityThread.getUserId());
+            ISandboxPackageManagerService service = getService();
+            return service == null ? new String[]{} : service.getPackagesForUid(uid, SandboxActivityThread.getUserId());
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -678,180 +548,4 @@ public class SandboxPackageManager extends SandboxServiceClient<IBPackageManager
         e.printStackTrace();
     }
 
-    private ApplicationInfo createFallbackApplicationInfo(String packageName, int flags, int userId) {
-        Log.w(TAG, "Creating fallback ApplicationInfo for " + packageName);
-        ApplicationInfo info = new ApplicationInfo();
-        info.packageName = packageName;
-        info.flags = flags;
-        info.uid = 0; 
-        
-        
-        
-        String apkPath = findActualApkPath(packageName);
-        if (apkPath != null) {
-            info.sourceDir = apkPath;
-            info.publicSourceDir = apkPath;
-        } else {
-            
-            Log.w(TAG, "No APK found for " + packageName + ", using null paths to prevent I/O errors");
-            info.sourceDir = null; 
-            info.publicSourceDir = null; 
-        }
-        
-        info.dataDir = "/data/data/" + packageName;
-        info.nativeLibraryDir = "/data/app-lib/" + packageName;
-        info.metaData = new Bundle();
-        info.splitNames = new String[]{};
-        
-        
-        info.flags |= ApplicationInfo.FLAG_ALLOW_BACKUP;
-        info.flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
-        
-        return info;
-    }
-
-    
-    private String findActualApkPath(String packageName) {
-        if (sIsFindingApkPath) {
-            Log.w(TAG, "findActualApkPath called recursively, returning null to prevent infinite loop.");
-            return null;
-        }
-        sIsFindingApkPath = true;
-        try {
-            
-            
-            Log.d(TAG, "Skipping PackageManager call to prevent recursion for " + packageName);
-            
-            
-            String[] commonPaths = {
-                
-                "/data/app/~~*/" + packageName + "-*/base.apk",
-                "/data/app/~~*/" + packageName + "*/base.apk",
-                
-                
-                "/data/app/" + packageName + "-1/base.apk",
-                "/data/app/" + packageName + "-2/base.apk",
-                "/data/app/" + packageName + "/base.apk",
-                
-                
-                "/system/app/" + packageName + ".apk",
-                "/system/priv-app/" + packageName + ".apk",
-                "/system_ext/app/" + packageName + ".apk",
-                "/product/app/" + packageName + ".apk",
-                "/vendor/app/" + packageName + ".apk"
-            };
-            
-            
-            for (String path : commonPaths) {
-                if (isValidApkPath(path)) {
-                    Log.d(TAG, "Found existing APK at: " + path);
-                    return path;
-                }
-            }
-            
-            
-            String hashBasedPath = findHashBasedApkPath(packageName);
-            if (hashBasedPath != null) {
-                Log.d(TAG, "Found hash-based APK at: " + hashBasedPath);
-                return hashBasedPath;
-            }
-            
-            Log.w(TAG, "No existing APK found for " + packageName + ", using null path");
-            return null;
-        } finally {
-            sIsFindingApkPath = false; 
-        }
-    }
-
-    
-    private String findHashBasedApkPath(String packageName) {
-        try {
-            File dataAppDir = new File("/data/app");
-            if (!dataAppDir.exists() || !dataAppDir.isDirectory()) {
-                return null;
-            }
-            
-            
-            File[] hashDirs = dataAppDir.listFiles((dir, name) -> name.startsWith("~~") && name.endsWith("=="));
-            if (hashDirs == null) {
-                return null;
-            }
-            
-            for (File hashDir : hashDirs) {
-                if (!hashDir.isDirectory()) {
-                    continue;
-                }
-                
-                
-                File[] packageDirs = hashDir.listFiles((dir, name) -> name.startsWith(packageName));
-                if (packageDirs == null) {
-                    continue;
-                }
-                
-                for (File packageDir : packageDirs) {
-                    if (!packageDir.isDirectory()) {
-                        continue;
-                    }
-                    
-                    
-                    File baseApk = new File(packageDir, "base.apk");
-                    if (isValidApkPath(baseApk.getAbsolutePath())) {
-                        return baseApk.getAbsolutePath();
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.d(TAG, "Error searching for hash-based APK path for " + packageName + ": " + e.getMessage());
-        }
-        
-        return null;
-    }
-
-    
-    private boolean isValidApkPath(String path) {
-        try {
-            
-            if (path.contains("*")) {
-                return false;
-            }
-            
-            File apkFile = new File(path);
-            if (!apkFile.exists()) {
-                return false;
-            }
-            
-            
-            if (!apkFile.canRead()) {
-                Log.d(TAG, "APK file not readable: " + path);
-                return false;
-            }
-            
-            long fileSize = apkFile.length();
-            if (fileSize < 1024) { 
-                Log.d(TAG, "APK file too small: " + path + " (size: " + fileSize + ")");
-                return false;
-            }
-            
-            return true;
-        } catch (Exception e) {
-            Log.d(TAG, "Error checking APK path " + path + ": " + e.getMessage());
-            return false;
-        }
-    }
-
-    private PackageInfo createFallbackPackageInfo(String packageName, int flags, int userId) {
-        Log.w(TAG, "Creating fallback PackageInfo for " + packageName);
-        PackageInfo info = new PackageInfo();
-        info.packageName = packageName;
-        info.versionCode = 1; 
-        info.versionName = "1.0"; 
-        info.applicationInfo = createFallbackApplicationInfo(packageName, flags, userId);
-        info.firstInstallTime = System.currentTimeMillis(); 
-        info.lastUpdateTime = System.currentTimeMillis(); 
-        info.installLocation = 0; 
-        info.gids = new int[]{}; 
-        info.splitNames = new String[]{}; 
-        info.signatures = new Signature[]{}; 
-        return info;
-    }
 }

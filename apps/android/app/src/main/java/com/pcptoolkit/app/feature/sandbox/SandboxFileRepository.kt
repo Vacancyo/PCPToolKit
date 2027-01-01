@@ -14,16 +14,21 @@ package com.pcptoolkit.app.feature.sandbox
 import android.content.Context
 import android.net.Uri
 import android.system.Os
+import com.pcptoolkit.app.core.file.FileProperties
 import com.pcptoolkit.app.core.file.addZipTree
 import com.pcptoolkit.app.core.file.availableName
 import com.pcptoolkit.app.core.file.copyFile
+import com.pcptoolkit.app.core.file.copyShareFile
 import com.pcptoolkit.app.core.file.copyStream
-import com.pcptoolkit.app.core.file.formatUnixPermissions
 import com.pcptoolkit.app.core.file.isContained
+import com.pcptoolkit.app.core.file.prepareShareDirectory
 import com.pcptoolkit.app.core.file.queryDisplayName
+import com.pcptoolkit.app.core.file.readFileProperties
+import com.pcptoolkit.app.core.file.withExportOutput
 import com.pcptoolkit.sandbox.PcpSandboxRuntime
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.zip.ZipOutputStream
 
 enum class SandboxFileArea(val titleKey: String) {
@@ -39,21 +44,38 @@ data class SandboxFileEntry(
     val size: Long,
     val lastModified: Long
 ) {
+    internal val sortName = name.lowercase(Locale.ROOT)
+
     val isEditableText: Boolean
-        get() = !isDirectory && size <= MAX_EDITABLE_BYTES && isTextFileName(name)
+        get() = !isDirectory && size <= MAX_EDITABLE_BYTES &&
+            sortName.substringAfterLast('.', "") in TEXT_EXTENSIONS
 
     private companion object {
         const val MAX_EDITABLE_BYTES = 2L * 1024L * 1024L
-
-        fun isTextFileName(name: String): Boolean {
-            val lower = name.lowercase()
-            val extension = lower.substringAfterLast('.', "")
-            return extension in setOf(
-                "txt", "json", "xml", "properties", "cfg", "ini",
-                "conf", "log", "csv", "lua", "yaml", "yml"
-            )
-        }
+        val TEXT_EXTENSIONS = setOf(
+            "txt", "json", "xml", "properties", "cfg", "ini",
+            "conf", "log", "csv", "lua", "yaml", "yml"
+        )
     }
+}
+
+private val FILE_ENTRY_ORDER = compareByDescending<SandboxFileEntry> { it.isDirectory }
+    .thenBy { it.sortName }
+
+internal fun sortSandboxEntries(entries: MutableList<SandboxFileEntry>) {
+    entries.sortWith(FILE_ENTRY_ORDER)
+}
+
+// The repository already returns directory/name order; preserve that order within each group.
+internal fun prioritizeBookmarkedEntries(
+    entries: List<SandboxFileEntry>,
+    bookmarked: Set<String>
+): List<SandboxFileEntry> {
+    if (bookmarked.isEmpty() || entries.isEmpty()) return entries
+    val result = ArrayList<SandboxFileEntry>(entries.size)
+    for (entry in entries) if (entry.relativePath in bookmarked) result.add(entry)
+    for (entry in entries) if (entry.relativePath !in bookmarked) result.add(entry)
+    return result
 }
 
 data class SandboxFileContent(val text: String)
@@ -69,19 +91,8 @@ data class SandboxImportCandidate(
     val targetExists: Boolean
 )
 
-data class SandboxFileProperties(
-    val name: String,
-    val isDirectory: Boolean,
-    val size: Long,
-    val lastModified: Long,
-    val permissions: String,
-    val owner: String,
-    val group: String
-)
-
 object SandboxFileRepository {
     private const val MAX_TEXT_BYTES = 2L * 1024L * 1024L
-    private const val BUFFER_SIZE = 1024 * 1024
     // 0666: owner, group, and other can read and write.
     private const val IMPORTED_FILE_MODE = 0x1B6
     // 0777: owner, group, and other can access and traverse the directory.
@@ -95,19 +106,23 @@ object SandboxFileRepository {
         val directory = resolve(packageName, area, relativePath)
         if (relativePath.isBlank()) directory.mkdirs()
         if (!directory.isDirectory) return emptyList()
-        return directory.listFiles()
-            .orEmpty()
-            .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
-            .map { file ->
-                val childPath = joinRelative(relativePath, file.name)
+        val files = directory.listFiles() ?: return emptyList()
+        val entries = ArrayList<SandboxFileEntry>(files.size)
+        for (file in files) {
+            val name = file.name
+            val isDirectory = file.isDirectory
+            entries.add(
                 SandboxFileEntry(
-                    name = file.name,
-                    relativePath = childPath,
-                    isDirectory = file.isDirectory,
-                    size = if (file.isFile) file.length() else 0L,
+                    name = name,
+                    relativePath = joinRelative(relativePath, name),
+                    isDirectory = isDirectory,
+                    size = if (!isDirectory && file.isFile) file.length() else 0L,
                     lastModified = file.lastModified()
                 )
-            }
+            )
+        }
+        sortSandboxEntries(entries)
+        return entries
     }
 
     fun readText(
@@ -350,19 +365,17 @@ object SandboxFileRepository {
     ) {
         val sourceFile = resolve(packageName, area, file.relativePath)
         require(sourceFile.exists()) { "not_found" }
-        val output = context.contentResolver.openOutputStream(target, "w")
-            ?: throw IOException("Cannot open export target")
-        output.use { destination ->
+        withExportOutput(context, target) { destination ->
             if (sourceFile.isDirectory) {
                 ZipOutputStream(destination).use { zip ->
-                    zip.addZipTree(sourceFile, BUFFER_SIZE) { child ->
+                    zip.addZipTree(sourceFile) { child ->
                         if (child == sourceFile) null
                         else child.relativeTo(sourceFile).invariantSeparatorsPath
                     }
                 }
             } else {
                 sourceFile.inputStream().use { source ->
-                    copyStream(source, destination, BUFFER_SIZE)
+                    copyStream(source, destination)
                 }
             }
         }
@@ -380,14 +393,12 @@ object SandboxFileRepository {
             exportToUri(context, packageName, area, entries.first(), target)
             return
         }
-        val output = context.contentResolver.openOutputStream(target, "w")
-            ?: throw IOException("Cannot open export target")
-        output.use { destination ->
+        withExportOutput(context, target) { destination ->
             ZipOutputStream(destination).use { zip ->
                 entries.forEach { entry ->
                     val source = resolve(packageName, area, entry.relativePath)
                     require(source.exists()) { "not_found" }
-                    zip.addZipTree(source, BUFFER_SIZE) { child ->
+                    zip.addZipTree(source) { child ->
                         val relative = child.relativeTo(source).invariantSeparatorsPath
                         if (relative.isEmpty()) source.name else "${source.name}/$relative"
                     }
@@ -400,18 +411,8 @@ object SandboxFileRepository {
         packageName: String,
         area: SandboxFileArea,
         entry: SandboxFileEntry
-    ): SandboxFileProperties {
-        val file = resolve(packageName, area, entry.relativePath)
-        val stat = runCatching { Os.stat(file.absolutePath) }.getOrNull()
-        return SandboxFileProperties(
-            name = file.name,
-            isDirectory = file.isDirectory,
-            size = if (file.isDirectory) 0L else (stat?.st_size ?: file.length()),
-            lastModified = stat?.st_mtime?.times(1000L) ?: file.lastModified(),
-            permissions = stat?.st_mode?.let(::formatUnixPermissions) ?: "---------",
-            owner = stat?.st_uid?.toString() ?: "?",
-            group = stat?.st_gid?.toString() ?: "?"
-        )
+    ): FileProperties {
+        return readFileProperties(resolve(packageName, area, entry.relativePath), zeroDirectorySize = true)
     }
 
     fun prepareShareFiles(
@@ -422,15 +423,10 @@ object SandboxFileRepository {
     ): List<File> {
         require(entries.isNotEmpty()) { "empty_selection" }
         require(entries.all { !it.isDirectory }) { "not_a_file" }
-        val shareDirectory = File(context.cacheDir, "sandbox-share").apply { mkdirs() }
-        shareDirectory.listFiles()?.forEach { it.delete() }
+        val shareDirectory = prepareShareDirectory(context, "sandbox-share")
         return entries.map { entry ->
-            val source = resolve(packageName, area, entry.relativePath)
-            require(source.isFile) { "not_a_file" }
-            val target = File(shareDirectory, entry.name)
-            copyFile(source, target, BUFFER_SIZE)
-            applyImportedFilePermissions(target)
-            target
+            copyShareFile(resolve(packageName, area, entry.relativePath), shareDirectory, entry.name)
+                .also(::applyImportedFilePermissions)
         }
     }
 
@@ -490,7 +486,7 @@ object SandboxFileRepository {
             }
             applyImportedDirectoryPermissions(target)
         } else {
-            copyFile(source, target, BUFFER_SIZE)
+            copyFile(source, target)
             target.setLastModified(source.lastModified())
             applyImportedFilePermissions(target)
         }
@@ -524,7 +520,7 @@ object SandboxFileRepository {
                 ?: throw IOException("Cannot open source file")
             input.use { sourceStream ->
                 temp.outputStream().use { destination ->
-                    copyStream(sourceStream, destination, BUFFER_SIZE)
+                    copyStream(sourceStream, destination)
                 }
             }
             replaceWithFile(target, temp)

@@ -35,7 +35,6 @@ import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.core.env.AppSystemEnv;
 import com.pcptoolkit.sandbox.compat.pvz2.Pvz2GameServiceCompat;
-import com.pcptoolkit.sandbox.core.env.SamsungHealthCompat;
 import com.pcptoolkit.sandbox.entity.AppConfig;
 import com.pcptoolkit.sandbox.entity.am.RunningAppProcessInfo;
 import com.pcptoolkit.sandbox.entity.am.RunningServiceInfo;
@@ -47,6 +46,7 @@ import com.pcptoolkit.sandbox.framework.client.SandboxPackageManager;
 import com.pcptoolkit.sandbox.framework.hook.ClassInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.framework.hook.ScanClass;
 import com.pcptoolkit.sandbox.framework.hook.PkgMethodProxy;
 import com.pcptoolkit.sandbox.framework.service.context.ContentProviderStub;
@@ -72,10 +72,6 @@ import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 @ScanClass(ActivityManagerCommonProxy.class)
 public class IActivityManagerProxy extends ClassInvocationStub {
     public static final String TAG = "ActivityManagerStub";
-
-    private static final String PKG_SAMSUNG_HEALTH = "com.sec.android.app.shealth";
-    private static final String PKG_SAMSUNG_ACCOUNT = "com.osp.app.signin";
-    private static final String AUTH_SAMSUNG_ACCOUNT_MANAGER_PROVIDER = "com.samsung.android.samsungaccount.accountmanagerprovider";
 
     @Override
     protected Object getWho() {
@@ -187,21 +183,6 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         .resolveContentProvider((String) auth, GET_META_DATA);
                 if (openHostProviderInfo != null
                         && AppSystemEnv.isOpenPackage(openHostProviderInfo.packageName)) {
-                    // Default Samsung Health behavior should not use the phone's Samsung Account
-                    // app/provider. Allow it only when the per-app fallback toggle is enabled.
-                    try {
-                        String callerPackage = SandboxActivityThread.getAppPackageName();
-                        if (PKG_SAMSUNG_HEALTH.equals(callerPackage)
-                                && AUTH_SAMSUNG_ACCOUNT_MANAGER_PROVIDER.equals(auth)
-                                && PKG_SAMSUNG_ACCOUNT.equals(openHostProviderInfo.packageName)
-                                && !SamsungHealthCompat.isHostSamsungAccountFallbackEnabled(SandboxActivityThread.getUserId(), callerPackage)) {
-                            Slog.w(TAG, "Blocked open host provider for Samsung Health (fallback disabled): "
-                                    + auth + " -> " + openHostProviderInfo.packageName);
-                            return null;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-
                     content = method.invoke(who, args);
                     if (content != null) {
                         ContentProviderDelegate.update(content, (String) auth);
@@ -446,7 +427,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
-    public static Object BindServiceCommon(Object who, Method method, Object[] args,int callingPackageIndex) throws Throwable {
+    public static Object bindServiceCommon(Object who, Method method, Object[] args,int callingPackageIndex) throws Throwable {
         try {
             Intent intent = (Intent) args[2];
             String resolvedType = (String) args[3];
@@ -539,7 +520,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return BindServiceCommon(who,method,args,6);
+            return bindServiceCommon(who,method,args,6);
         }
 
         @Override
@@ -550,7 +531,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
     
     @ProxyMethod("bindServiceInstance")
-    public static class bindServiceInstance extends MethodHook {
+    public static class BindServiceInstance extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             if (args != null && args.length > 6) {
@@ -560,7 +541,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 // instance token before the real bind.
                 args[6] = null;
             }
-            return BindServiceCommon(who,method,args,7);
+            return bindServiceCommon(who,method,args,7);
         }
 
         @Override
@@ -576,7 +557,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             
             args[6] = null;
-            return BindServiceCommon(who,method,args,7);
+            return bindServiceCommon(who,method,args,7);
         }
 
         @Override
@@ -594,12 +575,13 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             if (iServiceConnection == null) {
                 return method.invoke(who, args);
             }
-            SandboxEngine.getSandboxActivityManager().unbindService(iServiceConnection.asBinder(), SandboxActivityThread.getUserId());
-            ServiceConnectionDelegate delegate = ServiceConnectionDelegate.getDelegate(iServiceConnection.asBinder());
-            if (delegate != null) {
-                args[0] = delegate;
-            }
-            return method.invoke(who, args);
+            IBinder original = ServiceConnectionDelegate.originalBinder(iServiceConnection);
+            SandboxEngine.getSandboxActivityManager().unbindService(original, SandboxActivityThread.getUserId());
+            ServiceConnectionDelegate delegate = ServiceConnectionDelegate.getDelegate(original);
+            if (delegate != null) args[0] = delegate;
+            Object result = method.invoke(who, args);
+            if (!Boolean.FALSE.equals(result)) ServiceConnectionDelegate.removeDelegate(original);
+            return result;
         }
     }
 
@@ -612,7 +594,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             if (runningAppProcesses == null) {
                 return new ArrayList<>();
             }
-            return runningAppProcesses.mAppProcessInfoList;
+            return runningAppProcesses.appProcessInfoList;
         }
     }
 
@@ -625,7 +607,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             if (runningServices == null) {
                 return new ArrayList<>();
             }
-            return runningServices.mRunningServiceInfoList;
+            return runningServices.runningServiceInfoList;
         }
     }
 
@@ -682,7 +664,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("getPackageForIntentSender")
-    public static class getPackageForIntentSender extends MethodHook {
+    public static class GetPackageForIntentSender extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             IInterface invoke = (IInterface) args[0];
@@ -691,7 +673,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("getUidForIntentSender")
-    public static class getUidForIntentSender extends MethodHook {
+    public static class GetUidForIntentSender extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             IInterface invoke = (IInterface) args[0];
@@ -756,26 +738,8 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
-    @ProxyMethod("unregisterReceiver")
-    public static class unregisterReceiver extends MethodHook {
-
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return method.invoke(who, args);
-        }
-    }
-
-    @ProxyMethod("finishReceiver")
-    public static class finishReceiver extends MethodHook {
-
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return method.invoke(who, args);
-        }
-    }
-
-    @ProxyMethod("publishService")
-    public static class PublishService extends MethodHook {
+    @ProxyMethods({"unregisterReceiver", "finishReceiver", "publishService"})
+    public static class DirectForward extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -797,8 +761,8 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     
-    @ProxyMethod("sendIntentSender")
-    public static class SendIntentSender extends MethodHook {
+    @ProxyMethods({"sendIntentSender", "registerUidObserver", "unregisterUidObserver", "updateConfiguration"})
+    public static class ZeroResult extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -917,7 +881,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("setServiceForeground")
-    public static class setServiceForeground extends MethodHook {
+    public static class SetServiceForeground extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             
@@ -944,7 +908,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("getHistoricalProcessExitReasons")
-    public static class getHistoricalProcessExitReasons extends MethodHook {
+    public static class GetHistoricalProcessExitReasons extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return ParceledListSliceCompat.create(new ArrayList<>());
@@ -952,7 +916,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("getCurrentUser")
-    public static class getCurrentUser extends MethodHook {
+    public static class GetCurrentUser extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Object sandboxUser = MirrorUserInfo.get()._new(SandboxActivityThread.getUserId(), "PCP Sandbox", MirrorUserInfo.get().FLAG_PRIMARY());
@@ -961,7 +925,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("checkPermission")
-    public static class checkPermission extends MethodHook {
+    public static class CheckPermission extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             MethodParameterUtils.replaceLastUid(args);
@@ -974,13 +938,13 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             
             
             if (isAudioPermission(permission)) {
-                Slog.d(TAG, "ActivityManager checkPermission: Granting audio permission: " + permission);
+
                 return PackageManager.PERMISSION_GRANTED;
             }
 
             
             if (isStorageOrMediaPermission(permission)) {
-                Slog.d(TAG, "ActivityManager checkPermission: Granting storage/media permission: " + permission);
+
                 return PackageManager.PERMISSION_GRANTED;
             }
             
@@ -1007,7 +971,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("checkUriPermission")
-    public static class checkUriPermission extends MethodHook {
+    public static class CheckUriPermission extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return PERMISSION_GRANTED;
@@ -1051,7 +1015,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     @ProxyMethod("setRequestedOrientation")
-    public static class setRequestedOrientation extends MethodHook {
+    public static class SetRequestedOrientation extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -1064,30 +1028,4 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
-    @ProxyMethod("registerUidObserver")
-    public static class registerUidObserver extends MethodHook {
-
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return 0;
-        }
-    }
-
-    @ProxyMethod("unregisterUidObserver")
-    public static class unregisterUidObserver extends MethodHook {
-
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return 0;
-        }
-    }
-
-    @ProxyMethod("updateConfiguration")
-    public static class updateConfiguration extends MethodHook {
-
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return 0;
-        }
-    }
 }

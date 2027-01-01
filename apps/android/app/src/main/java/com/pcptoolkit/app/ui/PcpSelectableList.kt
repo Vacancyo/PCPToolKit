@@ -89,7 +89,7 @@ internal fun PcpSelectableFileRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(PcpColors.Selection)
+                    .background(PcpColors.SELECTION)
             ) {
                 Box(
                     modifier = Modifier
@@ -105,7 +105,7 @@ internal fun PcpSelectableFileRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(PcpColors.Bookmark)
+                    .background(PcpColors.BOOKMARK)
             ) {
                 Box(
                     modifier = Modifier
@@ -114,7 +114,7 @@ internal fun PcpSelectableFileRow(
                         .fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
-                    BookmarkGlyph(PcpColors.BookmarkInk)
+                    BookmarkGlyph(PcpColors.BOOKMARK_INK)
                 }
             }
         }
@@ -193,14 +193,14 @@ internal fun PcpSelectableFileRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(PcpColors.Bookmark.copy(alpha = 0.24f))
+                    .background(PcpColors.BOOKMARK.copy(alpha = 0.24f))
             )
         }
         if (selected) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(PcpColors.Selection.copy(alpha = 0.22f))
+                    .background(PcpColors.SELECTION.copy(alpha = 0.22f))
             )
         }
     }
@@ -216,7 +216,7 @@ internal fun PcpSelectionToolBar(
 ) {
     Surface(
         modifier = modifier,
-        color = PcpColors.Primary4,
+        color = PcpColors.PRIMARY_4,
         tonalElevation = 0.dp
     ) {
         Row(
@@ -263,7 +263,7 @@ internal fun PcpBatchDeleteDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -324,7 +324,7 @@ internal fun PcpBatchDeleteDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(t("common.cancel"), color = PcpColors.Core1)
+                        Text(t("common.cancel"), color = PcpColors.CORE_1)
                     }
                     TextButton(onClick = onConfirm) {
                         Text(

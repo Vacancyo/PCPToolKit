@@ -9,7 +9,6 @@ import android.os.Process;
 import android.text.TextUtils;
 
 import java.io.File;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,24 +26,23 @@ import com.pcptoolkit.sandbox.utils.TrieTree;
 public class IOCore {
     public static final String TAG = "IOCore";
 
-    private static final IOCore sIOCore = new IOCore();
-    private static final TrieTree mTrieTree = new TrieTree();
-    private static final TrieTree sBlackTree = new TrieTree();
-    private final Map<String, String> mRedirectMap = new LinkedHashMap<>();
+    private static final IOCore INSTANCE = new IOCore();
+    private static final TrieTree trieTree = new TrieTree();
+    private static final TrieTree blockedPathTree = new TrieTree();
+    private final Map<String, String> redirectMap = new LinkedHashMap<>();
 
-    private static final Map<String, Map<String, String>> sCachePackageRedirect = new HashMap<>();
 
     public static IOCore get() {
-        return sIOCore;
+        return INSTANCE;
     }
 
     
     public void addRedirect(String origPath, String redirectPath) {
-        if (TextUtils.isEmpty(origPath) || TextUtils.isEmpty(redirectPath) || mRedirectMap.get(origPath) != null)
+        if (TextUtils.isEmpty(origPath) || TextUtils.isEmpty(redirectPath) || redirectMap.get(origPath) != null)
             return;
         
-        mTrieTree.add(origPath);
-        mRedirectMap.put(origPath, redirectPath);
+        trieTree.add(origPath);
+        redirectMap.put(origPath, redirectPath);
         File redirectFile = new File(redirectPath);
         if (!redirectFile.exists()) {
             FileUtils.mkdirs(redirectPath);
@@ -55,7 +53,7 @@ public class IOCore {
     public void addBlackRedirect(String path) {
         if (TextUtils.isEmpty(path))
             return;
-        sBlackTree.add(path);
+        blockedPathTree.add(path);
     }
 
     public String redirectPath(String path) {
@@ -65,14 +63,14 @@ public class IOCore {
                 || path.contains("/com.pcptoolkit.app/files/sandbox/")) {
             return path;
         }
-        String search = sBlackTree.search(path);
+        String search = blockedPathTree.search(path);
         if (!TextUtils.isEmpty(search))
             return search;
 
         
-        String key = mTrieTree.search(path);
+        String key = trieTree.search(path);
         if (!TextUtils.isEmpty(key))
-            path = path.replace(key, Objects.requireNonNull(mRedirectMap.get(key)));
+            path = path.replace(key, Objects.requireNonNull(redirectMap.get(key)));
 
         return path;
     }
@@ -84,25 +82,6 @@ public class IOCore {
         return new File(redirectPath(pathStr));
     }
 
-    public String redirectPath(String path, Map<String, String> rule) {
-        if (TextUtils.isEmpty(path))
-            return path;
-
-        
-        String key = mTrieTree.search(path);
-        if (!TextUtils.isEmpty(key))
-            path = path.replace(key, Objects.requireNonNull(rule.get(key)));
-
-        return path;
-    }
-
-    public File redirectPath(File path, Map<String, String> rule) {
-        if (path == null)
-            return null;
-        String pathStr = path.getAbsolutePath();
-        return new File(redirectPath(pathStr, rule));
-    }
-
     
 
     public void enableRedirect(Context context) {
@@ -111,36 +90,43 @@ public class IOCore {
         String packageName = context.getPackageName();
 
         try {
-            ApplicationInfo packageInfo = SandboxEngine.getSandboxPackageManager().getApplicationInfo(packageName, PackageManager.GET_META_DATA, SandboxEngine.getUserId());
+            int sandboxUserId = SandboxEngine.getUserId();
+            ApplicationInfo packageInfo = SandboxEngine.getSandboxPackageManager().getApplicationInfo(packageName, PackageManager.GET_META_DATA, sandboxUserId);
             int systemUserId = SandboxEngine.getHostUserId();
-            rule.put(String.format("/data/data/%s/lib", packageName), packageInfo.nativeLibraryDir);
-            rule.put(String.format("/data/user/%d/%s/lib", systemUserId, packageName), packageInfo.nativeLibraryDir);
+            String dataPath = "/data/data/" + packageName;
+            String userDataPath = "/data/user/" + systemUserId + "/" + packageName;
+            rule.put(dataPath + "/lib", packageInfo.nativeLibraryDir);
+            rule.put(userDataPath + "/lib", packageInfo.nativeLibraryDir);
 
-            rule.put(String.format("/data/data/%s", packageName), packageInfo.dataDir);
-            rule.put(String.format("/data/user/%d/%s", systemUserId, packageName), packageInfo.dataDir);
+            rule.put(dataPath, packageInfo.dataDir);
+            rule.put(userDataPath, packageInfo.dataDir);
 
             
             File profilesRoot = new File(SandboxEnvironment.getVirtualRoot(), "profiles");
             FileUtils.mkdirs(profilesRoot.getAbsolutePath());
             
-            rule.put("/data/misc/profiles", profilesRoot.getAbsolutePath());
+            String systemProfilesPath = "/data/misc/profiles";
+            rule.put(systemProfilesPath, profilesRoot.getAbsolutePath());
 
-            File profilesCurDir = new File(profilesRoot, String.format("cur/%d/%s", SandboxEngine.getUserId(), packageName));
-            File profilesRefDir = new File(profilesRoot, String.format("ref/%d/%s", SandboxEngine.getUserId(), packageName));
+            String profileSuffix = sandboxUserId + "/" + packageName;
+            String curProfile = "cur/" + profileSuffix;
+            String refProfile = "ref/" + profileSuffix;
+            File profilesCurDir = new File(profilesRoot, curProfile);
+            File profilesRefDir = new File(profilesRoot, refProfile);
             FileUtils.mkdirs(profilesCurDir.getAbsolutePath());
             FileUtils.mkdirs(profilesRefDir.getAbsolutePath());
-            rule.put(String.format("/data/misc/profiles/cur/%d/%s", SandboxEngine.getUserId(), packageName), profilesCurDir.getAbsolutePath());
-            rule.put(String.format("/data/misc/profiles/ref/%d/%s", SandboxEngine.getUserId(), packageName), profilesRefDir.getAbsolutePath());
+            rule.put(systemProfilesPath + "/" + curProfile, profilesCurDir.getAbsolutePath());
+            rule.put(systemProfilesPath + "/" + refProfile, profilesRefDir.getAbsolutePath());
 
             if (SandboxEngine.getContext().getExternalCacheDir() != null && context.getExternalCacheDir() != null) {
-                File external = SandboxEnvironment.getExternalUserDir(SandboxEngine.getUserId());
+                String externalPath = SandboxEnvironment.getExternalUserDir(sandboxUserId).getAbsolutePath();
+                String emulatedPath = "/storage/emulated/" + systemUserId;
 
-                
-                rule.put("/sdcard", external.getAbsolutePath());
-                rule.put(String.format("/storage/emulated/%d", systemUserId), external.getAbsolutePath());
+                rule.put("/sdcard", externalPath);
+                rule.put(emulatedPath, externalPath);
 
                 blackRule.add("/sdcard/Pictures");
-                blackRule.add(String.format("/storage/emulated/%d/Pictures", systemUserId));
+                blackRule.add(emulatedPath + "/Pictures");
             }
             if (SandboxEngine.get().isHideRoot()) {
                 hideRoot(rule);
@@ -149,8 +135,8 @@ public class IOCore {
         } catch (Exception e) {
             e.printStackTrace();
         }
-        for (String key : rule.keySet()) {
-            get().addRedirect(key, rule.get(key));
+        for (Map.Entry<String, String> entry : rule.entrySet()) {
+            get().addRedirect(entry.getKey(), entry.getValue());
         }
         for (String s : blackRule) {
             get().addBlackRedirect(s);

@@ -120,23 +120,23 @@ public:
          * @brief 获取模板宽度。
          * @return 模板宽度。
          */
-        int width() const { return width_; }
+        int width() const { return frameWidth; }
 
         /**
          * @brief 获取模板高度。
          * @return 模板高度。
          */
-        int height() const { return height_; }
+        int height() const { return frameHeight; }
 
         /**
          * @brief 获取通道数量（1 为灰度，3 为彩色）。
          */
-        int channels() const { return channels_; }
+        int channels() const { return channelCount; }
 
         /**
          * @brief 获取采样点数量。
          */
-        size_t sampleCount() const { return samples_.size(); }
+        size_t sampleCount() const { return sampleList.size(); }
 
     private:
         friend class TemplateMatcher;
@@ -149,19 +149,19 @@ public:
             std::array<double, 3> sums,
             std::array<double, 3> sumSquares
         )
-            : width_(width),
-              height_(height),
-              samples_(std::move(samples)),
-              channels_(channels),
-              sums_(sums),
-              sumSquares_(sumSquares) {}
+            : frameWidth(width),
+              frameHeight(height),
+              sampleList(std::move(samples)),
+              channelCount(channels),
+              sampleSums(sums),
+              sampleSumSquares(sumSquares) {}
 
-        int width_;
-        int height_;
-        std::vector<Sample> samples_;
-        int channels_ = 1;
-        std::array<double, 3> sums_{};
-        std::array<double, 3> sumSquares_{};
+        int frameWidth;
+        int frameHeight;
+        std::vector<Sample> sampleList;
+        int channelCount = 1;
+        std::array<double, 3> sampleSums{};
+        std::array<double, 3> sampleSumSquares{};
     };
 
     /**
@@ -185,7 +185,7 @@ public:
         size_t maxSamples = 2048,
         size_t maxCandidates = 60'000
     )
-        : maxSamples_(maxSamples), maxCandidates_(maxCandidates) {}
+        : sampleLimit(maxSamples), maxCandidates(maxCandidates) {}
 
     /**
      * @brief 校验模板图像并按灰度或彩色生成采样数据。
@@ -325,8 +325,8 @@ private:
      */
     static int gray(std::uint32_t pixel);
 
-    size_t maxSamples_;
-    size_t maxCandidates_;
+    size_t sampleLimit;
+    size_t maxCandidates;
 };
 
 }  // namespace pcp::script

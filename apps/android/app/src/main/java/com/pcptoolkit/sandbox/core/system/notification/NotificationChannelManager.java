@@ -13,12 +13,12 @@ import com.pcptoolkit.sandbox.SandboxEngine;
 
 
 public class NotificationChannelManager {
-    private final static NotificationChannelManager sManager = new NotificationChannelManager();
+    private final static NotificationChannelManager INSTANCE = new NotificationChannelManager();
 
     public static NotificationChannel APP_CHANNEL;
 
     public static NotificationChannelManager get() {
-        return sManager;
+        return INSTANCE;
     }
 
     public NotificationChannelManager() {

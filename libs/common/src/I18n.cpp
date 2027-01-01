@@ -38,7 +38,7 @@ std::map<std::string, Table>& registry() { static std::map<std::string, Table> r
 /**
  * @brief 获取当前语言代码。
  */
-std::string& current() { static std::string s = kDefaultLang; return s; }
+std::string& current() { static std::string s = DEFAULT_LANG; return s; }
 
 /**
  * @brief 扁平 JSON 解析器。
@@ -51,16 +51,16 @@ public:
      *
      * 这是一个超级简化版的 JSON 解析器。只支持字符串键对应字符串值。
      */
-    explicit FlatJson(const std::string& text) : s_(text) {}
+    explicit FlatJson(const std::string& text) : inputText(text) {}
 
     /**
      * @brief 解析整个文本到 <code>out</code>。
      * @return 是否解析成功。格式不合法返回 <code>false</code>。
      */
     bool parse(Table& out) {
-        if (s_.size() >= 3 && static_cast<std::uint8_t>(s_[0]) == 0xEF &&
-            static_cast<std::uint8_t>(s_[1]) == 0xBB &&
-            static_cast<std::uint8_t>(s_[2]) == 0xBF) p_ = 3;  // 跳过 BOM
+        if (inputText.size() >= 3 && static_cast<std::uint8_t>(inputText[0]) == 0xEF &&
+            static_cast<std::uint8_t>(inputText[1]) == 0xBB &&
+            static_cast<std::uint8_t>(inputText[2]) == 0xBF) parsePosition = 3;  // 跳过 BOM
         ws();
         if (!eat('{')) return false;
         while (true) {
@@ -75,20 +75,20 @@ public:
             return false;
         }
         ws();
-        return p_ == s_.size();  // 根对象之后不能有多余内容
+        return parsePosition == inputText.size();  // 根对象之后不能有多余内容
     }
 
 private:
-    const std::string& s_;  ///< 待解析文本。
-    size_t p_ = 0;          ///< 当前位置。
+    const std::string& inputText;  ///< 待解析文本。
+    size_t parsePosition = 0;          ///< 当前位置。
 
     /**
      * @brief 跳过空白字符。
      */
     void ws() {
-        while (p_ < s_.size() &&
-              (s_[p_] == ' ' || s_[p_] == '\t' || s_[p_] == '\n' || s_[p_] == '\r'))
-        p_++;
+        while (parsePosition < inputText.size() &&
+              (inputText[parsePosition] == ' ' || inputText[parsePosition] == '\t' || inputText[parsePosition] == '\n' || inputText[parsePosition] == '\r'))
+        parsePosition++;
     }
 
     /**
@@ -96,7 +96,7 @@ private:
      * @param c 期望字符。
      * @return 消费成功返回 <code>true</code>。
      */
-    bool eat(char c) { if (p_ < s_.size() && s_[p_] == c) { p_++; return true; } return false; }
+    bool eat(char c) { if (parsePosition < inputText.size() && inputText[parsePosition] == c) { parsePosition++; return true; } return false; }
 
     /**
      * @brief 解析一个 JSON 字符串到 <code>out</code>。
@@ -104,12 +104,12 @@ private:
      */
     bool str(std::string& out) {
         if (!eat('"')) return false;
-        while (p_ < s_.size()) {
-            char c = s_[p_++];
+        while (parsePosition < inputText.size()) {
+            char c = inputText[parsePosition++];
             if (c == '"') return true;
             if (c != '\\') { out += c; continue; }
-            if (p_ >= s_.size()) return false;
-            switch (s_[p_++]) {
+            if (parsePosition >= inputText.size()) return false;
+            switch (inputText[parsePosition++]) {
                 case '"': out += '"'; break; case '\\': out += '\\'; break;
                 case '/': out += '/'; break; case 'b': out += '\b'; break;
                 case 'f': out += '\f'; break; case 'n': out += '\n'; break;
@@ -169,7 +169,7 @@ bool setLanguage(const std::string& code) {
 
 std::string translate(const std::string& key, const Args& args) {
     const std::string* text = find(current(), key);  // 使用当前语言
-    if (!text) text = find(kDefaultLang, key);  // 使用默认语言
+    if (!text) text = find(DEFAULT_LANG, key);  // 使用默认语言
     if (!text) return key;  // 都没有则显示键名
     return format(*text, args);
 }

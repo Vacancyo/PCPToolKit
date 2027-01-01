@@ -7,16 +7,16 @@
 
 #include "ArtMethod.h"
 
-#define HOOK_JNI(ret, func, ...) \
-  ret (*orig_##func)(__VA_ARGS__); \
-  ret new_##func(__VA_ARGS__)
+#define HOOK_JNI(ret, functionName, ...) \
+  ret (*original##functionName)(__VA_ARGS__); \
+  ret hooked##functionName(__VA_ARGS__)
 
-class JniHook {
+class JNIHook {
 public:
-    static void InitJniHook(JNIEnv *env, int api_level);
-    static void HookJniFun(JNIEnv *env, const char *class_name, const char *method_name, const char *sign, void * new_fun, void ** orig_fun,
-                           bool is_static);
-    static void HookJniFun(JNIEnv *env, jobject java_method, void *new_fun, void **orig_fun, bool is_static);
+    static void initJniHook(JNIEnv *env, int apiLevel);
+    static void hookJniFun(JNIEnv *env, const char *className, const char *methodName, const char *sign, void * newFun, void ** origFun,
+                           bool isStatic);
+    static void hookJniFun(JNIEnv *env, jobject javaMethod, void *newFun, void **origFun, bool isStatic);
 };
 
 #endif 

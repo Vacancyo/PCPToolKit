@@ -3,13 +3,8 @@ package com.pcptoolkit.sandbox.utils;
 import android.os.Build;
 import android.util.Log;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.Enumeration;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -21,8 +16,8 @@ public class NativeUtils {
 
     public static void copyNativeLib(File apk, File nativeLibDir) throws Exception {
         long startTime = System.currentTimeMillis();
-        if (!nativeLibDir.exists()) {
-            nativeLibDir.mkdirs();
+        if (!nativeLibDir.isDirectory() && !nativeLibDir.mkdirs() && !nativeLibDir.isDirectory()) {
+            throw new IOException("Cannot create native library directory");
         }
         try (ZipFile zipfile = new ZipFile(apk.getAbsolutePath())) {
             if (findAndCopyNativeLib(zipfile, Build.CPU_ABI, nativeLibDir)) {
@@ -40,13 +35,12 @@ public class NativeUtils {
         Log.d(TAG, "Try to copy plugin's cup arch: " + cpuArch);
         boolean findLib = false;
         boolean findSo = false;
-        byte buffer[] = null;
         String libPrefix = "lib/" + cpuArch + "/";
         ZipEntry entry;
-        Enumeration e = zipfile.entries();
+        Enumeration<? extends ZipEntry> e = zipfile.entries();
 
         while (e.hasMoreElements()) {
-            entry = (ZipEntry) e.nextElement();
+            entry = e.nextElement();
             String entryName = entry.getName();
             if (!findLib && !entryName.startsWith("lib/")) {
                 continue;
@@ -56,27 +50,11 @@ public class NativeUtils {
                 continue;
             }
 
-            if (buffer == null) {
-                findSo = true;
-                Log.d(TAG, "Found plugin's cup arch dir: " + cpuArch);
-                buffer = new byte[8192];
-            }
-
+            findSo = true;
             String libName = entryName.substring(entryName.lastIndexOf('/') + 1);
-            Log.d(TAG, "verify so " + libName);
-
-
-
-
-
             File libFile = new File(nativeLibDir, libName);
-            if (libFile.exists() && libFile.length() == entry.getSize()) {
-                Log.d(TAG, libName + " skip copy");
-                continue;
-            }
-            FileOutputStream fos = new FileOutputStream(libFile);
-            Log.d(TAG, "copy so " + entry.getName() + " of " + cpuArch);
-            copySo(buffer, zipfile.getInputStream(entry), fos);
+            // All files are staged. A later split is copied in full, not skipped solely by size.
+            FileUtils.copyZipEntry(zipfile, entry, libFile);
         }
 
         if (!findLib) {
@@ -87,18 +65,4 @@ public class NativeUtils {
         return findSo;
     }
 
-    private static void copySo(byte[] buffer, InputStream input, OutputStream output) throws IOException {
-        BufferedInputStream bufferedInput = new BufferedInputStream(input);
-        BufferedOutputStream bufferedOutput = new BufferedOutputStream(output);
-        int count;
-
-        while ((count = bufferedInput.read(buffer)) > 0) {
-            bufferedOutput.write(buffer, 0, count);
-        }
-        bufferedOutput.flush();
-        bufferedOutput.close();
-        output.close();
-        bufferedInput.close();
-        input.close();
-    }
 }

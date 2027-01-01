@@ -1,68 +1,55 @@
 package com.pcptoolkit.sandbox.core.env;
 
 import android.content.ComponentName;
-import android.os.Build;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.compat.pvz2.Pvz2GameServiceCompat;
-import com.pcptoolkit.sandbox.compat.android.BuildCompat;
 
 
 public class AppSystemEnv {
-    private static final List<String> sSystemPackages = new ArrayList<>();
-    private static final List<String> sSuPackages = new ArrayList<>();
+    private static final List<String> systemPackages = new ArrayList<>();
+    private static final List<String> suPackages = new ArrayList<>();
 
-    private static final List<String> sPreInstallPackages = new ArrayList<>();
 
     static {
-        sSystemPackages.add("android");
-        sSystemPackages.add("com.google.android.webview");
-        sSystemPackages.add("com.google.android.webview.dev");
-        sSystemPackages.add("com.google.android.webview.beta");
-        sSystemPackages.add("com.google.android.webview.canary");
-        sSystemPackages.add("com.android.webview");
-        sSystemPackages.add("com.android.camera");
-        sSystemPackages.add("com.android.talkback");
-        sSystemPackages.add("com.miui.gallery");
+        systemPackages.add("android");
+        systemPackages.add("com.google.android.webview");
+        systemPackages.add("com.google.android.webview.dev");
+        systemPackages.add("com.google.android.webview.beta");
+        systemPackages.add("com.google.android.webview.canary");
+        systemPackages.add("com.android.webview");
+        systemPackages.add("com.android.camera");
+        systemPackages.add("com.android.talkback");
+        systemPackages.add("com.miui.gallery");
 
         
-        sSystemPackages.add("com.google.android.inputmethod.latin");
+        systemPackages.add("com.google.android.inputmethod.latin");
 
-        // Samsung Health sign-in falls back to Samsung Account or a browser.
-        sSystemPackages.add("com.osp.app.signin");
-        sSystemPackages.add("com.sec.android.app.sbrowser");
-        sSystemPackages.add("com.android.chrome");
+        // Browsers may handle game links and authorization.
+        systemPackages.add("com.sec.android.app.sbrowser");
+        systemPackages.add("com.android.chrome");
         
 
         
-        sSystemPackages.add("com.huawei.webview");
+        systemPackages.add("com.huawei.webview");
 
         
-        sSystemPackages.add("com.coloros.safecenter");
+        systemPackages.add("com.coloros.safecenter");
 
         
-        sSuPackages.add("com.noshufou.android.su");
-        sSuPackages.add("com.noshufou.android.su.elite");
-        sSuPackages.add("eu.chainfire.supersu");
-        sSuPackages.add("com.koushikdutta.superuser");
-        sSuPackages.add("com.thirdparty.superuser");
-        sSuPackages.add("com.yellowes.su");
-
-
-
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && Build.VERSION.SDK_INT < 29){
-            
-        }else{
-
-        }
+        suPackages.add("com.noshufou.android.su");
+        suPackages.add("com.noshufou.android.su.elite");
+        suPackages.add("eu.chainfire.supersu");
+        suPackages.add("com.koushikdutta.superuser");
+        suPackages.add("com.thirdparty.superuser");
+        suPackages.add("com.yellowes.su");
     }
 
     public static boolean isOpenPackage(String packageName) {
-        return sSystemPackages.contains(packageName) || Pvz2GameServiceCompat.isHostXiaomiGameService(packageName);
+        return systemPackages.contains(packageName) || Pvz2GameServiceCompat.isHostXiaomiGameService(packageName);
     }
 
     public static boolean isOpenPackage(ComponentName componentName) {
@@ -70,13 +57,10 @@ public class AppSystemEnv {
     }
 
     public static boolean isBlackPackage(String packageName) {
-        if (SandboxEngine.get().isHideRoot() && sSuPackages.contains(packageName)) {
+        if (SandboxEngine.get().isHideRoot() && suPackages.contains(packageName)) {
             return true;
         }
         return false;
     }
 
-    public static List<String> getPreInstallPackages() {
-        return sPreInstallPackages;
-    }
 }

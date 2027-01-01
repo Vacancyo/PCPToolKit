@@ -96,6 +96,8 @@ import com.pcptoolkit.app.platform.accessibility.AutomationAccessibilityService
 import com.pcptoolkit.sandbox.PcpSandboxRuntime
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
@@ -131,7 +133,15 @@ class FloatingWindowService : Service() {
     private var logText: TextView? = null
     private var logParams: WindowManager.LayoutParams? = null
     private var panelPage = OverlayPage.HOME
+    @Volatile
     private var gameSpeed = DEFAULT_GAME_SPEED
+    private val speedLock = Any()
+    private var pendingUiSpeed: Float? = null
+    private var speedTask: ScheduledFuture<*>? = null
+    private var speedGeneration = 0L
+    private var lastSpeedDispatchAt = -SPEED_UPDATE_INTERVAL_MS
+    private var lastUiDispatchedSpeed: Float? = null
+    private var speedClosed = false
     private var syncingSpeedInput = false
     private var panelInputFocused = false
 
@@ -242,6 +252,11 @@ class FloatingWindowService : Service() {
         cancelRequested = true
         activeHost?.cancelVision()
         scriptThread?.interrupt()
+        synchronized(speedLock) {
+            speedClosed = true
+            cancelUiSpeedLocked()
+            pendingUiSpeed = null
+        }
         invalidateGeometry()
         activeHost?.release()
         activeHost = null
@@ -803,8 +818,8 @@ class FloatingWindowService : Service() {
         content.addView(current)
 
         fun updateSpeed(value: Float, updateSlider: Boolean) {
-            val normalized = value.coerceIn(MIN_INPUT_GAME_SPEED, MAX_INPUT_GAME_SPEED)
-            setGameSpeed(normalized)
+            val normalized = normalizedSpeed(value)
+            requestUiSpeed(normalized)
             current.text = "当前设置：${formatSpeed(normalized)}x"
             syncingSpeedInput = true
             if (updateSlider) {
@@ -826,12 +841,14 @@ class FloatingWindowService : Service() {
         speedInput.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) {
                 applyInputText(speedInput, ::updateSpeed)
+                flushUiSpeed()
                 releasePanelInputFocus(speedInput)
             }
         }
         speedInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 applyInputText(speedInput, ::updateSpeed)
+                flushUiSpeed()
                 speedInput.clearFocus()
                 releasePanelInputFocus(speedInput)
                 true
@@ -842,6 +859,7 @@ class FloatingWindowService : Service() {
         speedInput.setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
                 applyInputText(speedInput, ::updateSpeed)
+                flushUiSpeed()
                 speedInput.clearFocus()
                 releasePanelInputFocus(speedInput)
                 true
@@ -899,7 +917,7 @@ class FloatingWindowService : Service() {
                 }
             }
 
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = flushUiSpeed()
         })
     }
 
@@ -930,14 +948,93 @@ class FloatingWindowService : Service() {
         }
     }
 
+    private fun normalizedSpeed(value: Float): Float =
+        if (value.isFinite()) value.coerceIn(MIN_INPUT_GAME_SPEED, MAX_INPUT_GAME_SPEED)
+        else DEFAULT_GAME_SPEED
+
+    // UI input is latest-wins; at most one delayed request can wait behind IPC.
+    private fun requestUiSpeed(value: Float) {
+        val normalized = normalizedSpeed(value)
+        synchronized(speedLock) {
+            if (speedClosed) return
+            gameSpeed = normalized
+            if (pendingUiSpeed == normalized ||
+                (pendingUiSpeed == null && lastUiDispatchedSpeed == normalized &&
+                    SystemClock.elapsedRealtime() - lastSpeedDispatchAt < SPEED_UPDATE_INTERVAL_MS)
+            ) return
+            pendingUiSpeed = normalized
+            if (speedTask == null) scheduleUiSpeedLocked(
+                (SPEED_UPDATE_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastSpeedDispatchAt))
+                    .coerceAtLeast(0L)
+            )
+        }
+    }
+
+    private fun cancelUiSpeedLocked() {
+        speedGeneration++
+        speedTask?.cancel(false)
+        speedTask = null
+    }
+
+    private fun scheduleUiSpeedLocked(delay: Long) {
+        val generation = ++speedGeneration
+        speedTask = speedExecutor.schedule(Runnable {
+            val value = synchronized(speedLock) {
+                if (speedClosed || generation != speedGeneration) return@Runnable
+                speedTask = null
+                val next = pendingUiSpeed ?: return@Runnable
+                pendingUiSpeed = null
+                lastSpeedDispatchAt = SystemClock.elapsedRealtime()
+                lastUiDispatchedSpeed = next
+                next
+            }
+            dispatchSpeed(value)
+        }, delay, TimeUnit.MILLISECONDS)
+    }
+
+    private fun flushUiSpeed() {
+        synchronized(speedLock) {
+            if (speedClosed || pendingUiSpeed == null) return
+            cancelUiSpeedLocked()
+            scheduleUiSpeedLocked(0L)
+        }
+    }
+
+    // Script commands are ordered, not coalesced: flush an earlier UI request,
+    // then wait on the script thread for this command's IPC to finish.
     internal fun setGameSpeed(value: Float) {
-        gameSpeed = value.coerceIn(MIN_INPUT_GAME_SPEED, MAX_INPUT_GAME_SPEED)
-        getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE)
-            .edit()
-            .putFloat(SPEED_PREF_KEY, gameSpeed)
-            .apply()
+        val normalized = normalizedSpeed(value)
+        val future = synchronized(speedLock) {
+            if (speedClosed) return
+            val previousUi = pendingUiSpeed
+            cancelUiSpeedLocked()
+            pendingUiSpeed = null
+            gameSpeed = normalized
+            lastUiDispatchedSpeed = null
+            speedExecutor.submit(Runnable {
+                if (synchronized(speedLock) { speedClosed }) return@Runnable
+                previousUi?.let(::dispatchSpeed)
+                dispatchSpeed(normalized)
+            })
+        }
+        try {
+            future.get()
+        } catch (e: InterruptedException) {
+            future.cancel(false)
+            Thread.currentThread().interrupt()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            android.util.Log.e("FloatingWindowService", "script speed dispatch failed", e)
+        }
+    }
+
+    private fun dispatchSpeed(value: Float) {
+        if (synchronized(speedLock) { speedClosed }) return
+        val prefs = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE)
+        if (prefs.getFloat(SPEED_PREF_KEY, DEFAULT_GAME_SPEED) != value) {
+            prefs.edit().putFloat(SPEED_PREF_KEY, value).apply()
+        }
         runCatching {
-            PcpSandboxRuntime.setGameSpeed(gameSpeed)
+            PcpSandboxRuntime.setGameSpeed(value)
         }.onFailure { error ->
             android.util.Log.e("FloatingWindowService", "apply game speed failed", error)
         }
@@ -1727,6 +1824,15 @@ class FloatingWindowService : Service() {
 
     companion object {
         private const val SETTINGS_PREFS = "settings"
+        private const val SPEED_UPDATE_INTERVAL_MS = 50L
+        private val speedExecutor = ScheduledThreadPoolExecutor(1) { task ->
+            Thread(task, "PCP-Speed")
+        }.apply {
+            removeOnCancelPolicy = true
+            setKeepAliveTime(30, TimeUnit.SECONDS)
+            allowCoreThreadTimeOut(true)
+        }
+
         private const val SPEED_PREF_KEY = "overlay_game_speed"
         private const val CONTENT_RECT_PREF_KEY = "vision_content_rect"
         private const val DEFAULT_GAME_SPEED = 1.0f

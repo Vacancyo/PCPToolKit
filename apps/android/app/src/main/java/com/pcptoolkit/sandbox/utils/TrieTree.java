@@ -1,6 +1,5 @@
 package com.pcptoolkit.sandbox.utils;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class TrieTree {
@@ -9,26 +8,23 @@ public class TrieTree {
     private static class TrieNode {
         final char content;
         String word;
-        // Allocate children only if another character follows.
-        List<TrieNode> children;
+        TrieNode firstChild;
+        TrieNode nextSibling;
 
         TrieNode(char content) {
             this.content = content;
         }
 
         TrieNode nextNode(char content) {
-            if (children != null) {
-                for (int i = 0; i < children.size(); i++) {
-                    TrieNode child = children.get(i);
-                    if (child.content == content) return child;
-                }
+            for (TrieNode c = firstChild; c != null; c = c.nextSibling) {
+                if (c.content == content) return c;
             }
             return null;
         }
 
         void addChild(TrieNode child) {
-            if (children == null) children = new ArrayList<>(2);
-            children.add(child);
+            child.nextSibling = firstChild;
+            firstChild = child;
         }
     }
 
@@ -55,7 +51,7 @@ public class TrieTree {
         for (int i = 0; i < word.length(); i++) {
             current = current.nextNode(word.charAt(i));
             if (current == null) return null;
-            // Preserve shortest matching prefix (not longest).
+            // Preserve shortest matching prefix
             if (current.word != null) return current.word;
         }
         return null;

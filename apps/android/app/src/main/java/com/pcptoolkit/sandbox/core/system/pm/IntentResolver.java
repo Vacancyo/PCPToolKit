@@ -38,17 +38,17 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
             Slog.v(TAG, "    Building Lookup Maps:");
         }
 
-        mFilters.add(f);
+        filters.add(f);
         int numS = register_intent_filter(f, f.intentFilter.schemesIterator(),
-                mSchemeToFilter, "      Scheme: ");
+                schemeToFilter, "      Scheme: ");
         int numT = register_mime_types(f, "      Type: ");
         if (numS == 0 && numT == 0) {
             register_intent_filter(f, f.intentFilter.actionsIterator(),
-                    mActionToFilter, "      Action: ");
+                    actionToFilter, "      Action: ");
         }
         if (numT != 0) {
             register_intent_filter(f, f.intentFilter.actionsIterator(),
-                    mTypedActionToFilter, "      TypedAction: ");
+                    typedActionToFilter, "      TypedAction: ");
         }
     }
 
@@ -113,17 +113,17 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
     public ArrayList<F> findFilters(IntentFilter matching) {
         if (matching.countDataSchemes() == 1) {
             
-            return collectFilters(mSchemeToFilter.get(matching.getDataScheme(0)), matching);
+            return collectFilters(schemeToFilter.get(matching.getDataScheme(0)), matching);
         } else if (matching.countDataTypes() != 0 && matching.countActions() == 1) {
             
-            return collectFilters(mTypedActionToFilter.get(matching.getAction(0)), matching);
+            return collectFilters(typedActionToFilter.get(matching.getAction(0)), matching);
         } else if (matching.countDataTypes() == 0 && matching.countDataSchemes() == 0
                 && matching.countActions() == 1) {
             
-            return collectFilters(mActionToFilter.get(matching.getAction(0)), matching);
+            return collectFilters(actionToFilter.get(matching.getAction(0)), matching);
         } else {
             ArrayList<F> res = null;
-            for (F cur : mFilters) {
+            for (F cur : filters) {
                 if (filterEquals(cur.intentFilter, matching)) {
                     if (res == null) {
                         res = new ArrayList<>();
@@ -137,7 +137,7 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
 
     public void removeFilter(F f) {
         removeFilterInternal(f);
-        mFilters.remove(f);
+        filters.remove(f);
     }
 
     void removeFilterInternal(F f) {
@@ -148,15 +148,15 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
         }
 
         int numS = unregister_intent_filter(f, f.intentFilter.schemesIterator(),
-                mSchemeToFilter, "      Scheme: ");
+                schemeToFilter, "      Scheme: ");
         int numT = unregister_mime_types(f, "      Type: ");
         if (numS == 0 && numT == 0) {
             unregister_intent_filter(f, f.intentFilter.actionsIterator(),
-                    mActionToFilter, "      Action: ");
+                    actionToFilter, "      Action: ");
         }
         if (numT != 0) {
             unregister_intent_filter(f, f.intentFilter.actionsIterator(),
-                    mTypedActionToFilter, "      TypedAction: ");
+                    typedActionToFilter, "      TypedAction: ");
         }
     }
 
@@ -227,38 +227,38 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
     }
 
     private class IteratorWrapper implements Iterator<F> {
-        private final Iterator<F> mI;
-        private F mCur;
+        private final Iterator<F> i;
+        private F cur;
 
         IteratorWrapper(Iterator<F> it) {
-            mI = it;
+            i = it;
         }
 
         public boolean hasNext() {
-            return mI.hasNext();
+            return i.hasNext();
         }
 
         public F next() {
-            return (mCur = mI.next());
+            return (cur = i.next());
         }
 
         public void remove() {
-            if (mCur != null) {
-                removeFilterInternal(mCur);
+            if (cur != null) {
+                removeFilterInternal(cur);
             }
-            mI.remove();
+            i.remove();
         }
 
     }
 
     
     public Iterator<F> filterIterator() {
-        return new IteratorWrapper(mFilters.iterator());
+        return new IteratorWrapper(filters.iterator());
     }
 
     
     public Set<F> filterSet() {
-        return Collections.unmodifiableSet(mFilters);
+        return Collections.unmodifiableSet(filters);
     }
 
     public List<R> queryIntentFromList(Intent intent, String resolvedType, boolean defaultOnly,
@@ -309,28 +309,28 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
                             || resolvedType.charAt(slashpos+1) != '*') {
                         
                         
-                        firstTypeCut = mTypeToFilter.get(resolvedType);
+                        firstTypeCut = typeToFilter.get(resolvedType);
                         if (debug) Slog.v(TAG, "First type cut: " + Arrays.toString(firstTypeCut));
-                        secondTypeCut = mWildTypeToFilter.get(baseType);
+                        secondTypeCut = wildTypeToFilter.get(baseType);
                         if (debug) Slog.v(TAG, "Second type cut: "
                                 + Arrays.toString(secondTypeCut));
                     } else {
                         
-                        firstTypeCut = mBaseTypeToFilter.get(baseType);
+                        firstTypeCut = baseTypeToFilter.get(baseType);
                         if (debug) Slog.v(TAG, "First type cut: " + Arrays.toString(firstTypeCut));
-                        secondTypeCut = mWildTypeToFilter.get(baseType);
+                        secondTypeCut = wildTypeToFilter.get(baseType);
                         if (debug) Slog.v(TAG, "Second type cut: "
                                 + Arrays.toString(secondTypeCut));
                     }
                     
                     
-                    thirdTypeCut = mWildTypeToFilter.get("*");
+                    thirdTypeCut = wildTypeToFilter.get("*");
                     if (debug) Slog.v(TAG, "Third type cut: " + Arrays.toString(thirdTypeCut));
                 } else if (intent.getAction() != null) {
                     
                     
                     
-                    firstTypeCut = mTypedActionToFilter.get(intent.getAction());
+                    firstTypeCut = typedActionToFilter.get(intent.getAction());
                     if (debug) Slog.v(TAG, "Typed Action list: " + Arrays.toString(firstTypeCut));
                 }
             }
@@ -340,7 +340,7 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
         
         
         if (scheme != null) {
-            schemeCut = mSchemeToFilter.get(scheme);
+            schemeCut = schemeToFilter.get(scheme);
             if (debug) Slog.v(TAG, "Scheme list: " + Arrays.toString(schemeCut));
         }
 
@@ -348,7 +348,7 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
         
         
         if (resolvedType == null && scheme == null && intent.getAction() != null) {
-            firstTypeCut = mActionToFilter.get(intent.getAction());
+            firstTypeCut = actionToFilter.get(intent.getAction());
             if (debug) Slog.v(TAG, "Action list: " + Arrays.toString(firstTypeCut));
         }
 
@@ -403,7 +403,7 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
 
     @SuppressWarnings("unchecked")
     protected void sortResults(List<R> results) {
-        Collections.sort(results, mResolvePrioritySorter);
+        Collections.sort(results, resolvePrioritySorter);
     }
 
     
@@ -464,12 +464,12 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
                 name = name + "/*";
             }
 
-            addFilter(mTypeToFilter, name, filter);
+            addFilter(typeToFilter, name, filter);
 
             if (slashpos > 0) {
-                addFilter(mBaseTypeToFilter, baseName, filter);
+                addFilter(baseTypeToFilter, baseName, filter);
             } else {
-                addFilter(mWildTypeToFilter, baseName, filter);
+                addFilter(wildTypeToFilter, baseName, filter);
             }
         }
 
@@ -495,12 +495,12 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
                 name = name + "/*";
             }
 
-            remove_all_objects(mTypeToFilter, name, filter);
+            remove_all_objects(typeToFilter, name, filter);
 
             if (slashpos > 0) {
-                remove_all_objects(mBaseTypeToFilter, baseName, filter);
+                remove_all_objects(baseTypeToFilter, baseName, filter);
             } else {
-                remove_all_objects(mWildTypeToFilter, baseName, filter);
+                remove_all_objects(wildTypeToFilter, baseName, filter);
             }
         }
         return num;
@@ -654,7 +654,7 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
 
     
     @SuppressWarnings("rawtypes")
-    private static final Comparator mResolvePrioritySorter = new Comparator() {
+    private static final Comparator resolvePrioritySorter = new Comparator() {
         public int compare(Object o1, Object o2) {
             final int q1 = ((IntentFilter) o1).getPriority();
             final int q2 = ((IntentFilter) o2).getPriority();
@@ -663,23 +663,23 @@ public abstract class IntentResolver<F extends SandboxPackage.IntentInfo, R exte
     };
 
     
-    private final HashSet<F> mFilters = new HashSet<>();
+    private final HashSet<F> filters = new HashSet<>();
 
     
-    private final ArrayMap<String, F[]> mTypeToFilter = new ArrayMap<String, F[]>();
+    private final ArrayMap<String, F[]> typeToFilter = new ArrayMap<String, F[]>();
 
     
-    private final ArrayMap<String, F[]> mBaseTypeToFilter = new ArrayMap<String, F[]>();
+    private final ArrayMap<String, F[]> baseTypeToFilter = new ArrayMap<String, F[]>();
 
     
-    private final ArrayMap<String, F[]> mWildTypeToFilter = new ArrayMap<String, F[]>();
+    private final ArrayMap<String, F[]> wildTypeToFilter = new ArrayMap<String, F[]>();
 
     
-    private final ArrayMap<String, F[]> mSchemeToFilter = new ArrayMap<String, F[]>();
+    private final ArrayMap<String, F[]> schemeToFilter = new ArrayMap<String, F[]>();
 
     
-    private final ArrayMap<String, F[]> mActionToFilter = new ArrayMap<String, F[]>();
+    private final ArrayMap<String, F[]> actionToFilter = new ArrayMap<String, F[]>();
 
     
-    private final ArrayMap<String, F[]> mTypedActionToFilter = new ArrayMap<String, F[]>();
+    private final ArrayMap<String, F[]> typedActionToFilter = new ArrayMap<String, F[]>();
 }

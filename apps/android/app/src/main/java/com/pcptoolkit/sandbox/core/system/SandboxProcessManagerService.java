@@ -13,6 +13,7 @@ import android.util.Log;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.AbstractMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -20,10 +21,11 @@ import java.util.Map;
 import java.util.Set;
 
 import com.pcptoolkit.sandbox.SandboxEngine;
-import com.pcptoolkit.sandbox.core.IBActivityThread;
+import com.pcptoolkit.sandbox.core.ISandboxActivityThread;
 import com.pcptoolkit.sandbox.core.env.SandboxEnvironment;
 import com.pcptoolkit.sandbox.core.system.notification.SandboxNotificationManagerService;
 import com.pcptoolkit.sandbox.core.system.pm.SandboxPackageManagerService;
+import com.pcptoolkit.sandbox.core.system.pm.SandboxPackageSettings;
 import com.pcptoolkit.sandbox.core.system.am.SandboxActivityManagerService;
 import com.pcptoolkit.sandbox.core.system.user.SandboxUserHandle;
 import com.pcptoolkit.sandbox.entity.AppConfig;
@@ -38,23 +40,40 @@ import com.pcptoolkit.sandbox.utils.provider.ProviderCall;
 public class SandboxProcessManagerService implements ISystemService {
     public static final String TAG = "BProcessManager";
 
-    public static SandboxProcessManagerService sBProcessManagerService = new SandboxProcessManagerService();
-    private final Map<Integer, Map<String, ProcessRecord>> mProcessMap = new HashMap<>();
-    private final List<ProcessRecord> mPidsSelfLocked = new ArrayList<>();
-    private final Object mProcessLock = new Object();
+    public static SandboxProcessManagerService instance = new SandboxProcessManagerService();
+    private final Map<Integer, Map<String, ProcessRecord>> processMap = new HashMap<>();
+    private final List<ProcessRecord> pidsSelfLocked = new ArrayList<>();
+    // Slot reservations survive cancellation until the initializer/kill has finished.
+    private final Map<Integer, ProcessRecord> initializingSlots = new HashMap<>();
+    private final Set<Integer> retiringSlots = new HashSet<>();
+    private final Object processLock = new Object();
+    private final Object speedDispatchLock = new Object();
 
     public static SandboxProcessManagerService get() {
-        return sBProcessManagerService;
+        return instance;
     }
 
     public void setGameSpeed(float speed) {
-        synchronized (mProcessLock) {
-            for (ProcessRecord record : mPidsSelfLocked) {
-                if (record.bActivityThread == null) {
-                    continue;
+        // Serialize speed updates without holding the process registry lock over IPC.
+        synchronized (speedDispatchLock) {
+            List<Map.Entry<ProcessRecord, ISandboxActivityThread>> targets = new ArrayList<>();
+            synchronized (processLock) {
+                for (ProcessRecord record : pidsSelfLocked) {
+                    if (record.bActivityThread != null) {
+                        targets.add(new AbstractMap.SimpleImmutableEntry<>(record, record.bActivityThread));
+                    }
+                }
+            }
+            for (Map.Entry<ProcessRecord, ISandboxActivityThread> target : targets) {
+                ProcessRecord record = target.getKey();
+                ISandboxActivityThread thread = target.getValue();
+                synchronized (processLock) {
+                    if (!isCurrentLiveProcessLocked(record) || record.bActivityThread != thread) {
+                        continue;
+                    }
                 }
                 try {
-                    record.bActivityThread.setGameSpeed(speed);
+                    thread.setGameSpeed(speed);
                 } catch (RemoteException e) {
                     Slog.w(TAG, "Unable to set speed for " + record.processName, e);
                 }
@@ -67,58 +86,134 @@ public class SandboxProcessManagerService implements ISystemService {
             Slog.w(TAG, "Ignoring invalid proxy process slot: " + bpid);
             return null;
         }
-        ApplicationInfo info = SandboxPackageManagerService.get().getApplicationInfo(packageName, 0, userId);
+        SandboxPackageManagerService pm = SandboxPackageManagerService.get();
+        if (pm.isPackageMutating(packageName)) return null;
+        SandboxPackageSettings packageVersion = pm.getSandboxPackageSetting(packageName);
+        ApplicationInfo info = pm.getApplicationInfo(packageName, 0, userId);
         if (info == null)
             return null;
-        ProcessRecord app;
-        int buid = SandboxUserHandle.getUid(userId, SandboxPackageManagerService.get().getAppId(packageName));
-        synchronized (mProcessLock) {
-            Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
-
-            if (bProcess == null) {
-                bProcess = new HashMap<>();
-                mProcessMap.put(buid, bProcess);
-            }
-            if (bpid == -1) {
-                app = bProcess.get(processName);
-                if (app != null) {
-                    if (isCurrentLiveProcessLocked(app)) {
-                        return app;
-                    }
-                    detachProcessLocked(app);
+        final int appId = pm.getAppId(packageName);
+        final int buid = SandboxUserHandle.getUid(userId, appId);
+        final int callingBuid = getSandboxUidByPidOrPackageName(callingPid, packageName);
+        final ProcessRecord app;
+        final boolean joinPending;
+        synchronized (processLock) {
+            // A replacement may have completed between reading ApplicationInfo and reserving a slot.
+            if (pm.isPackageMutating(packageName)
+                    || pm.getSandboxPackageSetting(packageName) != packageVersion) return null;
+            ProcessRecord pending = null;
+            for (ProcessRecord candidate : initializingSlots.values()) {
+                if (processKey(candidate) == buid && processName.equals(candidate.processName)) {
+                    pending = candidate;
+                    break;
                 }
-                bpid = getUsingBPidL();
-                Slog.d(TAG, "init bUid = " + buid + ", bPid = " + bpid);
             }
-            if (bpid == -1) {
-                throw new RuntimeException("No processes available");
-            }
-            ProcessRecord sameName = bProcess.get(processName);
-            if (sameName != null) {
-                detachProcessLocked(sameName);
-            }
-            ProcessRecord sameSlot = findRecordByBpidLocked(bpid);
-            if (sameSlot != null) {
-                detachProcessLocked(sameSlot);
-            }
-            app = new ProcessRecord(info, processName);
-            app.uid = Process.myUid();
-            app.bpid = bpid;
-            app.buid = SandboxPackageManagerService.get().getAppId(packageName);
-            app.callingBUid = getSandboxUidByPidOrPackageName(callingPid, packageName);
-            app.userId = userId;
-
-            bProcess.put(processName, app);
-            mPidsSelfLocked.add(app);
-            mProcessMap.put(buid, bProcess);
-            if (!initAppProcessL(app)) {
-                detachProcessLocked(app);
-                app = null;
+            joinPending = pending != null;
+            if (joinPending) {
+                app = pending;
+                if (isCurrentLiveProcessLocked(app)) return app;
+                if (app.dead) return null;
             } else {
-                app.pid = getPid(SandboxEngine.getContext(), ProxyManifest.getProcessName(app.bpid));
+                Map<String, ProcessRecord> byName = processMap.get(buid);
+                ProcessRecord previous = byName == null ? null : byName.get(processName);
+                if (previous != null) {
+                    if (isCurrentLiveProcessLocked(previous)) return previous;
+                    detachProcessLocked(previous);
+                }
+                if (bpid == -1) {
+                    Set<Integer> occupied = getOccupiedSlots();
+                    for (int i = 0; i < ProxyManifest.FREE_COUNT; i++) {
+                        if (!occupied.contains(i) && isSlotAvailableLocked(i)) {
+                            bpid = i;
+                            break;
+                        }
+                    }
+                }
+                if (bpid < 0 || !isSlotAvailableLocked(bpid)) {
+                    Slog.w(TAG, "No available proxy process slot");
+                    return null;
+                }
+                app = new ProcessRecord(info, processName);
+                app.uid = Process.myUid();
+                app.bpid = bpid;
+                app.buid = appId;
+                app.callingBUid = callingBuid;
+                app.userId = userId;
+                processMap.computeIfAbsent(buid, key -> new HashMap<>()).put(processName, app);
+                pidsSelfLocked.add(app);
+                initializingSlots.put(bpid, app);
             }
         }
-        return app;
+        if (joinPending) {
+            // An initializing process can synchronously call back into this service.
+            // It must never block on the Provider call that launched itself.
+            if (callingPid > 0 && callingPid == getPid(SandboxEngine.getContext(),
+                    ProxyManifest.getProcessName(app.bpid))) return null;
+            try {
+                if (!app.initializationComplete.await(2, java.util.concurrent.TimeUnit.SECONDS)) return null;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+            return isCurrentLiveProcess(app) ? app : null;
+        }
+
+        boolean committed = false;
+        IBinder client = null;
+        int pid = -1;
+        try {
+            Bundle request = new Bundle();
+            request.putParcelable(AppConfig.KEY, app.getClientConfig());
+            Bundle reply = ProviderCall.callSafely(app.getProviderAuthority(), "_Black_|_init_process_", null, request);
+            client = reply == null ? null : BundleCompat.getBinder(reply, "_Black_|_client_");
+            if (client == null || !client.isBinderAlive()) return null;
+            pid = getPid(SandboxEngine.getContext(), ProxyManifest.getProcessName(app.bpid));
+            ISandboxActivityThread thread = ISandboxActivityThread.Stub.asInterface(client);
+            if (thread == null) return null;
+            android.os.IInterface applicationThread = ApplicationThreadCompat.asInterface(thread.getActivityThread());
+            synchronized (processLock) {
+                if (!isCurrentRegisteredLocked(app) || app.dead || !client.isBinderAlive()) return null;
+                IBinder.DeathRecipient recipient = () -> onProcessDie(app);
+                client.linkToDeath(recipient, 0);
+                app.clientBinder = client;
+                app.deathRecipient = recipient;
+                app.bActivityThread = thread;
+                app.appThread = applicationThread;
+                app.pid = pid;
+                if (!client.isBinderAlive()) return null;
+                createProc(app);
+                app.attached = true;
+                committed = true;
+                return app;
+            }
+        } catch (Exception e) {
+            Slog.w(TAG, "Unable to initialize proxy process " + processName, e);
+            return null;
+        } finally {
+            try {
+                if (!committed) {
+                    synchronized (processLock) {
+                        detachProcessLocked(app);
+                    }
+                    // Only terminate a client that actually replied for this reserved slot.
+                    if (client != null && client.isBinderAlive() && pid > 0
+                            && pid == getPid(SandboxEngine.getContext(), ProxyManifest.getProcessName(app.bpid))) {
+                        app.pid = pid;
+                        app.kill();
+                    }
+                }
+            } finally {
+                synchronized (processLock) {
+                    initializingSlots.remove(app.bpid);
+                }
+                app.initializationComplete.countDown();
+            }
+        }
+    }
+
+    private boolean isSlotAvailableLocked(int slot) {
+        return !initializingSlots.containsKey(slot) && !retiringSlots.contains(slot)
+                && findRecordByBpidLocked(slot) == null;
     }
 
     private int processKey(ProcessRecord record) {
@@ -127,7 +222,7 @@ public class SandboxProcessManagerService implements ISystemService {
 
     private boolean isCurrentRegisteredLocked(ProcessRecord record) {
         if (record == null) return false;
-        Map<String, ProcessRecord> byName = mProcessMap.get(processKey(record));
+        Map<String, ProcessRecord> byName = processMap.get(processKey(record));
         return byName != null && byName.get(record.processName) == record;
     }
 
@@ -135,7 +230,7 @@ public class SandboxProcessManagerService implements ISystemService {
         if (record == null || record.dead || !record.attached || !isCurrentRegisteredLocked(record)) {
             return false;
         }
-        IBActivityThread thread = record.bActivityThread;
+        ISandboxActivityThread thread = record.bActivityThread;
         if (thread == null) return false;
         try {
             IBinder binder = thread.asBinder();
@@ -147,16 +242,16 @@ public class SandboxProcessManagerService implements ISystemService {
 
     /** 当前注册实例、初始化完成且 client Binder 仍存活。 */
     public boolean isCurrentLiveProcess(ProcessRecord record) {
-        synchronized (mProcessLock) {
+        synchronized (processLock) {
             return isCurrentLiveProcessLocked(record);
         }
     }
 
     /** 指定虚拟包/用户是否仍有当前有效的 app client。 */
     public boolean hasLivePackageProcess(String packageName, int userId) {
-        synchronized (mProcessLock) {
+        synchronized (processLock) {
             int buid = SandboxUserHandle.getUid(userId, SandboxPackageManagerService.get().getAppId(packageName));
-            Map<String, ProcessRecord> byName = mProcessMap.get(buid);
+            Map<String, ProcessRecord> byName = processMap.get(buid);
             if (byName == null) return false;
             for (ProcessRecord record : byName.values()) {
                 if (isCurrentLiveProcessLocked(record)) return true;
@@ -166,21 +261,21 @@ public class SandboxProcessManagerService implements ISystemService {
     }
 
     private ProcessRecord findRecordByBpidLocked(int bpid) {
-        for (ProcessRecord record : mPidsSelfLocked) {
+        for (ProcessRecord record : pidsSelfLocked) {
             if (record.bpid == bpid && !record.dead) return record;
         }
         return null;
     }
 
     private boolean hasLiveRecordUsingBpidLocked(int bpid) {
-        for (ProcessRecord record : mPidsSelfLocked) {
+        for (ProcessRecord record : pidsSelfLocked) {
             if (record.bpid == bpid && isCurrentLiveProcessLocked(record)) return true;
         }
         return false;
     }
 
     private boolean hasLiveRecordForPackageLocked(String packageName, int userId) {
-        for (ProcessRecord record : mPidsSelfLocked) {
+        for (ProcessRecord record : pidsSelfLocked) {
             if (record.userId == userId
                     && record.getPackageName().equals(packageName)
                     && isCurrentLiveProcessLocked(record)) {
@@ -198,12 +293,12 @@ public class SandboxProcessManagerService implements ISystemService {
         if (record == null) return false;
         boolean wasCurrent = isCurrentRegisteredLocked(record);
         int key = processKey(record);
-        Map<String, ProcessRecord> byName = mProcessMap.get(key);
+        Map<String, ProcessRecord> byName = processMap.get(key);
         if (byName != null && byName.get(record.processName) == record) {
             byName.remove(record.processName);
-            if (byName.isEmpty()) mProcessMap.remove(key);
+            if (byName.isEmpty()) processMap.remove(key);
         }
-        mPidsSelfLocked.remove(record);
+        pidsSelfLocked.remove(record);
         IBinder client = record.clientBinder;
         IBinder.DeathRecipient recipient = record.deathRecipient;
         record.clientBinder = null;
@@ -218,37 +313,26 @@ public class SandboxProcessManagerService implements ISystemService {
         record.attached = false;
         record.bActivityThread = null;
         record.appThread = null;
-        record.initLock.open();
         return wasCurrent;
     }
 
-    private int getUsingBPidL() {
+    private Set<Integer> getOccupiedSlots() {
         ActivityManager manager = (ActivityManager) SandboxEngine.getContext().getSystemService(Context.ACTIVITY_SERVICE);
-        List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = manager.getRunningAppProcesses();
-        Set<Integer> usingPs = new HashSet<>();
-        for (ActivityManager.RunningAppProcessInfo runningAppProcess : runningAppProcesses) {
-            int i = parseBPid(runningAppProcess.processName);
-            usingPs.add(i);
+        List<ActivityManager.RunningAppProcessInfo> running = manager.getRunningAppProcesses();
+        if (running == null) throw new IllegalStateException("Cannot query proxy processes");
+        Set<Integer> occupied = new HashSet<>();
+        for (ActivityManager.RunningAppProcessInfo process : running) {
+            int slot = parseBPid(process.processName);
+            if (slot >= 0) occupied.add(slot);
         }
-        for (int i = 0; i < ProxyManifest.FREE_COUNT; i++) {
-            if (usingPs.contains(i)) {
-                continue;
-            }
-            return i;
-        }
-        return -1;
+        return occupied;
     }
 
     public void restartAppProcess(String packageName, String processName, int userId) {
-        synchronized (mProcessLock) {
-            int callingUid = Binder.getCallingUid();
-            int callingPid = Binder.getCallingPid();
-            ProcessRecord app = findProcessByPid(callingPid);;
-            if (app == null) {
-                String stubProcessName = getProcessName(SandboxEngine.getContext(), callingPid);
-                int bpid = parseBPid(stubProcessName);
-                startProcessLocked(packageName, processName, userId, bpid, callingPid);
-            }
+        int callingPid = Binder.getCallingPid();
+        if (findProcessByPid(callingPid) == null) {
+            int slot = parseBPid(getProcessName(SandboxEngine.getContext(), callingPid));
+            if (slot >= 0) startProcessLocked(packageName, processName, userId, slot, callingPid);
         }
     }
 
@@ -269,88 +353,36 @@ public class SandboxProcessManagerService implements ISystemService {
         return -1;
     }
 
-    private boolean initAppProcessL(ProcessRecord record) {
-        Log.d(TAG, "initProcess: " + record.processName);
-        AppConfig appConfig = record.getClientConfig();
-        Bundle bundle = new Bundle();
-        bundle.putParcelable(AppConfig.KEY, appConfig);
-        Bundle init = ProviderCall.callSafely(record.getProviderAuthority(), "_Black_|_init_process_", null, bundle);
-        IBinder appThread = BundleCompat.getBinder(init, "_Black_|_client_");
-        if (appThread == null || !appThread.isBinderAlive()) {
-            return false;
-        }
-        if (!attachClientL(record, appThread)) {
-            return false;
-        }
-
-        createProc(record);
-        return true;
-    }
-
-    private boolean attachClientL(final ProcessRecord app, final IBinder appThread) {
-        IBActivityThread activityThread = IBActivityThread.Stub.asInterface(appThread);
-        if (activityThread == null) {
-            return false;
-        }
-        IBinder.DeathRecipient recipient = new IBinder.DeathRecipient() {
-            @Override
-            public void binderDied() {
-                Log.d(TAG, "App Died: " + app.processName);
-                onProcessDie(app);
-            }
-        };
-        try {
-            appThread.linkToDeath(recipient, 0);
-        } catch (RemoteException e) {
-            Slog.w(TAG, "Unable to link death for " + app.processName, e);
-            return false;
-        }
-        app.clientBinder = appThread;
-        app.deathRecipient = recipient;
-        app.bActivityThread = activityThread;
-        try {
-            app.appThread = ApplicationThreadCompat.asInterface(activityThread.getActivityThread());
-        } catch (RemoteException e) {
-            e.printStackTrace();
-            try {
-                appThread.unlinkToDeath(recipient, 0);
-            } catch (Throwable ignored) {
-            }
-            app.clientBinder = null;
-            app.deathRecipient = null;
-            app.bActivityThread = null;
-            return false;
-        }
-        app.attached = true;
-        app.dead = false;
-        app.initLock.open();
-        return true;
-    }
-
     public void onProcessDie(ProcessRecord record) {
         if (record == null) return;
         boolean cleanupPackage;
-        boolean cleanupProc;
-        synchronized (mProcessLock) {
-            detachProcessLocked(record);
+        synchronized (processLock) {
+            if (!detachProcessLocked(record)) return;
             cleanupPackage = !hasLiveRecordForPackageLocked(record.getPackageName(), record.userId);
-            cleanupProc = !hasLiveRecordUsingBpidLocked(record.bpid);
+            // Keep filesystem cleanup ordered with slot reservation and creation.
+            if (!hasLiveRecordUsingBpidLocked(record.bpid)) removeProc(record);
         }
-        if (cleanupProc) {
-            removeProc(record);
+        finishProcessRemoval(record, cleanupPackage);
+    }
+
+    private void finishProcessRemoval(ProcessRecord record, boolean cleanupPackage) {
+        try {
+            if (cleanupPackage) {
+                SandboxNotificationManagerService.get().deletePackageNotification(record.getPackageName(), record.userId);
+            }
+        } catch (RuntimeException error) {
+            Slog.w(TAG, "Notification cleanup failed", error);
+        } finally {
+            // All lifecycle callbacks are invoked after releasing the registry lock.
+            SandboxActivityManagerService.get().onVirtualProcessDied(record);
         }
-        if (cleanupPackage) {
-            SandboxNotificationManagerService.get().deletePackageNotification(record.getPackageName(), record.userId);
-        }
-        // 释放 process lock 后再进入 stack 锁，保持 stack -> process 的单向锁序。
-        SandboxActivityManagerService.get().onVirtualProcessDied(record);
     }
 
     public ProcessRecord findProcessRecord(String packageName, String processName, int userId) {
-        synchronized (mProcessLock) {
+        synchronized (processLock) {
             int appId = SandboxPackageManagerService.get().getAppId(packageName);
             int buid = SandboxUserHandle.getUid(userId, appId);
-            Map<String, ProcessRecord> processRecordMap = mProcessMap.get(buid);
+            Map<String, ProcessRecord> processRecordMap = processMap.get(buid);
             if (processRecordMap == null)
                 return null;
             ProcessRecord record = processRecordMap.get(processName);
@@ -360,28 +392,89 @@ public class SandboxProcessManagerService implements ISystemService {
 
     public void killAllByPackageName(String packageName) {
         List<ProcessRecord> dead = new ArrayList<>();
-        synchronized (mProcessLock) {
+        synchronized (processLock) {
             int appId = SandboxPackageManagerService.get().getAppId(packageName);
-            List<ProcessRecord> snapshot = new ArrayList<>(mPidsSelfLocked);
+            List<ProcessRecord> snapshot = new ArrayList<>(pidsSelfLocked);
             for (ProcessRecord processRecord : snapshot) {
                 int appId1 = SandboxUserHandle.getAppId(processRecord.buid);
                 if (appId == appId1) {
-                    if (detachProcessLocked(processRecord)) dead.add(processRecord);
+                    if (detachProcessLocked(processRecord)) {
+                        retiringSlots.add(processRecord.bpid);
+                        dead.add(processRecord);
+                    }
                 }
             }
         }
         notifyKilled(dead);
     }
 
+    /**
+     * Host cold-launch recovery: retire only the old, currently registered
+     * client processes of this package/user. Never kill an unverified PID.
+     * The activity stack lock is held by the caller, not the process lock.
+     */
+    public boolean retirePackageForColdLaunch(String packageName, int userId) {
+        List<ProcessRecord> targets = new ArrayList<>();
+        List<IBinder> clients = new ArrayList<>();
+        synchronized (processLock) {
+            for (ProcessRecord record : initializingSlots.values()) {
+                if (record.userId == userId && packageName.equals(record.getPackageName())
+                        && !record.attached && !record.dead) return false;
+            }
+            for (ProcessRecord record : pidsSelfLocked) {
+                if (record.userId != userId || !packageName.equals(record.getPackageName())
+                        || !isCurrentLiveProcessLocked(record)) continue;
+                if (record.pid <= 0 || record.pid != getPid(SandboxEngine.getContext(),
+                        ProxyManifest.getProcessName(record.bpid))) {
+                    Slog.w(TAG, "Cannot verify previous process PID for " + packageName);
+                    return false;
+                }
+                targets.add(record);
+                clients.add(record.clientBinder);
+            }
+            for (ProcessRecord record : targets) {
+                retiringSlots.add(record.bpid);
+                Slog.d(TAG, "Retiring taskless process " + record.processName + " pid=" + record.pid);
+                record.kill();
+            }
+        }
+        try {
+            // killProcess is asynchronous. Wait for Binder death, not for the
+            // death callback (which also needs the caller's activity stack lock).
+            long deadline = android.os.SystemClock.elapsedRealtime() + 1000L;
+            for (int i = 0; i < targets.size(); i++) {
+                IBinder client = clients.get(i);
+                while (client != null && client.isBinderAlive()) {
+                    if (android.os.SystemClock.elapsedRealtime() >= deadline) return false;
+                    try {
+                        Thread.sleep(20);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return false;
+                    }
+                }
+                onProcessDie(targets.get(i));
+            }
+            return !hasLivePackageProcess(packageName, userId);
+        } finally {
+            synchronized (processLock) {
+                for (ProcessRecord record : targets) retiringSlots.remove(record.bpid);
+            }
+        }
+    }
+
     public void killPackageAsUser(String packageName, int userId) {
         List<ProcessRecord> dead = new ArrayList<>();
-        synchronized (mProcessLock) {
+        synchronized (processLock) {
             int buid = SandboxUserHandle.getUid(userId, SandboxPackageManagerService.get().getAppId(packageName));
-            Map<String, ProcessRecord> process = mProcessMap.get(buid);
+            Map<String, ProcessRecord> process = processMap.get(buid);
             if (process == null)
                 return;
             for (ProcessRecord value : new ArrayList<>(process.values())) {
-                if (detachProcessLocked(value)) dead.add(value);
+                if (detachProcessLocked(value)) {
+                    retiringSlots.add(value.bpid);
+                    dead.add(value);
+                }
             }
         }
         notifyKilled(dead);
@@ -389,15 +482,28 @@ public class SandboxProcessManagerService implements ISystemService {
 
     private void notifyKilled(List<ProcessRecord> dead) {
         for (ProcessRecord record : dead) {
-            record.kill();
-            SandboxActivityManagerService.get().onVirtualProcessDied(record);
+            try {
+                record.kill();
+                synchronized (processLock) {
+                    removeProc(record);
+                }
+                boolean cleanupPackage;
+                synchronized (processLock) {
+                    cleanupPackage = !hasLiveRecordForPackageLocked(record.getPackageName(), record.userId);
+                }
+                finishProcessRemoval(record, cleanupPackage);
+            } finally {
+                synchronized (processLock) {
+                    retiringSlots.remove(record.bpid);
+                }
+            }
         }
     }
 
     public List<ProcessRecord> getPackageProcessAsUser(String packageName, int userId) {
-        synchronized (mProcessLock) {
+        synchronized (processLock) {
             int buid = SandboxUserHandle.getUid(userId, SandboxPackageManagerService.get().getAppId(packageName));
-            Map<String, ProcessRecord> process = mProcessMap.get(buid);
+            Map<String, ProcessRecord> process = processMap.get(buid);
             if (process == null)
                 return new ArrayList<>();
             List<ProcessRecord> live = new ArrayList<>();
@@ -425,9 +531,9 @@ public class SandboxProcessManagerService implements ISystemService {
     }
 
     public ProcessRecord findProcessByPid(int pid) {
-        synchronized (mProcessLock) {
-            for (ProcessRecord processRecord : mPidsSelfLocked) {
-                if (processRecord.pid == pid)
+        synchronized (processLock) {
+            for (ProcessRecord processRecord : pidsSelfLocked) {
+                if (pid > 0 && processRecord.pid == pid && isCurrentLiveProcessLocked(processRecord))
                     return processRecord;
             }
             return null;

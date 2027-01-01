@@ -31,47 +31,47 @@ namespace pcp::script {
 
 Value Value::number(double value) {
     Value result;
-    result.kind_ = Kind::Number;
-    result.number_ = value;
+    result.valueKind = Kind::NUMBER;
+    result.numberValue = value;
     return result;
 }
 
 Value Value::boolean(bool value) {
     Value result;
-    result.kind_ = Kind::Bool;
-    result.boolean_ = value;
+    result.valueKind = Kind::BOOL;
+    result.booleanValue = value;
     return result;
 }
 
 Value Value::string(std::string value) {
     Value result;
-    result.kind_ = Kind::String;
-    result.text_ = std::move(value);
+    result.valueKind = Kind::STRING;
+    result.stringValue = std::move(value);
     return result;
 }
 
 Value Value::image(std::string name, std::string templateText) {
     Value result;
-    result.kind_ = Kind::Image;
-    result.imageName_ = std::move(name);
-    result.templateText_ = std::move(templateText);
+    result.valueKind = Kind::IMAGE;
+    result.imageKey = std::move(name);
+    result.encodedTemplate = std::move(templateText);
     return result;
 }
 
 Value Value::array(std::vector<Value> items) {
     Value result;
-    result.kind_ = Kind::Array;
-    result.items_ = std::make_shared<const std::vector<Value>>(std::move(items));
+    result.valueKind = Kind::ARRAY;
+    result.arrayItems = std::make_shared<const std::vector<Value>>(std::move(items));
     return result;
 }
 
 bool truthy(const Value& value) {
     switch (value.kind()) {
-        case Value::Kind::Bool: return value.boolean();
-        case Value::Kind::Number: return value.number() != 0.0;
-        case Value::Kind::String: return !value.string().empty();
-        case Value::Kind::Array: return !value.items().empty();
-        case Value::Kind::Image: return true;
+        case Value::Kind::BOOL: return value.boolean();
+        case Value::Kind::NUMBER: return value.number() != 0.0;
+        case Value::Kind::STRING: return !value.string().empty();
+        case Value::Kind::ARRAY: return !value.items().empty();
+        case Value::Kind::IMAGE: return true;
     }
     return false;
 }
@@ -117,11 +117,11 @@ std::string escape(const std::string& text) {
 
 std::string displayText(const Value& value) {
     switch (value.kind()) {
-        case Value::Kind::Bool: return value.boolean() ? "true" : "false";
-        case Value::Kind::Number: return formatNumber(value.number());
-        case Value::Kind::String: return value.string();
-        case Value::Kind::Image: return "&" + value.imageName();
-        case Value::Kind::Array: {
+        case Value::Kind::BOOL: return value.boolean() ? "true" : "false";
+        case Value::Kind::NUMBER: return formatNumber(value.number());
+        case Value::Kind::STRING: return value.string();
+        case Value::Kind::IMAGE: return "&" + value.imageName();
+        case Value::Kind::ARRAY: {
             std::string result = "[";
             const auto& items = value.items();
             for (size_t i = 0; i < items.size(); ++i) {
@@ -136,8 +136,8 @@ std::string displayText(const Value& value) {
 }
 
 std::string debugText(const Value& value) {
-    if (value.kind() == Value::Kind::String) return "\"" + escape(value.string()) + "\"";
-    if (value.kind() == Value::Kind::Array) {
+    if (value.kind() == Value::Kind::STRING) return "\"" + escape(value.string()) + "\"";
+    if (value.kind() == Value::Kind::ARRAY) {
         std::string result = "[";
         const auto& items = value.items();
         for (size_t i = 0; i < items.size(); ++i) {
@@ -153,11 +153,11 @@ std::string debugText(const Value& value) {
 bool operator==(const Value& left, const Value& right) {
     if (left.kind() != right.kind()) return false;
     switch (left.kind()) {
-        case Value::Kind::Bool: return left.boolean() == right.boolean();
-        case Value::Kind::Number: return left.number() == right.number();
-        case Value::Kind::String: return left.string() == right.string();
-        case Value::Kind::Image: return left.templateText() == right.templateText();
-        case Value::Kind::Array: return left.items() == right.items();
+        case Value::Kind::BOOL: return left.boolean() == right.boolean();
+        case Value::Kind::NUMBER: return left.number() == right.number();
+        case Value::Kind::STRING: return left.string() == right.string();
+        case Value::Kind::IMAGE: return left.templateText() == right.templateText();
+        case Value::Kind::ARRAY: return left.items() == right.items();
     }
     return false;
 }

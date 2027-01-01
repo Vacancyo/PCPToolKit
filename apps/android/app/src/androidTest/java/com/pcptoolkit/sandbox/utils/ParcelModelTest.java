@@ -7,8 +7,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.pcptoolkit.sandbox.core.system.accounts.SandboxUserAccounts;
 import com.pcptoolkit.sandbox.core.system.pm.SandboxPackage;
 import com.pcptoolkit.sandbox.core.system.pm.SandboxPackageUserState;
-import com.pcptoolkit.sandbox.entity.location.SandboxLocation;
-import com.pcptoolkit.sandbox.entity.location.SandboxLocationConfig;
 import com.pcptoolkit.sandbox.entity.pm.InstallOption;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -86,41 +84,4 @@ public class ParcelModelTest {
         }
     }
 
-    @Test public void readsCurrentLocationMapAndPreservesFieldOrder() {
-        Parcel payload = Parcel.obtain();
-        Parcel parcel = Parcel.obtain();
-        Parcel fields = Parcel.obtain();
-        try {
-            payload.writeDouble(12);
-            payload.writeDouble(34);
-            payload.writeDouble(56);
-            payload.writeFloat(7);
-            payload.writeFloat(8);
-            payload.writeFloat(9);
-            payload.setDataPosition(0);
-            SandboxLocationConfig original = new SandboxLocationConfig();
-            original.pattern = 2;
-            original.location = SandboxLocation.CREATOR.createFromParcel(payload);
-            HashMap<String, SandboxLocationConfig> map = new HashMap<>();
-            map.put("pcp.fixture", original);
-            parcel.writeMap(map);
-            parcel.setDataPosition(0);
-            HashMap<String, SandboxLocationConfig> decoded =
-                    parcel.readHashMap(SandboxLocationConfig.class.getClassLoader());
-            SandboxLocationConfig config = decoded.get("pcp.fixture");
-            assertEquals(2, config.pattern);
-            config.location.writeToParcel(fields, 0);
-            fields.setDataPosition(0);
-            assertEquals(12, fields.readDouble(), 0.0);
-            assertEquals(34, fields.readDouble(), 0.0);
-            assertEquals(56, fields.readDouble(), 0.0);
-            assertEquals(7, fields.readFloat(), 0.0f);
-            assertEquals(8, fields.readFloat(), 0.0f);
-            assertEquals(9, fields.readFloat(), 0.0f);
-        } finally {
-            payload.recycle();
-            parcel.recycle();
-            fields.recycle();
-        }
-    }
 }

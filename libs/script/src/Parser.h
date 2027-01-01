@@ -47,8 +47,8 @@ public:
     Program parse();
 
 private:
-    std::vector<Token> tokens_;
-    size_t current_ = 0;
+    std::vector<Token> tokenList;
+    size_t currentToken = 0;
 
     /**
      * @brief 解析一条语句。
@@ -204,7 +204,7 @@ private:
      * @brief 查看下一个词法单元。
      * @return 下一个词法单元。
      */
-    const Token& peekNext() const { return tokens_[std::min(current_ + 1, tokens_.size() - 1)]; }
+    const Token& peekNext() const { return tokenList[std::min(currentToken + 1, tokenList.size() - 1)]; }
 
     /**
      * @brief 查看当前词法单元。

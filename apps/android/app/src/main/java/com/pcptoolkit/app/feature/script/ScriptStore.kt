@@ -22,14 +22,16 @@ package com.pcptoolkit.app.feature.script
 
 import android.content.Context
 import android.net.Uri
-import android.system.Os
+import com.pcptoolkit.app.core.file.FileProperties
 import com.pcptoolkit.app.core.file.addZipFile
 import com.pcptoolkit.app.core.file.availableName
-import com.pcptoolkit.app.core.file.copyFile
+import com.pcptoolkit.app.core.file.copyShareFile
 import com.pcptoolkit.app.core.file.copyStream
-import com.pcptoolkit.app.core.file.formatUnixPermissions
 import com.pcptoolkit.app.core.file.isContained
+import com.pcptoolkit.app.core.file.prepareShareDirectory
 import com.pcptoolkit.app.core.file.queryDisplayName
+import com.pcptoolkit.app.core.file.readFileProperties
+import com.pcptoolkit.app.core.file.withExportOutput
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipOutputStream
@@ -45,24 +47,11 @@ data class ScriptEntry(
 )
 
 /**
- * @brief 脚本文件属性。
- */
-data class ScriptProperties(
-    val name: String,
-    val size: Long,
-    val lastModified: Long,
-    val permissions: String,
-    val owner: String,
-    val group: String
-)
-
-/**
  * @brief 管理 PCP 外部脚本目录和脚本文件。
  */
 object ScriptStore {
     const val EXTENSION = ".pcs"
     private const val PRESET_DIR = "scripts"
-    private const val BUFFER_SIZE = 1024 * 1024
 
     /**
      * @brief 获取或创建 PCP 外部脚本目录。
@@ -109,7 +98,7 @@ object ScriptStore {
         try {
             input.use { sourceStream ->
                 target.outputStream().use { destination ->
-                    copyStream(sourceStream, destination, BUFFER_SIZE)
+                    copyStream(sourceStream, destination)
                 }
             }
         } catch (error: Throwable) {
@@ -134,7 +123,7 @@ object ScriptStore {
         try {
             context.assets.open("$PRESET_DIR/$presetName").use { source ->
                 target.outputStream().use { destination ->
-                    copyStream(source, destination, BUFFER_SIZE)
+                    copyStream(source, destination)
                 }
             }
         } catch (error: Throwable) {
@@ -206,11 +195,9 @@ object ScriptStore {
     fun exportToUri(context: Context, entry: ScriptEntry, target: Uri) {
         val source = resolve(context, entry)
         require(source.isFile) { "not_a_file" }
-        val output = context.contentResolver.openOutputStream(target, "w")
-            ?: throw IOException("Cannot open export target")
-        output.use { destination ->
+        withExportOutput(context, target) { destination ->
             source.inputStream().use { input ->
-                copyStream(input, destination, BUFFER_SIZE)
+                copyStream(input, destination)
             }
         }
     }
@@ -228,14 +215,12 @@ object ScriptStore {
             exportToUri(context, entries.first(), target)
             return
         }
-        val output = context.contentResolver.openOutputStream(target, "w")
-            ?: throw IOException("Cannot open export target")
-        output.use { destination ->
+        withExportOutput(context, target) { destination ->
             ZipOutputStream(destination).use { zip ->
                 entries.forEach { entry ->
                     val source = resolve(context, entry)
                     require(source.isFile) { "not_a_file" }
-                    zip.addZipFile(entry.name, source, BUFFER_SIZE)
+                    zip.addZipFile(entry.name, source)
                 }
             }
         }
@@ -246,14 +231,9 @@ object ScriptStore {
      */
     fun prepareShareFiles(context: Context, entries: List<ScriptEntry>): List<File> {
         require(entries.isNotEmpty()) { "empty_selection" }
-        val shareDirectory = File(context.cacheDir, "script-share").apply { mkdirs() }
-        shareDirectory.listFiles()?.forEach { it.delete() }
+        val shareDirectory = prepareShareDirectory(context, "script-share")
         return entries.map { entry ->
-            val source = resolve(context, entry)
-            require(source.isFile) { "not_a_file" }
-            val target = File(shareDirectory, entry.name)
-            copyFile(source, target, BUFFER_SIZE)
-            target
+            copyShareFile(resolve(context, entry), shareDirectory, entry.name)
         }
     }
 
@@ -263,17 +243,8 @@ object ScriptStore {
      * @param entry 脚本条目。
      * @return 脚本属性。
      */
-    fun getProperties(context: Context, entry: ScriptEntry): ScriptProperties {
-        val file = resolve(context, entry)
-        val stat = runCatching { Os.stat(file.absolutePath) }.getOrNull()
-        return ScriptProperties(
-            name = file.name,
-            size = stat?.st_size ?: file.length(),
-            lastModified = stat?.st_mtime?.times(1000L) ?: file.lastModified(),
-            permissions = stat?.st_mode?.let(::formatUnixPermissions) ?: "---------",
-            owner = stat?.st_uid?.toString() ?: "?",
-            group = stat?.st_gid?.toString() ?: "?"
-        )
+    fun getProperties(context: Context, entry: ScriptEntry): FileProperties {
+        return readFileProperties(resolve(context, entry))
     }
 
     /**

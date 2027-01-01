@@ -29,36 +29,36 @@ namespace pcp::script {
  * @brief PCS 脚本词法单元种类。
  */
 enum class TokenKind {
-    Variable,
-    Image,
-    Identifier,
-    String,
-    Number,
-    Boolean,
-    Plus,
-    Minus,
-    Star,
-    Slash,
-    Equal,
-    EqualEqual,
-    Bang,
-    BangEqual,
-    Less,
-    LessEqual,
-    Greater,
-    GreaterEqual,
-    AndAnd,
-    OrOr,
-    LeftParen,
-    RightParen,
-    LeftBracket,
-    RightBracket,
-    Comma,
-    Colon,
-    Newline,
-    Indent,
-    Dedent,
-    End
+    VARIABLE,
+    IMAGE,
+    IDENTIFIER,
+    STRING,
+    NUMBER,
+    BOOLEAN,
+    PLUS,
+    MINUS,
+    STAR,
+    SLASH,
+    EQUAL,
+    EQUAL_EQUAL,
+    BANG,
+    BANG_EQUAL,
+    LESS,
+    LESS_EQUAL,
+    GREATER,
+    GREATER_EQUAL,
+    AND_AND,
+    OR_OR,
+    LEFT_PAREN,
+    RIGHT_PAREN,
+    LEFT_BRACKET,
+    RIGHT_BRACKET,
+    COMMA,
+    COLON,
+    NEWLINE,
+    INDENT,
+    DEDENT,
+    END
 };
 
 /**
@@ -81,7 +81,7 @@ public:
      * @brief 构造词法分析器。
      * @param source PCS 脚本文本。
      */
-    explicit Lexer(std::string source) : source_(std::move(source)) {}
+    explicit Lexer(std::string source) : sourceText(std::move(source)) {}
 
     /**
      * @brief 执行词法分析。
@@ -168,9 +168,9 @@ private:
      */
     void add(TokenKind kind, std::string text, int line, int column);
 
-    std::string source_;
-    std::vector<Token> tokens_;
-    std::vector<int> indents_{0};
+    std::string sourceText;
+    std::vector<Token> tokenList;
+    std::vector<int> indentLevels{0};
 };
 
 }  // namespace pcp::script

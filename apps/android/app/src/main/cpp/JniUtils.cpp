@@ -13,12 +13,12 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file JniUtils.cpp
+ * @file JNIUtils.cpp
  * @brief JNI 字符串与数组转换实现。
  *
  * 该代码文件实现代理项处理、标准 UTF-8 编解码以及 Java 字符串数组复制。
  */
-#include "JniUtils.h"
+#include "JNIUtils.h"
 
 namespace jni {
 

@@ -37,9 +37,9 @@ namespace pcp::rton {
  * 数字、字符串、数组、对象。
  */
 struct Value {
-    enum Type { Null, Bool, Num, Str, Arr, Obj };
+    enum Type { NULL_VALUE, BOOL, NUM, STR, ARR, OBJ };
 
-    Type type = Null;               ///< 值类型
+    Type type = NULL_VALUE;               ///< 值类型
     bool bvalue = false;            ///< 布尔取值。只在值类型为 Bool 时有效
     std::string svalue;             ///< 值类型为 Num 时，存储数字原文；值类型为 Str 时，存储 UTF-8 字符串
     std::vector<Value> arr;         ///< 值类型为 Arr 时，存储数组的元素；值类型为 Obj 时，存储各键对应的值
@@ -50,21 +50,21 @@ struct Value {
      * @param x 数字文本。
      * @return Num 类型的 Value。
      */
-    static Value num(std::string x) { Value v; v.type = Num; v.svalue = std::move(x); return v; }
+    static Value num(std::string x) { Value v; v.type = NUM; v.svalue = std::move(x); return v; }
 
     /**
      * @brief 构造字符串值。
      * @param x UTF-8 字符串。
      * @return Str 类型的 Value。
      */
-    static Value str(std::string x) { Value v; v.type = Str; v.svalue = std::move(x); return v; }
+    static Value str(std::string x) { Value v; v.type = STR; v.svalue = std::move(x); return v; }
 
     /**
      * @brief 构造布尔值。
      * @param x 布尔值。
      * @return Bool 类型的 Value。
      */
-    static Value boolean(bool x) { Value v; v.type = Bool; v.bvalue = x; return v; }
+    static Value boolean(bool x) { Value v; v.type = BOOL; v.bvalue = x; return v; }
 };
 
 }  // namespace pcp::rton

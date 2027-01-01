@@ -98,7 +98,7 @@ public class IUiModeManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getForceInvertState")
-    public static class getForceInvertState extends MethodHook {
+    public static class GetForceInvertState extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) {
             rewriteArgs(method, args);

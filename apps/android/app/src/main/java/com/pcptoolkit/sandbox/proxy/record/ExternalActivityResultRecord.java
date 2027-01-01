@@ -20,7 +20,7 @@ public final class ExternalActivityResultRecord {
     private static final String EXTRA_RESULT_TO = "_B_|_external_result_to_";
     private static final String EXTRA_RESULT_WHO = "_B_|_external_result_who_";
     private static final String EXTRA_REQUEST_CODE = "_B_|_external_request_code_";
-    private static final ThreadLocal<Boolean> sDirectLaunch = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> directLaunch = new ThreadLocal<>();
 
     public final Intent target;
     public final IBinder resultTo;
@@ -70,7 +70,7 @@ public final class ExternalActivityResultRecord {
         Intent bridge = new Intent();
         bridge.setComponent(new ComponentName(
                 SandboxEngine.getHostPkg(),
-                ProxyManifest.TransparentProxyActivity(appPid)
+                ProxyManifest.transparentProxyActivity(appPid)
         ));
         bridge.putExtra(EXTRA_TARGET, targetForBridge);
         bridge.putExtra(EXTRA_TARGET_EXTRAS, extras);
@@ -100,22 +100,22 @@ public final class ExternalActivityResultRecord {
     }
 
     public static void beginDirectLaunch() {
-        sDirectLaunch.set(Boolean.TRUE);
+        directLaunch.set(Boolean.TRUE);
     }
 
     public static boolean isDirectLaunch() {
-        return Boolean.TRUE.equals(sDirectLaunch.get());
+        return Boolean.TRUE.equals(directLaunch.get());
     }
 
     public static boolean consumeDirectLaunch() {
         boolean direct = isDirectLaunch();
         if (direct) {
-            sDirectLaunch.remove();
+            directLaunch.remove();
         }
         return direct;
     }
 
     public static void endDirectLaunch() {
-        sDirectLaunch.remove();
+        directLaunch.remove();
     }
 }

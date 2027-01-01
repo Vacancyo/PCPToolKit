@@ -19,15 +19,15 @@ import com.pcptoolkit.sandbox.proxy.record.ProxyBroadcastRecord;
 public class InnerReceiverDelegate extends IIntentReceiver.Stub {
     public static final String TAG = "InnerReceiverDelegate";
 
-    private static final Map<IBinder, InnerReceiverDelegate> sInnerReceiverDelegate = new HashMap<>();
-    private final WeakReference<IIntentReceiver> mIntentReceiver;
+    private static final Map<IBinder, InnerReceiverDelegate> innerReceiverDelegate = new HashMap<>();
+    private final WeakReference<IIntentReceiver> intentReceiver;
 
     private InnerReceiverDelegate(IIntentReceiver iIntentReceiver) {
-        this.mIntentReceiver = new WeakReference<>(iIntentReceiver);
+        this.intentReceiver = new WeakReference<>(iIntentReceiver);
     }
 
     public static InnerReceiverDelegate getDelegate(IBinder iBinder) {
-        return sInnerReceiverDelegate.get(iBinder);
+        return innerReceiverDelegate.get(iBinder);
     }
 
     public static IIntentReceiver createProxy(IIntentReceiver base) {
@@ -35,13 +35,13 @@ public class InnerReceiverDelegate extends IIntentReceiver.Stub {
             return base;
         }
         final IBinder iBinder = base.asBinder();
-        InnerReceiverDelegate delegate = sInnerReceiverDelegate.get(iBinder);
+        InnerReceiverDelegate delegate = innerReceiverDelegate.get(iBinder);
         if (delegate == null) {
             try {
                 iBinder.linkToDeath(new DeathRecipient() {
                     @Override
                     public void binderDied() {
-                        sInnerReceiverDelegate.remove(iBinder);
+                        innerReceiverDelegate.remove(iBinder);
                         iBinder.unlinkToDeath(this, 0);
                     }
                 }, 0);
@@ -49,7 +49,7 @@ public class InnerReceiverDelegate extends IIntentReceiver.Stub {
                 e.printStackTrace();
             }
             delegate = new InnerReceiverDelegate(base);
-            sInnerReceiverDelegate.put(iBinder, delegate);
+            innerReceiverDelegate.put(iBinder, delegate);
         }
         return delegate;
     }
@@ -59,13 +59,13 @@ public class InnerReceiverDelegate extends IIntentReceiver.Stub {
         intent.setExtrasClassLoader(SandboxEngine.getApplication().getClassLoader());
         ProxyBroadcastRecord proxyBroadcastRecord = ProxyBroadcastRecord.create(intent);
         Intent perIntent;
-        if (proxyBroadcastRecord.mIntent != null) {
-            proxyBroadcastRecord.mIntent.setExtrasClassLoader(SandboxEngine.getApplication().getClassLoader());
-            perIntent = proxyBroadcastRecord.mIntent;
+        if (proxyBroadcastRecord.intent != null) {
+            proxyBroadcastRecord.intent.setExtrasClassLoader(SandboxEngine.getApplication().getClassLoader());
+            perIntent = proxyBroadcastRecord.intent;
         } else {
             perIntent = intent;
         }
-        IIntentReceiver iIntentReceiver = mIntentReceiver.get();
+        IIntentReceiver iIntentReceiver = intentReceiver.get();
         if (iIntentReceiver != null) {
             MirrorIIntentReceiver.get(iIntentReceiver).performReceive(perIntent, resultCode, data, extras, ordered, sticky, sendingUser);
         }

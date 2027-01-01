@@ -13,6 +13,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import com.pcptoolkit.sandbox.PcpSandboxRuntime
 
 /** 查询 SAF/content URI 的 DISPLAY_NAME；查询失败或无该列时返回 null。 */
@@ -48,4 +50,21 @@ internal fun shareFiles(context: Context, files: List<File>, chooserTitle: Strin
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(sendIntent, chooserTitle))
+}
+
+internal inline fun withExportOutput(context: Context, target: Uri, write: (OutputStream) -> Unit) {
+    val output = context.contentResolver.openOutputStream(target, "w")
+        ?: throw IOException("Cannot open export target")
+    output.use(write)
+}
+
+internal fun prepareShareDirectory(context: Context, name: String): File =
+    File(context.cacheDir, name).apply {
+        mkdirs()
+        listFiles()?.forEach { it.delete() }
+    }
+
+internal fun copyShareFile(source: File, directory: File, name: String): File {
+    require(source.isFile) { "not_a_file" }
+    return File(directory, name).also { copyFile(source, it) }
 }

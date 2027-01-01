@@ -6,21 +6,21 @@ import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 
 public class ValueMethodProxy extends MethodHook {
 
-	Object mValue;
-	String mName;
+	Object value;
+	String name;
 
 	public ValueMethodProxy(String name, Object value) {
-		mValue = value;
-		mName = name;
+		this.value = value;
+		this.name = name;
 	}
 
 	@Override
 	protected String getMethodName() {
-		return mName;
+		return name;
 	}
 
 	@Override
 	protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-		return mValue;
+		return value;
 	}
 }

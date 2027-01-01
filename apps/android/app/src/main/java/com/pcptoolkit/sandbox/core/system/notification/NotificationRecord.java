@@ -10,7 +10,7 @@ import java.util.Set;
 
 
 public class NotificationRecord {
-    public final Map<String, NotificationChannel> mNotificationChannels = new HashMap<>();
-    public final Map<String, NotificationChannelGroup> mNotificationChannelGroups = new HashMap<>();
-    public final Set<Integer> mIds = new HashSet<>();
+    public final Map<String, NotificationChannel> notificationChannels = new HashMap<>();
+    public final Map<String, NotificationChannelGroup> notificationChannelGroups = new HashMap<>();
+    public final Set<Integer> ids = new HashSet<>();
 }

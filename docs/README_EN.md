@@ -83,8 +83,6 @@
 
 The first build requires an Internet connection to download Gradle and Android dependencies.
 
-The sandbox runtime, reflection runtime, JNI and IPC are compiled directly into the Android app under com.pcptoolkit.sandbox; there is no standalone Bcore build. See the [sandbox integration notes](SANDBOX_INTEGRATION.md).
-
 ### Build the Android app
 
 Windows：

@@ -47,8 +47,8 @@ public:
     Bytes encode(const Value& root);
 
 private:
-    Bytes o_;                                                   ///< 输出缓冲区
-    std::unordered_map<std::string, std::uint32_t> p90_, p92_;  ///< 字符串到池下标的映射
+    Bytes outputBytes;                                                   ///< 输出缓冲区
+    std::unordered_map<std::string, std::uint32_t> asciiStringIndices, utf8StringIndices;  ///< 字符串到池下标的映射
 
     /**
      * @brief 写入 1 字节。

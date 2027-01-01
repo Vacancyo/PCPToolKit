@@ -55,7 +55,7 @@ public final class PcpSandboxRuntime {
     }
 
     public static boolean isInstalled(String packageName, int userId) {
-        return SandboxEngine.get().isInstalled(packageName, userId);
+        return SandboxEngine.getSandboxPackageManager().isInstalledStrict(packageName, userId);
     }
 
     public static InstallResult installPackage(File archive, int userId) {

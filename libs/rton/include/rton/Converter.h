@@ -79,13 +79,13 @@ using ProgressFn = std::function<void(int done, int total, const TaskResult& res
 /**
  * @brief 转换器。
  */
-class RtonConverter {
+class RTONConverter {
 public:
     /**
      * @brief 构造转换器。
      * @param opt 转换参数。
      */
-    explicit RtonConverter(ConvertOptions opt) : opt_(std::move(opt)) {}
+    explicit RTONConverter(ConvertOptions opt) : conversionOptions(std::move(opt)) {}
 
     /**
      * @brief 执行转换。
@@ -97,7 +97,7 @@ public:
                                 const std::atomic<bool>* cancel = nullptr) const;
 
 private:
-    ConvertOptions opt_;  ///< 转换参数。
+    ConvertOptions conversionOptions;  ///< 转换参数。
 };
 
 }  // namespace pcp::rton

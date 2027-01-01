@@ -6,14 +6,14 @@
  * GNU General Public License as published by the Free Software Foundation, either version 3 of the
  * License, or (at your option) any later version.
  *
- * @file JniProgressTests.cpp
+ * @file JNIProgressTests.cpp
  * @brief 使用假 JNI 函数表验证 E-02 公共进度回调的宿主可执行测试。
  *
  * 编译（JAVA_HOME 指向带 include/jni.h 的 JDK）：
  * g++ -std=c++17 -O2 -Wall -Wextra -I apps/android/app/src/main/cpp
  *   -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/win32"
- *   apps/android/app/src/main/cpp/JniUtils.cpp
- *   apps/android/app/src/main/cpp/tests/JniProgressTests.cpp -o build/testwork/jni_progress_tests
+ *   apps/android/app/src/main/cpp/JNIUtils.cpp
+ *   apps/android/app/src/main/cpp/tests/JNIProgressTests.cpp -o build/testwork/jni_progress_tests
  */
 #include <cstdarg>
 #include <cstdint>
@@ -22,15 +22,15 @@
 #include <string>
 #include <vector>
 
-#include "JniUtils.h"
+#include "JNIUtils.h"
 
 namespace {
 
-int gFailures = 0;
+int failures = 0;
 
 void check(bool value, const std::string& what) {
     if (!value) {
-        gFailures++;
+        failures++;
         std::cerr << "FAIL: " << what << "\n";
     }
 }
@@ -65,36 +65,36 @@ struct FakeState {
     std::vector<ProgressCall> calls;
 };
 
-FakeState* gState = nullptr;
+FakeState* activeState = nullptr;
 
 std::u16string decode(jstring handle) {
     if (!handle) return {};
     const size_t index = static_cast<size_t>(reinterpret_cast<std::uintptr_t>(handle)) - 1;
-    if (index >= gState->strings.size()) return {};
+    if (index >= activeState->strings.size()) return {};
     std::u16string out;
-    for (jchar c : gState->strings[index]) out.push_back(static_cast<char16_t>(c));
+    for (jchar c : activeState->strings[index]) out.push_back(static_cast<char16_t>(c));
     return out;
 }
 
 jclass JNICALL fakeGetObjectClass(JNIEnv*, jobject) {
-    gState->getObjectClassCalls++;
+    activeState->getObjectClassCalls++;
     return reinterpret_cast<jclass>(static_cast<std::uintptr_t>(0x1000));
 }
 
 jmethodID JNICALL fakeGetMethodID(JNIEnv*, jclass, const char* name, const char* sig) {
-    gState->getMethodIdCalls++;
-    gState->methodName = name ? name : "";
-    gState->methodSig = sig ? sig : "";
-    if (!gState->methodFound) {
-        gState->exceptionPending = true;
+    activeState->getMethodIdCalls++;
+    activeState->methodName = name ? name : "";
+    activeState->methodSig = sig ? sig : "";
+    if (!activeState->methodFound) {
+        activeState->exceptionPending = true;
         return nullptr;
     }
     return reinterpret_cast<jmethodID>(static_cast<std::uintptr_t>(0x2000));
 }
 
-void JNICALL fakeDeleteLocalRef(JNIEnv*, jobject) { gState->deleteLocalRefCalls++; }
+void JNICALL fakeDeleteLocalRef(JNIEnv*, jobject) { activeState->deleteLocalRefCalls++; }
 
-jboolean JNICALL fakeExceptionCheck(JNIEnv*) { return gState->exceptionPending ? JNI_TRUE : JNI_FALSE; }
+jboolean JNICALL fakeExceptionCheck(JNIEnv*) { return activeState->exceptionPending ? JNI_TRUE : JNI_FALSE; }
 
 void JNICALL fakeCallVoidMethodV(JNIEnv*, jobject, jmethodID, va_list args) {
     ProgressCall call;
@@ -105,33 +105,33 @@ void JNICALL fakeCallVoidMethodV(JNIEnv*, jobject, jmethodID, va_list args) {
     call.input = decode(va_arg(args, jstring));
     call.output = decode(va_arg(args, jstring));
     call.message = decode(va_arg(args, jstring));
-    gState->calls.push_back(std::move(call));
-    if (gState->throwOnCall) gState->exceptionPending = true;
+    activeState->calls.push_back(std::move(call));
+    if (activeState->throwOnCall) activeState->exceptionPending = true;
 }
 
 jstring JNICALL fakeNewString(JNIEnv*, const jchar* chars, jsize len) {
-    gState->newStringCalls++;
-    if (gState->failNewStringAt != 0 && gState->newStringCalls == gState->failNewStringAt) {
-        gState->exceptionPending = true;
+    activeState->newStringCalls++;
+    if (activeState->failNewStringAt != 0 && activeState->newStringCalls == activeState->failNewStringAt) {
+        activeState->exceptionPending = true;
         return nullptr;
     }
-    gState->strings.emplace_back(chars, chars + len);
-    return reinterpret_cast<jstring>(static_cast<std::uintptr_t>(gState->strings.size()));
+    activeState->strings.emplace_back(chars, chars + len);
+    return reinterpret_cast<jstring>(static_cast<std::uintptr_t>(activeState->strings.size()));
 }
 
 jint JNICALL fakePushLocalFrame(JNIEnv*, jint) {
-    gState->pushFrames++;
-    if (gState->failPush) {
-        gState->exceptionPending = true;
+    activeState->pushFrames++;
+    if (activeState->failPush) {
+        activeState->exceptionPending = true;
         return JNI_ERR;
     }
-    gState->frameDepth++;
+    activeState->frameDepth++;
     return JNI_OK;
 }
 
 jobject JNICALL fakePopLocalFrame(JNIEnv*, jobject) {
-    gState->popFrames++;
-    gState->frameDepth--;
+    activeState->popFrames++;
+    activeState->frameDepth--;
     return nullptr;
 }
 
@@ -145,7 +145,7 @@ void install(FakeState& state) {
     state.table.NewString = fakeNewString;
     state.table.PushLocalFrame = fakePushLocalFrame;
     state.table.PopLocalFrame = fakePopLocalFrame;
-    gState = &state;
+    activeState = &state;
 }
 
 void testMethodLookup() {
@@ -258,10 +258,10 @@ int main() {
     testMethodLookup();
     testNotifyUnicodeAndFlags();
     testNotifyExceptionAndAllocationFailure();
-    if (gFailures == 0) {
+    if (failures == 0) {
         std::cout << "all JNI progress tests passed\n";
         return 0;
     }
-    std::cerr << gFailures << " JNI progress test checks failed\n";
+    std::cerr << failures << " JNI progress test checks failed\n";
     return 1;
 }

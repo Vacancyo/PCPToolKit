@@ -11,7 +11,7 @@
 #import "JniHook/JniHook.h"
 static bool hideXposedClass = false;
 
-HOOK_JNI(jobject, findLoadedClass, JNIEnv *env, jobject obj, jobject class_loader, jstring name) {
+HOOK_JNI(jobject, FindLoadedClass, JNIEnv *env, jobject obj, jobject classLoader, jstring name) {
     const char * nameC = env->GetStringUTFChars(name, JNI_FALSE);
 
     if (hideXposedClass) {
@@ -25,16 +25,16 @@ HOOK_JNI(jobject, findLoadedClass, JNIEnv *env, jobject obj, jobject class_loade
             return nullptr;
         }
     }
-    jobject result = orig_findLoadedClass(env, obj, class_loader, name);
+    jobject result = originalFindLoadedClass(env, obj, classLoader, name);
     env->ReleaseStringUTFChars(name, nameC);
     return result;
 }
 
 void VMClassLoaderHook::init(JNIEnv *env) {
     const char *className = "java/lang/VMClassLoader";
-    JniHook::HookJniFun(env, className, "findLoadedClass", "(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Class;",
-                        (void *) new_findLoadedClass,
-                        (void **) (&orig_findLoadedClass), true);
+    JNIHook::hookJniFun(env, className, "findLoadedClass", "(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Class;",
+                        (void *) hookedFindLoadedClass,
+                        (void **) (&originalFindLoadedClass), true);
 }
 
 void VMClassLoaderHook::hideXposed() {

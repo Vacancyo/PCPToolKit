@@ -8,7 +8,6 @@
 package com.pcptoolkit.app.feature.editor
 
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 
 internal class EditorHistory(
@@ -82,7 +81,3 @@ internal class EditorHistory(
         return next
     }
 }
-
-/** 仅用于纯 JVM 测试构造 TextFieldValue，避免测试直接依赖 Compose 运行时实现。 */
-internal fun editorSnapshot(text: String, selectionStart: Int = 0, selectionEnd: Int = selectionStart) =
-    TextFieldValue(text, selection = TextRange(selectionStart, selectionEnd))

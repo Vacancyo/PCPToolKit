@@ -11,29 +11,29 @@ import com.pcptoolkit.sandbox.compat.android.BundleCompat;
 
 public class ProxyActivityRecord {
     private static final String EXTRA_TARGET_EXTRAS = "_B_|_target_extras_";
-    public int mUserId;
-    public ActivityInfo mActivityInfo;
-    public Intent mTarget;
-    public IBinder mActivityRecord;
-    public byte[] mTargetExtras;
+    public int userId;
+    public ActivityInfo activityInfo;
+    public Intent target;
+    public IBinder activityRecord;
+    public byte[] targetExtras;
 
     public ProxyActivityRecord(int userId, ActivityInfo activityInfo, Intent target, IBinder activityRecord) {
-        mUserId = userId;
-        mActivityInfo = activityInfo;
-        mTarget = target;
-        mActivityRecord = activityRecord;
+        this.userId = userId;
+        this.activityInfo = activityInfo;
+        this.target = target;
+        this.activityRecord = activityRecord;
     }
 
     public void restoreTargetExtras(ClassLoader classLoader) {
-        if (mTarget == null || mTargetExtras == null) {
+        if (target == null || targetExtras == null) {
             return;
         }
-        Bundle extras = IntentExtrasCodec.decode(mTargetExtras, classLoader);
+        Bundle extras = IntentExtrasCodec.decode(targetExtras, classLoader);
         if (extras != null) {
-            mTarget.replaceExtras(extras);
-            mTarget.setExtrasClassLoader(classLoader);
+            target.replaceExtras(extras);
+            target.setExtrasClassLoader(classLoader);
         }
-        mTargetExtras = null;
+        targetExtras = null;
     }
 
     public static Intent prepareTargetForIpc(Intent target) {
@@ -69,7 +69,7 @@ public class ProxyActivityRecord {
         IBinder activityRecord = BundleCompat.getBinder(intent, "_B_|_activity_record_v_");
         ProxyActivityRecord record =
                 new ProxyActivityRecord(userId, activityInfo, target, activityRecord);
-        record.mTargetExtras = intent.getByteArrayExtra(EXTRA_TARGET_EXTRAS);
+        record.targetExtras = intent.getByteArrayExtra(EXTRA_TARGET_EXTRAS);
         return record;
     }
 }

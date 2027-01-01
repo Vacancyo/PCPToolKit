@@ -30,45 +30,45 @@ import com.pcptoolkit.sandbox.reflection.utils.Reflector;
 
 public class BaseInstrumentationDelegate extends Instrumentation {
 
-    protected Instrumentation mBaseInstrumentation;
+    protected Instrumentation baseInstrumentation;
 
 
     @Override
     public void onCreate(Bundle arguments) {
-        mBaseInstrumentation.onCreate(arguments);
+        baseInstrumentation.onCreate(arguments);
     }
 
     @Override
     public void start() {
-        mBaseInstrumentation.start();
+        baseInstrumentation.start();
     }
 
     @Override
     public void onStart() {
-        mBaseInstrumentation.onStart();
+        baseInstrumentation.onStart();
     }
 
     @Override
     public boolean onException(Object obj, Throwable e) {
-        return mBaseInstrumentation.onException(obj, e);
+        return baseInstrumentation.onException(obj, e);
     }
 
     @Override
     public void sendStatus(int resultCode, Bundle results) {
-        mBaseInstrumentation.sendStatus(resultCode, results);
+        baseInstrumentation.sendStatus(resultCode, results);
     }
 
     @Override
     public void addResults(Bundle results) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            mBaseInstrumentation.addResults(results);
+            baseInstrumentation.addResults(results);
         } else {
             
             try {
                 
                 if (results != null && !results.isEmpty()) {
                     
-                    mBaseInstrumentation.sendStatus(0, results);
+                    baseInstrumentation.sendStatus(0, results);
                     
                     
                     
@@ -119,182 +119,182 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void finish(int resultCode, Bundle results) {
-        mBaseInstrumentation.finish(resultCode, results);
+        baseInstrumentation.finish(resultCode, results);
     }
 
     @Override
     public void setAutomaticPerformanceSnapshots() {
-        mBaseInstrumentation.setAutomaticPerformanceSnapshots();
+        baseInstrumentation.setAutomaticPerformanceSnapshots();
     }
 
     @Override
     public void startPerformanceSnapshot() {
-        mBaseInstrumentation.startPerformanceSnapshot();
+        baseInstrumentation.startPerformanceSnapshot();
     }
 
     @Override
     public void endPerformanceSnapshot() {
-        mBaseInstrumentation.endPerformanceSnapshot();
+        baseInstrumentation.endPerformanceSnapshot();
     }
 
     @Override
     public void onDestroy() {
-        mBaseInstrumentation.onDestroy();
+        baseInstrumentation.onDestroy();
     }
 
     @Override
     public Context getContext() {
-        return mBaseInstrumentation.getContext();
+        return baseInstrumentation.getContext();
     }
 
     @Override
     public ComponentName getComponentName() {
-        return mBaseInstrumentation.getComponentName();
+        return baseInstrumentation.getComponentName();
     }
 
     @Override
     public Context getTargetContext() {
-        return mBaseInstrumentation.getTargetContext();
+        return baseInstrumentation.getTargetContext();
     }
 
     @Override
     public boolean isProfiling() {
-        return mBaseInstrumentation.isProfiling();
+        return baseInstrumentation.isProfiling();
     }
 
     @Override
     public void startProfiling() {
-        mBaseInstrumentation.startProfiling();
+        baseInstrumentation.startProfiling();
     }
 
     @Override
     public void stopProfiling() {
-        mBaseInstrumentation.stopProfiling();
+        baseInstrumentation.stopProfiling();
     }
 
     @Override
     public void setInTouchMode(boolean inTouch) {
-        mBaseInstrumentation.setInTouchMode(inTouch);
+        baseInstrumentation.setInTouchMode(inTouch);
     }
 
     @Override
     public void waitForIdle(Runnable recipient) {
-        mBaseInstrumentation.waitForIdle(recipient);
+        baseInstrumentation.waitForIdle(recipient);
     }
 
     @Override
     public void waitForIdleSync() {
-        mBaseInstrumentation.waitForIdleSync();
+        baseInstrumentation.waitForIdleSync();
     }
 
     @Override
     public void runOnMainSync(Runnable runner) {
-        mBaseInstrumentation.runOnMainSync(runner);
+        baseInstrumentation.runOnMainSync(runner);
     }
 
     @Override
     public Activity startActivitySync(Intent intent) {
-        return mBaseInstrumentation.startActivitySync(intent);
+        return baseInstrumentation.startActivitySync(intent);
     }
 
     @Override
     public void addMonitor(ActivityMonitor monitor) {
-        mBaseInstrumentation.addMonitor(monitor);
+        baseInstrumentation.addMonitor(monitor);
     }
 
     @Override
     public ActivityMonitor addMonitor(IntentFilter filter, ActivityResult result, boolean block) {
-        return mBaseInstrumentation.addMonitor(filter, result, block);
+        return baseInstrumentation.addMonitor(filter, result, block);
     }
 
     @Override
     public ActivityMonitor addMonitor(String cls, ActivityResult result, boolean block) {
-        return mBaseInstrumentation.addMonitor(cls, result, block);
+        return baseInstrumentation.addMonitor(cls, result, block);
     }
 
     @Override
     public boolean checkMonitorHit(ActivityMonitor monitor, int minHits) {
-        return mBaseInstrumentation.checkMonitorHit(monitor, minHits);
+        return baseInstrumentation.checkMonitorHit(monitor, minHits);
     }
 
     @Override
     public Activity waitForMonitor(ActivityMonitor monitor) {
-        return mBaseInstrumentation.waitForMonitor(monitor);
+        return baseInstrumentation.waitForMonitor(monitor);
     }
 
     @Override
     public Activity waitForMonitorWithTimeout(ActivityMonitor monitor, long timeOut) {
-        return mBaseInstrumentation.waitForMonitorWithTimeout(monitor, timeOut);
+        return baseInstrumentation.waitForMonitorWithTimeout(monitor, timeOut);
     }
 
     @Override
     public void removeMonitor(ActivityMonitor monitor) {
-        mBaseInstrumentation.removeMonitor(monitor);
+        baseInstrumentation.removeMonitor(monitor);
     }
 
     @Override
     public boolean invokeMenuActionSync(Activity targetActivity, int id, int flag) {
-        return mBaseInstrumentation.invokeMenuActionSync(targetActivity, id, flag);
+        return baseInstrumentation.invokeMenuActionSync(targetActivity, id, flag);
     }
 
     @Override
     public boolean invokeContextMenuAction(Activity targetActivity, int id, int flag) {
-        return mBaseInstrumentation.invokeContextMenuAction(targetActivity, id, flag);
+        return baseInstrumentation.invokeContextMenuAction(targetActivity, id, flag);
     }
 
     @Override
     public void sendStringSync(String text) {
-        mBaseInstrumentation.sendStringSync(text);
+        baseInstrumentation.sendStringSync(text);
     }
 
     @Override
     public void sendKeySync(KeyEvent event) {
-        mBaseInstrumentation.sendKeySync(event);
+        baseInstrumentation.sendKeySync(event);
     }
 
     @Override
     public void sendKeyDownUpSync(int key) {
-        mBaseInstrumentation.sendKeyDownUpSync(key);
+        baseInstrumentation.sendKeyDownUpSync(key);
     }
 
     @Override
     public void sendCharacterSync(int keyCode) {
-        mBaseInstrumentation.sendCharacterSync(keyCode);
+        baseInstrumentation.sendCharacterSync(keyCode);
     }
 
     @Override
     public void sendPointerSync(MotionEvent event) {
-        mBaseInstrumentation.sendPointerSync(event);
+        baseInstrumentation.sendPointerSync(event);
     }
 
     @Override
     public void sendTrackballEventSync(MotionEvent event) {
-        mBaseInstrumentation.sendTrackballEventSync(event);
+        baseInstrumentation.sendTrackballEventSync(event);
     }
 
     @Override
     public Application newApplication(ClassLoader cl, String className, Context context) throws ClassNotFoundException, IllegalAccessException, InstantiationException {
-        return mBaseInstrumentation.newApplication(cl, className, context);
+        return baseInstrumentation.newApplication(cl, className, context);
     }
 
     @Override
     public void callApplicationOnCreate(Application app) {
-        mBaseInstrumentation.callApplicationOnCreate(app);
+        baseInstrumentation.callApplicationOnCreate(app);
     }
 
     @Override
     public Activity newActivity(Class<?> clazz, Context context, IBinder token, Application application, Intent intent, ActivityInfo info, CharSequence title, Activity parent, String id, Object lastNonConfigurationInstance) throws IllegalAccessException, InstantiationException {
-        return mBaseInstrumentation.newActivity(clazz, context, token, application, intent, info, title, parent, id, lastNonConfigurationInstance);
+        return baseInstrumentation.newActivity(clazz, context, token, application, intent, info, title, parent, id, lastNonConfigurationInstance);
     }
 
     @Override
     public Activity newActivity(ClassLoader cl, String className, Intent intent) throws ClassNotFoundException, IllegalAccessException, InstantiationException {
-        return mBaseInstrumentation.newActivity(cl, className, intent);
+        return baseInstrumentation.newActivity(cl, className, intent);
     }
 
     @Override
     public void callActivityOnCreate(Activity activity, Bundle icicle) {
-        mBaseInstrumentation.callActivityOnCreate(activity, icicle);
+        baseInstrumentation.callActivityOnCreate(activity, icicle);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivityCreated(activity, icicle);
         }
@@ -302,7 +302,7 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnCreate(Activity activity, Bundle icicle, PersistableBundle persistentState) {
-        mBaseInstrumentation.callActivityOnCreate(activity, icicle, persistentState);
+        baseInstrumentation.callActivityOnCreate(activity, icicle, persistentState);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivityCreated(activity, icicle);
         }
@@ -310,7 +310,7 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnDestroy(Activity activity) {
-        mBaseInstrumentation.callActivityOnDestroy(activity);
+        baseInstrumentation.callActivityOnDestroy(activity);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivityDestroyed(activity);
         }
@@ -318,32 +318,32 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnRestoreInstanceState(Activity activity, Bundle savedInstanceState) {
-        mBaseInstrumentation.callActivityOnRestoreInstanceState(activity, savedInstanceState);
+        baseInstrumentation.callActivityOnRestoreInstanceState(activity, savedInstanceState);
     }
 
     @Override
     public void callActivityOnRestoreInstanceState(Activity activity, Bundle savedInstanceState, PersistableBundle persistentState) {
-        mBaseInstrumentation.callActivityOnRestoreInstanceState(activity, savedInstanceState, persistentState);
+        baseInstrumentation.callActivityOnRestoreInstanceState(activity, savedInstanceState, persistentState);
     }
 
     @Override
     public void callActivityOnPostCreate(Activity activity, Bundle icicle) {
-        mBaseInstrumentation.callActivityOnPostCreate(activity, icicle);
+        baseInstrumentation.callActivityOnPostCreate(activity, icicle);
     }
 
     @Override
     public void callActivityOnPostCreate(Activity activity, Bundle icicle, PersistableBundle persistentState) {
-        mBaseInstrumentation.callActivityOnPostCreate(activity, icicle, persistentState);
+        baseInstrumentation.callActivityOnPostCreate(activity, icicle, persistentState);
     }
 
     @Override
     public void callActivityOnNewIntent(Activity activity, Intent intent) {
-        mBaseInstrumentation.callActivityOnNewIntent(activity, intent);
+        baseInstrumentation.callActivityOnNewIntent(activity, intent);
     }
 
     @Override
     public void callActivityOnStart(Activity activity) {
-        mBaseInstrumentation.callActivityOnStart(activity);
+        baseInstrumentation.callActivityOnStart(activity);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivityStarted(activity);
         }
@@ -351,12 +351,12 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnRestart(Activity activity) {
-        mBaseInstrumentation.callActivityOnRestart(activity);
+        baseInstrumentation.callActivityOnRestart(activity);
     }
 
     @Override
     public void callActivityOnResume(Activity activity) {
-        mBaseInstrumentation.callActivityOnResume(activity);
+        baseInstrumentation.callActivityOnResume(activity);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivityResumed(activity);
         }
@@ -364,7 +364,7 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnStop(Activity activity) {
-        mBaseInstrumentation.callActivityOnStop(activity);
+        baseInstrumentation.callActivityOnStop(activity);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivityStopped(activity);
         }
@@ -372,12 +372,12 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnSaveInstanceState(Activity activity, Bundle outState) {
-        mBaseInstrumentation.callActivityOnSaveInstanceState(activity, outState);
+        baseInstrumentation.callActivityOnSaveInstanceState(activity, outState);
     }
 
     @Override
     public void callActivityOnSaveInstanceState(Activity activity, Bundle outState, PersistableBundle outPersistentState) {
-        mBaseInstrumentation.callActivityOnSaveInstanceState(activity, outState, outPersistentState);
+        baseInstrumentation.callActivityOnSaveInstanceState(activity, outState, outPersistentState);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivitySaveInstanceState(activity, outState);
         }
@@ -385,7 +385,7 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnPause(Activity activity) {
-        mBaseInstrumentation.callActivityOnPause(activity);
+        baseInstrumentation.callActivityOnPause(activity);
         for (AppLifecycleCallback appLifecycleCallback : SandboxEngine.get().getAppLifecycleCallbacks()) {
             appLifecycleCallback.onActivityPaused(activity);
         }
@@ -393,32 +393,32 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     @Override
     public void callActivityOnUserLeaving(Activity activity) {
-        mBaseInstrumentation.callActivityOnUserLeaving(activity);
+        baseInstrumentation.callActivityOnUserLeaving(activity);
     }
 
     @Override
     public void startAllocCounting() {
-        mBaseInstrumentation.startAllocCounting();
+        baseInstrumentation.startAllocCounting();
     }
 
     @Override
     public void stopAllocCounting() {
-        mBaseInstrumentation.stopAllocCounting();
+        baseInstrumentation.stopAllocCounting();
     }
 
     @Override
     public Bundle getAllocCounts() {
-        return mBaseInstrumentation.getAllocCounts();
+        return baseInstrumentation.getAllocCounts();
     }
 
     @Override
     public Bundle getBinderCounts() {
-        return mBaseInstrumentation.getBinderCounts();
+        return baseInstrumentation.getBinderCounts();
     }
 
     @Override
     public UiAutomation getUiAutomation() {
-        return mBaseInstrumentation.getUiAutomation();
+        return baseInstrumentation.getUiAutomation();
     }
 
     private void resolveVirtualActivityIntent(Context context, Intent intent) {
@@ -496,66 +496,66 @@ public class BaseInstrumentationDelegate extends Instrumentation {
 
     public ActivityResult execStartActivity(Context context, IBinder binder, IBinder binder1, Activity activity, Intent intent, int i, Bundle bundle) throws Throwable {
         resolveVirtualActivityIntent(context, intent);
-        return invokeExecStartActivity(mBaseInstrumentation,
+        return invokeExecStartActivity(baseInstrumentation,
                 Context.class,
                 IBinder.class,
                 IBinder.class,
                 Activity.class,
                 Intent.class,
                 Integer.TYPE,
-                Bundle.class).callByCaller(mBaseInstrumentation, new Object[]{context, binder, binder1, activity, intent, i, bundle});
+                Bundle.class).callByCaller(baseInstrumentation, new Object[]{context, binder, binder1, activity, intent, i, bundle});
     }
 
     public ActivityResult execStartActivity(Context context, IBinder binder, IBinder binder1, String str, Intent intent, int i, Bundle bundle) throws Throwable {
         resolveVirtualActivityIntent(context, intent);
-        return invokeExecStartActivity(mBaseInstrumentation,
+        return invokeExecStartActivity(baseInstrumentation,
                 Context.class,
                 IBinder.class,
                 IBinder.class,
                 String.class,
                 Intent.class,
                 Integer.TYPE,
-                Bundle.class).callByCaller(mBaseInstrumentation, new Object[]{context, binder, binder1, str, intent, i, bundle});
+                Bundle.class).callByCaller(baseInstrumentation, new Object[]{context, binder, binder1, str, intent, i, bundle});
     }
 
     public ActivityResult execStartActivity(Context context, IBinder binder, IBinder binder1, Fragment fragment, Intent intent, int i) throws Throwable {
         resolveVirtualActivityIntent(context, intent);
-        return invokeExecStartActivity(mBaseInstrumentation,
+        return invokeExecStartActivity(baseInstrumentation,
                 Context.class,
                 IBinder.class,
                 IBinder.class,
                 Fragment.class,
                 Intent.class,
-                Integer.TYPE).callByCaller(mBaseInstrumentation, new Object[]{context, binder, binder1, fragment, intent, i});
+                Integer.TYPE).callByCaller(baseInstrumentation, new Object[]{context, binder, binder1, fragment, intent, i});
     }
 
     public ActivityResult execStartActivity(Context context, IBinder binder, IBinder binder1, Activity activity, Intent intent, int i) throws Throwable {
         resolveVirtualActivityIntent(context, intent);
-        return invokeExecStartActivity(mBaseInstrumentation,
+        return invokeExecStartActivity(baseInstrumentation,
                 Context.class,
                 IBinder.class,
                 IBinder.class,
                 Activity.class,
                 Intent.class,
-                Integer.TYPE).callByCaller(mBaseInstrumentation, new Object[]{context, binder, binder1, activity, intent, i});
+                Integer.TYPE).callByCaller(baseInstrumentation, new Object[]{context, binder, binder1, activity, intent, i});
     }
 
     public ActivityResult execStartActivity(Context context, IBinder binder, IBinder binder1, Fragment fragment, Intent intent, int i, Bundle bundle) throws Throwable {
         resolveVirtualActivityIntent(context, intent);
-        return invokeExecStartActivity(mBaseInstrumentation,
+        return invokeExecStartActivity(baseInstrumentation,
                 Context.class,
                 IBinder.class,
                 IBinder.class,
                 Fragment.class,
                 Intent.class,
                 Integer.TYPE,
-                Bundle.class).callByCaller(mBaseInstrumentation, new Object[]{context, binder, binder1, fragment, intent, i, bundle});
+                Bundle.class).callByCaller(baseInstrumentation, new Object[]{context, binder, binder1, fragment, intent, i, bundle});
     }
 
     @TargetApi(Build.VERSION_CODES.JELLY_BEAN_MR1)
     public ActivityResult execStartActivity(Context context, IBinder iBinder, IBinder iBinder2, Activity activity, Intent intent, int i, Bundle bundle, UserHandle userHandle) throws Throwable {
         resolveVirtualActivityIntent(context, intent);
-        return invokeExecStartActivity(mBaseInstrumentation,
+        return invokeExecStartActivity(baseInstrumentation,
                 Context.class,
                 IBinder.class,
                 IBinder.class,
@@ -563,7 +563,7 @@ public class BaseInstrumentationDelegate extends Instrumentation {
                 Intent.class,
                 Integer.TYPE,
                 Bundle.class,
-                UserHandle.class).callByCaller(mBaseInstrumentation, new Object[]{context, iBinder, iBinder2, activity, intent, i, bundle, userHandle});
+                UserHandle.class).callByCaller(baseInstrumentation, new Object[]{context, iBinder, iBinder2, activity, intent, i, bundle, userHandle});
     }
 
     private static Reflector invokeExecStartActivity(Object obj, Class<?>... args) throws NoSuchMethodException {

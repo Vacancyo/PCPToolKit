@@ -8,64 +8,64 @@
 #include "BaseHook.h"
 
 
-HOOK_JNI(jstring, canonicalize0, JNIEnv *env, jobject obj, jstring path) {
+HOOK_JNI(jstring, Canonicalize0, JNIEnv *env, jobject obj, jstring path) {
     jstring redirect = IO::redirectPath(env, path);
-    return orig_canonicalize0(env, obj, redirect);
+    return originalCanonicalize0(env, obj, redirect);
 }
 
 
-HOOK_JNI(jint, getBooleanAttributes0, JNIEnv *env, jobject obj, jstring abspath) {
+HOOK_JNI(jint, GetBooleanAttributes0, JNIEnv *env, jobject obj, jstring abspath) {
     jstring redirect = IO::redirectPath(env, abspath);
-    return orig_getBooleanAttributes0(env, obj, redirect);
+    return originalGetBooleanAttributes0(env, obj, redirect);
 }
 
 
-HOOK_JNI(jlong, getLastModifiedTime0, JNIEnv *env, jobject obj, jobject path) {
+HOOK_JNI(jlong, GetLastModifiedTime0, JNIEnv *env, jobject obj, jobject path) {
     jobject redirect = IO::redirectPath(env, path);
-    return orig_getLastModifiedTime0(env, obj, redirect);
+    return originalGetLastModifiedTime0(env, obj, redirect);
 }
 
 
-HOOK_JNI(jboolean, setPermission0, JNIEnv *env, jobject obj, jobject file, jint access,
+HOOK_JNI(jboolean, SetPermission0, JNIEnv *env, jobject obj, jobject file, jint access,
          jboolean enable, jboolean owneronly) {
     jobject redirect = IO::redirectPath(env, file);
-    return orig_setPermission0(env, obj, redirect, access, enable, owneronly);
+    return originalSetPermission0(env, obj, redirect, access, enable, owneronly);
 }
 
 
-HOOK_JNI(jboolean, createFileExclusively0, JNIEnv *env, jobject obj, jstring path) {
+HOOK_JNI(jboolean, CreateFileExclusively0, JNIEnv *env, jobject obj, jstring path) {
     jstring redirect = IO::redirectPath(env, path);
-    return orig_createFileExclusively0(env, obj, redirect);
+    return originalCreateFileExclusively0(env, obj, redirect);
 }
 
 
-HOOK_JNI(jobjectArray, list0, JNIEnv *env, jobject obj, jobject file) {
+HOOK_JNI(jobjectArray, List0, JNIEnv *env, jobject obj, jobject file) {
     jobject redirect = IO::redirectPath(env, file);
-    return orig_list0(env, obj, redirect);
+    return originalList0(env, obj, redirect);
 }
 
 
-HOOK_JNI(jboolean, createDirectory0, JNIEnv *env, jobject obj, jobject path) {
+HOOK_JNI(jboolean, CreateDirectory0, JNIEnv *env, jobject obj, jobject path) {
     jobject redirect = IO::redirectPath(env, path);
-    return orig_createDirectory0(env, obj, redirect);
+    return originalCreateDirectory0(env, obj, redirect);
 }
 
 
-HOOK_JNI(jboolean, setLastModifiedTime0, JNIEnv *env, jobject obj, jobject file, jobject time) {
+HOOK_JNI(jboolean, SetLastModifiedTime0, JNIEnv *env, jobject obj, jobject file, jobject time) {
     jobject redirect = IO::redirectPath(env, file);
-    return orig_setLastModifiedTime0(env, obj, redirect, time);
+    return originalSetLastModifiedTime0(env, obj, redirect, time);
 }
 
 
-HOOK_JNI(jboolean, setReadOnly0, JNIEnv *env, jobject obj, jobject file) {
+HOOK_JNI(jboolean, SetReadOnly0, JNIEnv *env, jobject obj, jobject file) {
     jobject redirect = IO::redirectPath(env, file);
-    return orig_setReadOnly0(env, obj, redirect);
+    return originalSetReadOnly0(env, obj, redirect);
 }
 
 
-HOOK_JNI(jboolean, getSpace0, JNIEnv *env, jobject obj, jobject file, jint t) {
+HOOK_JNI(jboolean, GetSpace0, JNIEnv *env, jobject obj, jobject file, jint t) {
     jobject redirect = IO::redirectPath(env, file);
-    return orig_getSpace0(env, obj, redirect, t);
+    return originalGetSpace0(env, obj, redirect, t);
 }
 
 void UnixFileSystemHook::init(JNIEnv *env) {
@@ -73,8 +73,8 @@ void UnixFileSystemHook::init(JNIEnv *env) {
     
     
     try {
-        JniHook::HookJniFun(env, className, "canonicalize0", "(Ljava/lang/String;)Ljava/lang/String;",
-                            (void *) new_canonicalize0, (void **) (&orig_canonicalize0), false);
+        JNIHook::hookJniFun(env, className, "canonicalize0", "(Ljava/lang/String;)Ljava/lang/String;",
+                            (void *) hookedCanonicalize0, (void **) (&originalCanonicalize0), false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook canonicalize0, continuing without it");
     }
@@ -85,60 +85,60 @@ void UnixFileSystemHook::init(JNIEnv *env) {
     
     
     try {
-        JniHook::HookJniFun(env, className, "getLastModifiedTime0", "(Ljava/io/File;)J",
-                            (void *) new_getLastModifiedTime0, (void **) (&orig_getLastModifiedTime0),
+        JNIHook::hookJniFun(env, className, "getLastModifiedTime0", "(Ljava/io/File;)J",
+                            (void *) hookedGetLastModifiedTime0, (void **) (&originalGetLastModifiedTime0),
                             false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook getLastModifiedTime0, continuing without it");
     }
     
     try {
-        JniHook::HookJniFun(env, className, "setPermission0", "(Ljava/io/File;IZZ)Z",
-                            (void *) new_setPermission0, (void **) (&orig_setPermission0), false);
+        JNIHook::hookJniFun(env, className, "setPermission0", "(Ljava/io/File;IZZ)Z",
+                            (void *) hookedSetPermission0, (void **) (&originalSetPermission0), false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook setPermission0, continuing without it");
     }
     
     try {
-        JniHook::HookJniFun(env, className, "createFileExclusively0", "(Ljava/lang/String;)Z",
-                            (void *) new_createFileExclusively0,
-                            (void **) (&orig_createFileExclusively0), false);
+        JNIHook::hookJniFun(env, className, "createFileExclusively0", "(Ljava/lang/String;)Z",
+                            (void *) hookedCreateFileExclusively0,
+                            (void **) (&originalCreateFileExclusively0), false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook createFileExclusively0, continuing without it");
     }
     
     try {
-        JniHook::HookJniFun(env, className, "list0", "(Ljava/io/File;)[Ljava/lang/String;",
-                            (void *) new_list0, (void **) (&orig_list0), false);
+        JNIHook::hookJniFun(env, className, "list0", "(Ljava/io/File;)[Ljava/lang/String;",
+                            (void *) hookedList0, (void **) (&originalList0), false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook list0, continuing without it");
     }
     
     try {
-        JniHook::HookJniFun(env, className, "createDirectory0", "(Ljava/io/File;)Z",
-                            (void *) new_createDirectory0, (void **) (&orig_createDirectory0), false);
+        JNIHook::hookJniFun(env, className, "createDirectory0", "(Ljava/io/File;)Z",
+                            (void *) hookedCreateDirectory0, (void **) (&originalCreateDirectory0), false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook createDirectory0, continuing without it");
     }
     
     try {
-        JniHook::HookJniFun(env, className, "setLastModifiedTime0", "(Ljava/io/File;J)Z",
-                            (void *) new_setLastModifiedTime0, (void **) (&orig_setLastModifiedTime0),
+        JNIHook::hookJniFun(env, className, "setLastModifiedTime0", "(Ljava/io/File;J)Z",
+                            (void *) hookedSetLastModifiedTime0, (void **) (&originalSetLastModifiedTime0),
                             false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook setLastModifiedTime0, continuing without it");
     }
     
     try {
-        JniHook::HookJniFun(env, className, "setReadOnly0", "(Ljava/io/File;)Z",
-                            (void *) new_setReadOnly0, (void **) (&orig_setReadOnly0), false);
+        JNIHook::hookJniFun(env, className, "setReadOnly0", "(Ljava/io/File;)Z",
+                            (void *) hookedSetReadOnly0, (void **) (&originalSetReadOnly0), false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook setReadOnly0, continuing without it");
     }
     
     try {
-        JniHook::HookJniFun(env, className, "getSpace0", "(Ljava/io/File;I)J",
-                            (void *) new_getSpace0, (void **) (&orig_getSpace0), false);
+        JNIHook::hookJniFun(env, className, "getSpace0", "(Ljava/io/File;I)J",
+                            (void *) hookedGetSpace0, (void **) (&originalGetSpace0), false);
     } catch (...) {
         ALOGD("UnixFileSystemHook: Failed to hook getSpace0, continuing without it");
     }

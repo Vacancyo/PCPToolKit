@@ -29,7 +29,7 @@ namespace pcp::i18n {
 using Args = std::vector<std::string>;
 
 /// 默认语言代码。当前语言缺少某个键时，使用它的文本。
-inline const std::string kDefaultLang = "zh_CN";
+inline const std::string DEFAULT_LANG = "zh_CN";
 
 /**
  * @brief 注册一种语言的文本。

@@ -22,14 +22,14 @@ public class ProxyPendingActivity extends Activity {
         finish();
         ProxyPendingRecord pendingActivityRecord = ProxyPendingRecord.create(getIntent());
         Slog.d(TAG, "ProxyPendingActivity: " + pendingActivityRecord);
-        if (pendingActivityRecord.mTarget == null)
+        if (pendingActivityRecord.target == null)
             return;
         ClassLoader classLoader = SandboxEngine.getApplication().getClassLoader();
         pendingActivityRecord.restoreTargetExtras(classLoader);
-        pendingActivityRecord.mTarget.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        pendingActivityRecord.mTarget.setExtrasClassLoader(classLoader);
-        IntentSanitizer.restoreSanitizedClassExtras(pendingActivityRecord.mTarget, classLoader);
-        startActivity(pendingActivityRecord.mTarget);
+        pendingActivityRecord.target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        pendingActivityRecord.target.setExtrasClassLoader(classLoader);
+        IntentSanitizer.restoreSanitizedClassExtras(pendingActivityRecord.target, classLoader);
+        startActivity(pendingActivityRecord.target);
     }
 
     public static class P0 extends ProxyPendingActivity {

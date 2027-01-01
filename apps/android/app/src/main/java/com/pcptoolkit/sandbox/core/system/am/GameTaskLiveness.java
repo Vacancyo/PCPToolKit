@@ -39,6 +39,18 @@ public final class GameTaskLiveness {
                 && activityPackage.equals(requestedPackage);
     }
 
+    enum HostLaunchAction { RETURN, WAIT, RESTART, START, REJECT }
+
+    static HostLaunchAction hostLaunchAction(int state) {
+        switch (state) {
+            case GameTaskStateCode.RETURNABLE: return HostLaunchAction.RETURN;
+            case GameTaskStateCode.STARTING: return HostLaunchAction.WAIT;
+            case GameTaskStateCode.PROCESS_ONLY: return HostLaunchAction.RESTART;
+            case GameTaskStateCode.NOT_RUNNING: return HostLaunchAction.START;
+            default: return HostLaunchAction.REJECT;
+        }
+    }
+
     static int noTargetResult(boolean pending) {
         return pending ? BringGameTaskCode.STARTING : BringGameTaskCode.NO_RETURNABLE_TASK;
     }

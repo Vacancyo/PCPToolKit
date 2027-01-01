@@ -7,10 +7,9 @@ import java.lang.reflect.Method;
 import com.pcptoolkit.sandbox.mirror.android.os.MirrorServiceManager;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
-import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.reflection.utils.Reflector;
 import com.pcptoolkit.sandbox.utils.Slog;
-
 
 public class ISensorPrivacyManagerProxy extends BinderInvocationStub {
     public static final String TAG = "SensorPrivacyProxy";
@@ -22,24 +21,21 @@ public class ISensorPrivacyManagerProxy extends BinderInvocationStub {
     @Override
     protected Object getWho() {
         try {
-            
+
             Object stub = null;
-            
-            
+
             try {
                 stub = Reflector.on("android.hardware.ISensorPrivacyManager$Stub")
                         .call("asInterface", MirrorServiceManager.get().getService("sensor_privacy"));
             } catch (Exception e1) {
                 Slog.d(TAG, "Failed Android 16+ path, trying alternative: " + e1.getMessage());
-                
-                
+
                 try {
                     stub = Reflector.on("android.hardware.ISensorPrivacyManager")
                             .call("asInterface", MirrorServiceManager.get().getService("sensor_privacy"));
                 } catch (Exception e2) {
                     Slog.d(TAG, "Failed alternative path: " + e2.getMessage());
-                    
-                    
+
                     try {
                         Class<?> stubClass = Class.forName("android.hardware.ISensorPrivacyManager$Stub");
                         Method asInterfaceMethod = stubClass.getMethod("asInterface", android.os.IBinder.class);
@@ -50,15 +46,15 @@ public class ISensorPrivacyManagerProxy extends BinderInvocationStub {
                     }
                 }
             }
-            
+
             if (stub != null) {
-                Slog.d(TAG, "Successfully obtained ISensorPrivacyManager interface");
+
                 return (IInterface) stub;
             } else {
                 Slog.e(TAG, "Reflection succeeded but returned null interface");
                 return null;
             }
-            
+
         } catch (Exception e) {
             Slog.e(TAG, "Failed to get ISensorPrivacyManager interface", e);
             return null;
@@ -75,55 +71,14 @@ public class ISensorPrivacyManagerProxy extends BinderInvocationStub {
         return false;
     }
 
-    
-    @ProxyMethod("isSensorPrivacyEnabled")
-    public static class IsSensorPrivacyEnabled extends MethodHook {
+    @ProxyMethods({"isSensorPrivacyEnabled", "isSensorPrivacyEnabledForUser", "isSensorPrivacyEnabledForProfile"})
+    public static class SensorPrivacyDisabled extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabled returning false");
+
             return false;
         }
     }
 
-    
-    @ProxyMethod("isSensorPrivacyEnabledForUser")
-    public static class IsSensorPrivacyEnabledForUser extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabledForUser returning false");
-            return false;
-        }
-    }
-
-    
-    @ProxyMethod("isSensorPrivacyEnabledForProfile")
-    public static class IsSensorPrivacyEnabledForProfile extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabledForProfile returning false");
-            return false;
-        }
-    }
-
-    
-    @ProxyMethod("setSensorPrivacy")
-    public static class SetSensorPrivacy extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: setSensorPrivacy allowing");
-            return method.invoke(who, args);
-        }
-    }
-
-    
-    @ProxyMethod("setSensorPrivacyForProfile")
-    public static class SetSensorPrivacyForProfile extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: setSensorPrivacyForProfile allowing");
-            return method.invoke(who, args);
-        }
-    }
 }
-
 

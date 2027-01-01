@@ -55,33 +55,6 @@ public class IMiuiSecurityManagerProxy extends BinderInvocationStub {
                Build.DISPLAY.toLowerCase().contains("hyperos");
     }
 
-    @Override
-    protected void onBindMethod() {
-        super.onBindMethod();
-        addMethodHook(new SetAppPrivacyStatus());
-        addMethodHook(new GetAppPrivacyStatus());
-        addMethodHook(new SetAppPermissionControlOpen());
-        addMethodHook(new IsAppPermissionControlOpen());
-        addMethodHook(new SetWakeUpTime());
-        addMethodHook(new GetWakeUpTime());
-        addMethodHook(new SetTrackWakeUp());
-        addMethodHook(new IsTrackWakeUp());
-        addMethodHook(new SetGameMode());
-        addMethodHook(new IsGameMode());
-        addMethodHook(new PushNewNotification());
-        addMethodHook(new IsAllowStartActivity());
-        addMethodHook(new SetAppRunningControlEnabled());
-        addMethodHook(new GetAppRunningControlEnabled());
-        addMethodHook(new CheckAccessControl());
-        addMethodHook(new SaveIcon());
-        addMethodHook(new GetIcon());
-        addMethodHook(new IsValidDevice());
-        addMethodHook(new ActuallyCheckPermission());
-        addMethodHook(new CheckSmsBlocked());
-        addMethodHook(new SetCurrentUserId());
-        addMethodHook(new GetCurrentUserId());
-    }
-
     @ProxyMethod("setAppPrivacyStatus")
     public static class SetAppPrivacyStatus extends MethodHook {
         @Override

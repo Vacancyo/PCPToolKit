@@ -6,7 +6,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
-import android.provider.MediaStore;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -96,11 +96,13 @@ public class SandboxMediaProvider extends ContentProvider {
         if (getContext() == null) {
             return;
         }
-        getContext().getContentResolver().notifyChange(privateUri, null);
-        Uri publicUri = SandboxMediaContract.toPublicUri(privateUri);
-        getContext().getContentResolver().notifyChange(publicUri, null);
-        getContext().getContentResolver().notifyChange(MediaStore.Files.getContentUri("external"), null);
-        getContext().getContentResolver().notifyChange(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null);
-        getContext().getContentResolver().notifyChange(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null);
+        try {
+            // Only our own library changed. Sandbox content observers are currently
+            // not registered with the host media provider.
+            getContext().getContentResolver().notifyChange(privateUri, null);
+        } catch (RuntimeException e) {
+            // Notification failure must not turn a successful media write into a failure.
+            Log.w("SandboxMediaProvider", "Unable to notify private media observers");
+        }
     }
 }

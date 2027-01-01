@@ -61,11 +61,11 @@ void jsonEscape(const string& s, string& o) {
 void writeValue(const Value& v, string& o, int depth) {
     auto indent = [&](int d) { o.append(static_cast<size_t>(d) * 2, ' '); };
     switch (v.type) {
-        case Value::Null: o += "null"; break;
-        case Value::Bool: o += v.bvalue ? "true" : "false"; break;
-        case Value::Num: o += v.svalue; break;
-        case Value::Str: jsonEscape(v.svalue, o); break;
-        case Value::Arr:
+        case Value::NULL_VALUE: o += "null"; break;
+        case Value::BOOL: o += v.bvalue ? "true" : "false"; break;
+        case Value::NUM: o += v.svalue; break;
+        case Value::STR: jsonEscape(v.svalue, o); break;
+        case Value::ARR:
             if (v.arr.empty()) { o += "[]"; break; }
             o += "[\n";
             for (size_t i = 0; i < v.arr.size(); i++) {
@@ -76,7 +76,7 @@ void writeValue(const Value& v, string& o, int depth) {
             }
             indent(depth); o += ']';
             break;
-        case Value::Obj:
+        case Value::OBJ:
             if (v.arr.empty()) { o += "{}"; break; }
             o += "{\n";
             for (size_t i = 0; i < v.arr.size(); i++) {
@@ -101,7 +101,7 @@ public:
      * @brief 构造 JSON 解析器。
      * @param str 待解析文本。
      */
-    explicit JsonParser(const string& str) : s_(str) {}
+    explicit JsonParser(const string& str) : inputText(str) {}
 
     /**
      * @brief 解析整个文本，并确认根值之后没有多余内容。
@@ -109,25 +109,25 @@ public:
     Value parseDocument() {
         Value root = parseValue(0);
         ws();
-        if (p_ != s_.size()) fail("json.trailing_data");
+        if (parsePosition != inputText.size()) fail("json.trailing_data");
         return root;
     }
 
 private:
-    const string& s_;  ///< 待解析文本
-    size_t p_ = 0;     ///< 当前读取位置
+    const string& inputText;  ///< 待解析文本
+    size_t parsePosition = 0;     ///< 当前读取位置
 
     /**
      * @brief 抛出带偏移量的错误；key 是具体原因的消息键。
      */
     [[noreturn]] void fail(const string& key) const {
-        throw std::runtime_error(pcp::i18n::translate("json.error_at", {std::to_string(p_), pcp::i18n::translate(key)}));
+        throw std::runtime_error(pcp::i18n::translate("json.error_at", {std::to_string(parsePosition), pcp::i18n::translate(key)}));
     }
 
     /**
      * @brief 跳过 JSON 空白字符。
      */
-    void ws() { while (p_ < s_.size() && (s_[p_] == ' ' || s_[p_] == '\t' || s_[p_] == '\n' || s_[p_] == '\r')) p_++; }
+    void ws() { while (parsePosition < inputText.size() && (inputText[parsePosition] == ' ' || inputText[parsePosition] == '\t' || inputText[parsePosition] == '\n' || inputText[parsePosition] == '\r')) parsePosition++; }
 
     /**
      * @brief 把 Unicode 码点编码为 UTF-8 并追加。
@@ -143,10 +143,10 @@ private:
      * @brief 读取 \u 后的 4 位十六进制数。
      */
     uint32_t hex4() {
-        if (p_ + 4 > s_.size()) fail("json.u_incomplete");
+        if (parsePosition + 4 > inputText.size()) fail("json.u_incomplete");
         uint32_t v = 0;
         for (int i = 0; i < 4; i++) {
-            char c = s_[p_++]; v <<= 4;
+            char c = inputText[parsePosition++]; v <<= 4;
             if (c >= '0' && c <= '9') v |= c - '0';
             else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
             else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
@@ -159,15 +159,15 @@ private:
      * @brief 解析字符串，处理转义与代理对。
      */
     string parseString() {
-        if (p_ >= s_.size() || s_[p_] != '"') fail("json.expect_string");
-        p_++; string o;
+        if (parsePosition >= inputText.size() || inputText[parsePosition] != '"') fail("json.expect_string");
+        parsePosition++; string o;
         while (true) {
-            if (p_ >= s_.size()) fail("json.unterminated_string");
-            char c = s_[p_++];
+            if (parsePosition >= inputText.size()) fail("json.unterminated_string");
+            char c = inputText[parsePosition++];
             if (c == '"') break;
             if (c != '\\') { o += c; continue; }
-            if (p_ >= s_.size()) fail("json.escape_incomplete");
-            char e = s_[p_++];
+            if (parsePosition >= inputText.size()) fail("json.escape_incomplete");
+            char e = inputText[parsePosition++];
             switch (e) {
                 case '"': o += '"'; break; case '\\': o += '\\'; break; case '/': o += '/'; break;
                 case 'b': o += '\b'; break; case 'f': o += '\f'; break; case 'n': o += '\n'; break;
@@ -175,8 +175,8 @@ private:
                 case 'u': {
                     uint32_t cp = hex4();
                     if (cp >= 0xD800 && cp < 0xDC00) {  // 高代理项，需接低代理项
-                        if (p_ + 1 < s_.size() && s_[p_] == '\\' && s_[p_ + 1] == 'u') {
-                            p_ += 2; uint32_t lo = hex4();
+                        if (parsePosition + 1 < inputText.size() && inputText[parsePosition] == '\\' && inputText[parsePosition + 1] == 'u') {
+                            parsePosition += 2; uint32_t lo = hex4();
                             if (lo >= 0xDC00 && lo < 0xE000) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                             else cp = 0xFFFD;
                         } else cp = 0xFFFD;
@@ -196,45 +196,45 @@ private:
     Value parseValue(int depth) {
         if (depth > 512) fail("json.too_deep");
         ws();
-        if (p_ >= s_.size()) fail("json.unexpected_end");
-        char c = s_[p_];
+        if (parsePosition >= inputText.size()) fail("json.unexpected_end");
+        char c = inputText[parsePosition];
         if (c == '{') {
-            p_++; Value v; v.type = Value::Obj;
+            parsePosition++; Value v; v.type = Value::OBJ;
             ws();
-            if (p_ < s_.size() && s_[p_] == '}') { p_++; return v; }
+            if (parsePosition < inputText.size() && inputText[parsePosition] == '}') { parsePosition++; return v; }
             while (true) {
-                ws(); if (p_ < s_.size() && s_[p_] == '}') { p_++; break; }  // 尾逗号
+                ws(); if (parsePosition < inputText.size() && inputText[parsePosition] == '}') { parsePosition++; break; }  // 尾逗号
                 string k = parseString();
-                ws(); if (p_ >= s_.size() || s_[p_] != ':') fail("json.expect_colon"); p_++;
+                ws(); if (parsePosition >= inputText.size() || inputText[parsePosition] != ':') fail("json.expect_colon"); parsePosition++;
                 v.keys.push_back(std::move(k));
                 v.arr.push_back(parseValue(depth + 1)); ws();
-                if (p_ < s_.size() && s_[p_] == ',') { p_++; continue; }
-                if (p_ < s_.size() && s_[p_] == '}') { p_++; break; }
+                if (parsePosition < inputText.size() && inputText[parsePosition] == ',') { parsePosition++; continue; }
+                if (parsePosition < inputText.size() && inputText[parsePosition] == '}') { parsePosition++; break; }
                 fail("json.expect_comma_brace");
             }
             return v;
         }
         if (c == '[') {
-            p_++; Value v; v.type = Value::Arr;
+            parsePosition++; Value v; v.type = Value::ARR;
             ws();
-            if (p_ < s_.size() && s_[p_] == ']') { p_++; return v; }
+            if (parsePosition < inputText.size() && inputText[parsePosition] == ']') { parsePosition++; return v; }
             while (true) {
-                ws(); if (p_ < s_.size() && s_[p_] == ']') { p_++; break; }  // 尾逗号
+                ws(); if (parsePosition < inputText.size() && inputText[parsePosition] == ']') { parsePosition++; break; }  // 尾逗号
                 v.arr.push_back(parseValue(depth + 1));
-                ws(); if (p_ < s_.size() && s_[p_] == ',') { p_++; continue; }
-                if (p_ < s_.size() && s_[p_] == ']') { p_++; break; }
+                ws(); if (parsePosition < inputText.size() && inputText[parsePosition] == ',') { parsePosition++; continue; }
+                if (parsePosition < inputText.size() && inputText[parsePosition] == ']') { parsePosition++; break; }
                 fail("json.expect_comma_bracket");
             }
             return v;
         }
         if (c == '"') return Value::str(parseString());
-        if (s_.compare(p_, 4, "true") == 0) { p_ += 4; return Value::boolean(true); }
-        if (s_.compare(p_, 5, "false") == 0) { p_ += 5; return Value::boolean(false); }
-        if (s_.compare(p_, 4, "null") == 0) { p_ += 4; return Value(); }
-        size_t st = p_;
-        while (p_ < s_.size() && (std::isdigit(static_cast<unsigned char>(s_[p_])) || s_[p_] == '-' || s_[p_] == '+' || s_[p_] == '.' || s_[p_] == 'e' || s_[p_] == 'E')) p_++;
-        if (st == p_) fail("json.unknown_char");
-        return Value::num(s_.substr(st, p_ - st));
+        if (inputText.compare(parsePosition, 4, "true") == 0) { parsePosition += 4; return Value::boolean(true); }
+        if (inputText.compare(parsePosition, 5, "false") == 0) { parsePosition += 5; return Value::boolean(false); }
+        if (inputText.compare(parsePosition, 4, "null") == 0) { parsePosition += 4; return Value(); }
+        size_t st = parsePosition;
+        while (parsePosition < inputText.size() && (std::isdigit(static_cast<unsigned char>(inputText[parsePosition])) || inputText[parsePosition] == '-' || inputText[parsePosition] == '+' || inputText[parsePosition] == '.' || inputText[parsePosition] == 'e' || inputText[parsePosition] == 'E')) parsePosition++;
+        if (st == parsePosition) fail("json.unknown_char");
+        return Value::num(inputText.substr(st, parsePosition - st));
     }
 };
 

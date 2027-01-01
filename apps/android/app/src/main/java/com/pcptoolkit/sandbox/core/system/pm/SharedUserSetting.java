@@ -5,7 +5,7 @@ import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.AtomicFile;
 
-import java.io.FileOutputStream;
+import java.io.FileNotFoundException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -16,7 +16,7 @@ import com.pcptoolkit.sandbox.utils.Slog;
 
 public final class SharedUserSetting implements Parcelable {
     public static final String TAG = "SharedUserSetting";
-    public static final Map<String, SharedUserSetting> sSharedUsers = new HashMap<>();
+    public static final Map<String, SharedUserSetting> sharedUsers = new HashMap<>();
 
     String name;
     int userId;
@@ -39,19 +39,15 @@ public final class SharedUserSetting implements Parcelable {
                 + name + "/" + userId + "}";
     }
 
-    public static void saveSharedUsers() {
+    public static boolean saveSharedUsers() {
         Parcel parcel = Parcel.obtain();
-        FileOutputStream fileOutputStream = null;
-        AtomicFile atomicFile = new AtomicFile(SandboxEnvironment.getSharedUserConf());
         try {
-            parcel.writeMap(sSharedUsers);
-
-            fileOutputStream = atomicFile.startWrite();
-            FileUtils.writeParcelToOutput(parcel, fileOutputStream);
-            atomicFile.finishWrite(fileOutputStream);
+            parcel.writeMap(sharedUsers);
+            FileUtils.writeAtomicParcel(SandboxEnvironment.getSharedUserConf(), parcel);
+            return true;
         } catch (Exception e) {
-            e.printStackTrace();
-            atomicFile.failWrite(fileOutputStream);
+            Slog.w(TAG, "Unable to save shared-user metadata", e);
+            return false;
         } finally {
             parcel.recycle();
         }
@@ -60,35 +56,22 @@ public final class SharedUserSetting implements Parcelable {
     public static void loadSharedUsers() {
         Parcel parcel = Parcel.obtain();
         try {
-            byte[] sharedUsersBytes = FileUtils.toByteArray(SandboxEnvironment.getSharedUserConf());
-            if (sharedUsersBytes == null || sharedUsersBytes.length == 0) {
-                
-                return;
-            }
-            
-            
-            
-            if (sharedUsersBytes.length < 100) { 
-                Slog.w(TAG, "Detected old format SharedUserSetting data, clearing for fresh start");
-                SandboxEnvironment.getSharedUserConf().delete();
-                synchronized (sSharedUsers) {
-                    sSharedUsers.clear();
-                }
-                return;
-            }
-            
+            byte[] sharedUsersBytes = new AtomicFile(SandboxEnvironment.getSharedUserConf()).readFully();
+            if (sharedUsersBytes.length == 0) return;
             parcel.unmarshall(sharedUsersBytes, 0, sharedUsersBytes.length);
             parcel.setDataPosition(0);
 
             HashMap hashMap = parcel.readHashMap(SharedUserSetting.class.getClassLoader());
-            synchronized (sSharedUsers) {
-                sSharedUsers.clear();
-                sSharedUsers.putAll(hashMap);
+            synchronized (sharedUsers) {
+                sharedUsers.clear();
+                sharedUsers.putAll(hashMap);
             }
+        } catch (FileNotFoundException absent) {
+            // First run.
         } catch (Exception e) {
             Slog.w(TAG, "Unreadable shared-user metadata; preserving original file", e);
-            synchronized (sSharedUsers) {
-                sSharedUsers.clear();
+            synchronized (sharedUsers) {
+                sharedUsers.clear();
             }
         } finally {
             parcel.recycle();

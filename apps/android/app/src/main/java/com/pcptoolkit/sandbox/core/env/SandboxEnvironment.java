@@ -1,7 +1,6 @@
 package com.pcptoolkit.sandbox.core.env;
 
 import java.io.File;
-import java.util.Locale;
 
 import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
@@ -9,38 +8,37 @@ import com.pcptoolkit.sandbox.utils.FileUtils;
 
 
 public class SandboxEnvironment {
-    private static final File sVirtualRoot = new File(SandboxEngine.getContext().getCacheDir().getParent(), "sandbox");
-    private static final File sExternalVirtualRoot = SandboxEngine.getContext().getExternalFilesDir("sandbox");
+    private static final File virtualRoot = new File(SandboxEngine.getContext().getCacheDir().getParent(), "sandbox");
+    private static final File externalVirtualRoot = SandboxEngine.getContext().getExternalFilesDir("sandbox");
 
-    public static File JUNIT_JAR = new File(getCacheDir(), "junit.apk");
     public static File EMPTY_JAR = new File(getCacheDir(), "empty.apk");
 
     public static void load() {
-        FileUtils.mkdirs(sVirtualRoot);
-        FileUtils.mkdirs(sExternalVirtualRoot);
+        FileUtils.mkdirs(virtualRoot);
+        FileUtils.mkdirs(externalVirtualRoot);
         FileUtils.mkdirs(getSystemDir());
         FileUtils.mkdirs(getCacheDir());
         FileUtils.mkdirs(getProcDir());
     }
 
     public static File getVirtualRoot() {
-        return sVirtualRoot;
+        return virtualRoot;
     }
 
     public static File getExternalVirtualRoot() {
-        return sExternalVirtualRoot;
+        return externalVirtualRoot;
     }
 
     public static File getSystemDir() {
-        return new File(sVirtualRoot, "system");
+        return new File(virtualRoot, "system");
     }
 
     public static File getProcDir() {
-        return new File(sVirtualRoot, "proc");
+        return new File(virtualRoot, "proc");
     }
 
     public static File getCacheDir() {
-        return new File(sVirtualRoot, "cache");
+        return new File(virtualRoot, "cache");
     }
 
     public static File getUserInfoConf() {
@@ -59,42 +57,38 @@ public class SandboxEnvironment {
         return new File(getSystemDir(), "shared-user.conf");
     }
 
-    public static File getFakeLocationConf() {
-        return new File(getSystemDir(), "fake-location.conf");
-    }
-
     public static File getPackageConf(String packageName) {
         return new File(getAppDir(packageName), "package.conf");
     }
 
     public static File getExternalUserDir(int userId) {
-        return new File(sExternalVirtualRoot, String.format(Locale.CHINA, "storage/emulated/%d/", userId));
+        return new File(externalVirtualRoot, "storage/emulated/" + userId + "/");
     }
 
     public static File getUserDir(int userId) {
-        return new File(sVirtualRoot, String.format(Locale.CHINA, "data/user/%d", userId));
+        return new File(virtualRoot, "data/user/" + userId);
     }
 
     public static File getExternalObbDir(String packageName, int userId) {
-        return new File(getExternalUserDir(userId), String.format(Locale.CHINA, "Android/obb/%s", packageName));
+        return new File(getExternalUserDir(userId), "Android/obb/" + packageName);
     }
 
 
     public static File getDeDataDir(String packageName, int userId) {
-        return new File(sVirtualRoot, String.format(Locale.CHINA, "data/user_de/%d/%s", userId, packageName));
+        return new File(virtualRoot, "data/user_de/" + userId + "/" + packageName);
     }
 
     public static File getExternalDataDir(String packageName, int userId) {
-        return new File(getExternalUserDir(userId), String.format(Locale.CHINA, "Android/data/%s", packageName));
+        return new File(getExternalUserDir(userId), "Android/data/" + packageName);
     }
 
 
     public static File getDataDir(String packageName, int userId) {
-        return new File(sVirtualRoot, String.format(Locale.CHINA, "data/user/%d/%s", userId, packageName));
+        return new File(virtualRoot, "data/user/" + userId + "/" + packageName);
     }
 
     public static File getProcDir(int pid) {
-        File file = new File(getProcDir(), String.format(Locale.CHINA, "%d", pid));
+        File file = new File(getProcDir(), Integer.toString(pid));
         FileUtils.mkdirs(file);
         return file;
     }
@@ -128,11 +122,11 @@ public class SandboxEnvironment {
     }
 
     public static File getAppDir(String packageName) {
-        return new File(sVirtualRoot, "data/app/" + packageName);
+        return new File(virtualRoot, "data/app/" + packageName);
     }
 
     public static File getBaseApkDir(String packageName) {
-        return new File(sVirtualRoot, "data/app/" + packageName + "/base.apk");
+        return new File(virtualRoot, "data/app/" + packageName + "/base.apk");
     }
 
     public static File getSplitApkDir(String packageName) {

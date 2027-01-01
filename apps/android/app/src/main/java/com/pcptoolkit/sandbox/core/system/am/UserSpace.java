@@ -7,7 +7,7 @@ import java.util.Map;
 
 
 public class UserSpace {
-    public final ActiveServices mActiveServices = new ActiveServices();
-    public final ActivityStack mStack = new ActivityStack();
-    public final Map<IBinder, PendingIntentRecord> mIntentSenderRecords = new HashMap<>();
+    public final ActiveServices activeServices = new ActiveServices();
+    public final ActivityStack stack = new ActivityStack();
+    public final Map<IBinder, PendingIntentRecord> intentSenderRecords = new HashMap<>();
 }

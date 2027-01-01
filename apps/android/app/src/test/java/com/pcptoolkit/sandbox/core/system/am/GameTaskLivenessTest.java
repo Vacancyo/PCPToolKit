@@ -52,6 +52,21 @@ public class GameTaskLivenessTest {
         assertEquals(4, BringGameTaskCode.FAILED);
     }
 
+    @Test public void hostLaunchRecoversOnlyTasklessLiveProcesses() {
+        assertEquals(GameTaskLiveness.HostLaunchAction.RESTART,
+                GameTaskLiveness.hostLaunchAction(GameTaskStateCode.PROCESS_ONLY));
+        assertEquals(GameTaskLiveness.HostLaunchAction.START,
+                GameTaskLiveness.hostLaunchAction(GameTaskStateCode.NOT_RUNNING));
+        assertEquals(GameTaskLiveness.HostLaunchAction.RETURN,
+                GameTaskLiveness.hostLaunchAction(GameTaskStateCode.RETURNABLE));
+        assertEquals(GameTaskLiveness.HostLaunchAction.WAIT,
+                GameTaskLiveness.hostLaunchAction(GameTaskStateCode.STARTING));
+        assertEquals(GameTaskLiveness.HostLaunchAction.REJECT,
+                GameTaskLiveness.hostLaunchAction(GameTaskStateCode.UNKNOWN));
+        assertEquals(GameTaskLiveness.HostLaunchAction.REJECT,
+                GameTaskLiveness.hostLaunchAction(-1));
+    }
+
     @Test public void pendingLaunchBlocksNewLaunch() {
         assertEquals(BringGameTaskCode.STARTING, GameTaskLiveness.noTargetResult(true));
         assertEquals(BringGameTaskCode.NO_RETURNABLE_TASK, GameTaskLiveness.noTargetResult(false));

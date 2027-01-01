@@ -3,9 +3,8 @@ package com.pcptoolkit.sandbox.core.system.pm;
 
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.util.AtomicFile;
 
-import java.io.FileOutputStream;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -14,7 +13,6 @@ import java.util.Map;
 import com.pcptoolkit.sandbox.core.env.SandboxEnvironment;
 import com.pcptoolkit.sandbox.core.system.user.SandboxUserHandle;
 import com.pcptoolkit.sandbox.entity.pm.InstallOption;
-import com.pcptoolkit.sandbox.utils.CloseUtils;
 import com.pcptoolkit.sandbox.utils.FileUtils;
 
 
@@ -88,24 +86,21 @@ public class SandboxPackageSettings implements Parcelable {
     }
 
     public boolean save() {
+        return save(SandboxEnvironment.getPackageConf(pkg.packageName));
+    }
+
+    boolean save(File file) {
         synchronized (this) {
             Parcel parcel = Parcel.obtain();
-            AtomicFile atomicFile = new AtomicFile(SandboxEnvironment.getPackageConf(pkg.packageName));
-            FileOutputStream fileOutputStream = null;
             try {
                 writeToParcel(parcel, 0);
-                parcel.setDataPosition(0);
-                fileOutputStream = atomicFile.startWrite();
-                FileUtils.writeParcelToOutput(parcel, fileOutputStream);
-                atomicFile.finishWrite(fileOutputStream);
+                FileUtils.writeAtomicParcel(file, parcel);
                 return true;
-            } catch (Throwable e) {
+            } catch (Exception e) {
                 e.printStackTrace();
-                atomicFile.failWrite(fileOutputStream);
                 return false;
             } finally {
                 parcel.recycle();
-                CloseUtils.close(fileOutputStream);
             }
         }
     }

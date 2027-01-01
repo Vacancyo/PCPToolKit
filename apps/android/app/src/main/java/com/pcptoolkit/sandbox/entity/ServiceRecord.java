@@ -3,85 +3,74 @@ package com.pcptoolkit.sandbox.entity;
 import android.app.Service;
 import android.content.Intent;
 import android.os.IBinder;
-import android.os.RemoteException;
 
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 
 public class ServiceRecord {
-    private Service mService;
-    private Map<Intent.FilterComparison, BoundInfo> mBounds = new HashMap<>();
+    private Service service;
+    private final Map<Intent.FilterComparison, BoundInfo> bounds = new ConcurrentHashMap<>();
     private boolean rebind;
-    private int mStartId;
+    private int startId;
+    private IBinder token;
+    private Intent proxyIntent;
+
+    public IBinder getToken() { return token; }
+    public void setToken(IBinder token) { this.token = token; }
+    public Intent getProxyIntent() { return proxyIntent; }
+    public void setProxyIntent(Intent intent) { proxyIntent = intent; }
 
     public class BoundInfo {
-        private IBinder mIBinder;
-        private AtomicInteger mBindCount = new AtomicInteger(0);
+        private volatile IBinder iBinder;
+        private AtomicInteger bindCount = new AtomicInteger(0);
 
         public int incrementAndGetBindCount() {
-            return mBindCount.incrementAndGet();
+            return bindCount.incrementAndGet();
         }
 
         public int decrementAndGetBindCount() {
-            return mBindCount.decrementAndGet();
+            return bindCount.updateAndGet(value -> Math.max(0, value - 1));
         }
 
         public IBinder getIBinder() {
-            return mIBinder;
+            return iBinder;
         }
 
         public void setIBinder(IBinder IBinder) {
-            mIBinder = IBinder;
+            iBinder = IBinder;
         }
     }
 
     public int getStartId() {
-        return mStartId;
+        return startId;
     }
 
     public void setStartId(int startId) {
-        mStartId = startId;
+        this.startId = startId;
     }
 
     public Service getService() {
-        return mService;
+        return service;
     }
 
     public void setService(Service service) {
-        mService = service;
+        this.service = service;
     }
 
     public IBinder getBinder(Intent intent) {
-        BoundInfo boundInfo = getOrCreateBoundInfo(intent);
-        return boundInfo.getIBinder();
+        BoundInfo boundInfo = bounds.get(new Intent.FilterComparison(intent));
+        return boundInfo == null ? null : boundInfo.getIBinder();
     }
 
     public boolean hasBinder(Intent intent) {
-        BoundInfo boundInfo = getOrCreateBoundInfo(intent);
-        return boundInfo.getIBinder() != null;
+        IBinder binder = getBinder(intent);
+        return binder != null && binder.isBinderAlive();
     }
 
     public void addBinder(Intent intent, final IBinder iBinder) {
-        final Intent.FilterComparison filterComparison = new Intent.FilterComparison(intent);
-        BoundInfo boundInfo = getOrCreateBoundInfo(intent);
-        if (boundInfo == null) {
-            boundInfo = new BoundInfo();
-            mBounds.put(filterComparison, boundInfo);
-        }
-        boundInfo.setIBinder(iBinder);
-        try {
-            iBinder.linkToDeath(new IBinder.DeathRecipient() {
-                @Override
-                public void binderDied() {
-                    iBinder.unlinkToDeath(this, 0);
-                    mBounds.remove(filterComparison);
-                }
-            }, 0);
-        } catch (RemoteException e) {
-            e.printStackTrace();
-        }
+        getOrCreateBoundInfo(intent).setIBinder(iBinder);
     }
 
     public int incrementAndGetBindCount(Intent intent) {
@@ -91,7 +80,7 @@ public class ServiceRecord {
 
     public boolean decreaseConnectionCount(Intent intent) {
         Intent.FilterComparison filterComparison = new Intent.FilterComparison(intent);
-        BoundInfo boundInfo = mBounds.get(filterComparison);
+        BoundInfo boundInfo = bounds.get(filterComparison);
         if (boundInfo == null)
             return true;
         int i = boundInfo.decrementAndGetBindCount();
@@ -103,13 +92,7 @@ public class ServiceRecord {
     }
 
     public BoundInfo getOrCreateBoundInfo(Intent intent) {
-        Intent.FilterComparison filterComparison = new Intent.FilterComparison(intent);
-        BoundInfo boundInfo = mBounds.get(filterComparison);
-        if (boundInfo == null) {
-            boundInfo = new BoundInfo();
-            mBounds.put(filterComparison, boundInfo);
-        }
-        return boundInfo;
+        return bounds.computeIfAbsent(new Intent.FilterComparison(intent), key -> new BoundInfo());
     }
 
     public boolean isRebind() {

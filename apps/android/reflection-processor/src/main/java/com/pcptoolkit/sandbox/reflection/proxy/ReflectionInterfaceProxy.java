@@ -33,27 +33,27 @@ import com.pcptoolkit.sandbox.reflection.annotation.MirrorParamClassName;
 
 public class ReflectionInterfaceProxy {
 
-    private final List<ReflectionInterfaceInfo> mReflections = new ArrayList<>();
+    private final List<ReflectionInterfaceInfo> reflections = new ArrayList<>();
     
-    private final String mClassName;
+    private final String className;
     
-    private final String mPackageName;
+    private final String packageName;
     
-    private final String mOrigClassName;
+    private final String origClassName;
     private Map<String, String> realMaps;
 
     public ReflectionInterfaceProxy(String packageName, String className, String origClassName) {
-        mPackageName = packageName;
-        mClassName = className;
-        mOrigClassName = origClassName;
+        this.packageName = packageName;
+        this.className = className;
+        this.origClassName = origClassName;
     }
 
     public JavaFile generateInterfaceCode() {
-        String finalClass = mClassName
-                .replace(mPackageName + ".", "")
+        String finalClass = className
+                .replace(packageName + ".", "")
                 .replace(".", "");
         AnnotationSpec annotationSpec = AnnotationSpec.builder(MirrorClassNameNotProcess.class)
-                .addMember("value","$S", realMaps.get(mOrigClassName))
+                .addMember("value","$S", realMaps.get(origClassName))
                 .build();
 
         
@@ -61,7 +61,7 @@ public class ReflectionInterfaceProxy {
                 .addAnnotation(annotationSpec)
                 .addModifiers(Modifier.PUBLIC);
 
-        for (ReflectionInterfaceInfo reflection : mReflections) {
+        for (ReflectionInterfaceInfo reflection : reflections) {
             MethodSpec.Builder method = MethodSpec.methodBuilder(reflection.getExecutableElement().getSimpleName().toString())
                     .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT);
 
@@ -108,7 +108,7 @@ public class ReflectionInterfaceProxy {
             }
             interfaceBuilder.addMethod(method.build());
         }
-        return JavaFile.builder(mPackageName, interfaceBuilder.build()).build();
+        return JavaFile.builder(packageName, interfaceBuilder.build()).build();
     }
 
     private MethodSpec generateFieldSet(ReflectionInterfaceInfo reflection) {
@@ -139,7 +139,7 @@ public class ReflectionInterfaceProxy {
     }
 
     public void add(ReflectionInterfaceInfo interfaceInfo) {
-        mReflections.add(interfaceInfo);
+        reflections.add(interfaceInfo);
     }
 
     public void setRealMap(Map<String, String> realMaps) {

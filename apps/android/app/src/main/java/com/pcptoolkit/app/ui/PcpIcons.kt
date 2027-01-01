@@ -210,7 +210,7 @@ internal fun PcpGearIcon(color: Color) {
             }
         }
         drawCircle(
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             radius = size.minDimension * 0.13f,
             center = center
         )

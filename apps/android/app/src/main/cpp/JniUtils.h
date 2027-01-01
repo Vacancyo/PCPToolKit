@@ -13,7 +13,7 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file JniUtils.h
+ * @file JNIUtils.h
  * @brief JNI 字符串与数组转换接口。
  *
  * 该代码文件声明 Java 字符串、标准 UTF-8 字符串和 Java 字符串数组之间的安全转换接口。

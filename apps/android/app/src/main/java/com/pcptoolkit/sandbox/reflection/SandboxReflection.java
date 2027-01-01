@@ -5,9 +5,8 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 import com.pcptoolkit.sandbox.reflection.annotation.MirrorClass;
 import com.pcptoolkit.sandbox.reflection.annotation.MirrorClassName;
@@ -27,12 +26,24 @@ import com.pcptoolkit.sandbox.reflection.utils.Reflector;
 @SuppressWarnings("unchecked")
 public class SandboxReflection {
     public static boolean DEBUG = false;
-    public static boolean CACHE = false;
-    private static final Map<Class<?>, Object> sProxyCache = new HashMap<>();
-    private static final Map<Class<?>, Object> sProxyWithExceptionCache = new HashMap<>();
+    private static final Map<Class<?>, Object> proxyCache = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Object> proxyWithExceptionCache = new ConcurrentHashMap<>();
 
     
-    private static final WeakHashMap<Object, Map<Class<?>, Object>> sCallerProxyCache = new WeakHashMap<>();
+    // Mirror methods belong to fixed generated interfaces. Cache only unbound
+    // reflection metadata; never retain a caller/game object in this map.
+    private static final Map<Class<?>, Map<Method, Reflector>> members = new ConcurrentHashMap<>();
+
+    private interface MemberResolver { Reflector resolve() throws Throwable; }
+
+    private static Reflector member(Class<?> target, Method method, MemberResolver resolver) throws Throwable {
+        Map<Method, Reflector> members = SandboxReflection.members.computeIfAbsent(target, key -> new ConcurrentHashMap<>());
+        Reflector cached = members.get(method);
+        if (cached != null) return cached;
+        Reflector resolved = resolver.resolve();
+        Reflector existing = members.putIfAbsent(method, resolved);
+        return existing == null ? resolved : existing;
+    }
 
 
 
@@ -62,7 +73,7 @@ public class SandboxReflection {
                         MirrorFieldNotProcess bFieldNotProcess = method.getAnnotation(MirrorFieldNotProcess.class);
                         if (bField != null || bFieldNotProcess != null) {
                             Object call;
-                            Reflector on = Reflector.on(aClass).field(name);
+                            Reflector on = member(aClass, method, () -> Reflector.on(aClass).field(method.getName()));
                             if (isStatic) {
                                 call = on.get();
                             } else {
@@ -78,8 +89,8 @@ public class SandboxReflection {
                         MirrorFieldSetNotProcess bFieldSetNotProcess = method.getAnnotation(MirrorFieldSetNotProcess.class);
                         if (bFieldSetNotProcess != null) {
                             
-                            name = name.substring("_set_".length());
-                            Reflector on = Reflector.on(aClass).field(name);
+                            final String fieldName = name.substring("_set_".length());
+                            Reflector on = member(aClass, method, () -> Reflector.on(aClass).field(fieldName));
                             if (isStatic) {
                                 on.set(args[0]);
                             } else {
@@ -95,24 +106,23 @@ public class SandboxReflection {
                         MirrorFieldCheckNotProcess bFieldCheckNotProcess = method.getAnnotation(MirrorFieldCheckNotProcess.class);
                         if (bFieldCheckNotProcess != null) {
                             
-                            name = name.substring("_check_".length());
+                            final String fieldName = name.substring("_check_".length());
                             try {
-                                Reflector on = Reflector.on(aClass).field(name);
+                                Reflector on = Reflector.on(aClass).field(fieldName);
                                 return on.getField();
                             } catch (Throwable ignored) {
                                 return null;
                             }
                         }
 
-                        Class<?>[] paramClass = getParamClass(method);
 
                         
                         MirrorMethodCheckNotProcess bMethodCheckNotProcess = method.getAnnotation(MirrorMethodCheckNotProcess.class);
                         if (bMethodCheckNotProcess != null) {
                             
-                            name = name.substring("_check_".length());
+                            final String methodName = name.substring("_check_".length());
                             try {
-                                return Reflector.on(aClass).method(name, paramClass).getMethod();
+                                return Reflector.on(aClass).method(methodName, getParamClass(method)).getMethod();
                             } catch (Throwable ignored) {
                                 return null;
                             }
@@ -122,12 +132,12 @@ public class SandboxReflection {
                         MirrorConstructor bConstructor = method.getAnnotation(MirrorConstructor.class);
                         MirrorConstructorNotProcess bConstructorNotProcess = method.getAnnotation(MirrorConstructorNotProcess.class);
                         if (bConstructor != null || bConstructorNotProcess != null) {
-                            Reflector on = Reflector.on(aClass).constructor(paramClass);
+                            Reflector on = member(aClass, method, () -> Reflector.on(aClass).constructor(getParamClass(method)));
                             return on.newInstance(args);
                         }
 
                         Object call;
-                        Reflector on = Reflector.on(aClass).method(name, paramClass);
+                        Reflector on = member(aClass, method, () -> Reflector.on(aClass).method(method.getName(), getParamClass(method)));
                         if (isStatic) {
                             call = on.call(args);
                         } else {
@@ -159,9 +169,11 @@ public class SandboxReflection {
 
             if (caller == null) {
                 if (withException) {
-                    sProxyWithExceptionCache.put(clazz, o);
+                    Object existing = proxyWithExceptionCache.putIfAbsent(clazz, o);
+                    if (existing != null) return (T) existing;
                 } else {
-                    sProxyCache.put(clazz, o);
+                    Object existing = proxyCache.putIfAbsent(clazz, o);
+                    if (existing != null) return (T) existing;
                 }
             }
             return (T) o;
@@ -176,9 +188,9 @@ public class SandboxReflection {
             if (caller == null) {
                 Object o;
                 if (withException) {
-                    o = sProxyWithExceptionCache.get(clazz);
+                    o = proxyWithExceptionCache.get(clazz);
                 } else {
-                    o = sProxyCache.get(clazz);
+                    o = proxyCache.get(clazz);
                 }
                 if (o != null) {
                     return (T) o;

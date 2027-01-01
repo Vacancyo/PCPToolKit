@@ -10,14 +10,14 @@ import java.util.List;
 
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.core.system.ServiceManager;
-import com.pcptoolkit.sandbox.core.system.notification.IBNotificationManagerService;
+import com.pcptoolkit.sandbox.core.system.notification.ISandboxNotificationManagerService;
 
 
-public class SandboxNotificationManager extends SandboxServiceClient<IBNotificationManagerService> {
-    private static final SandboxNotificationManager sNotificationManager = new SandboxNotificationManager();
+public class SandboxNotificationManager extends SandboxServiceClient<ISandboxNotificationManagerService> {
+    private static final SandboxNotificationManager INSTANCE = new SandboxNotificationManager();
 
     public static SandboxNotificationManager get() {
-        return sNotificationManager;
+        return INSTANCE;
     }
 
     @Override

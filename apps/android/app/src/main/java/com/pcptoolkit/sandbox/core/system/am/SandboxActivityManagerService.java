@@ -31,19 +31,19 @@ import com.pcptoolkit.sandbox.utils.Slog;
 import static android.content.pm.PackageManager.GET_META_DATA;
 
 
-public class SandboxActivityManagerService extends IBActivityManagerService.Stub implements ISystemService {
+public class SandboxActivityManagerService extends ISandboxActivityManagerService.Stub implements ISystemService {
     public static final String TAG = "SandboxActivityManagerService";
-    private static final SandboxActivityManagerService sService = new SandboxActivityManagerService();
-    private final Map<Integer, UserSpace> mUserSpace = new HashMap<>();
-    private final SandboxPackageManagerService mPms = SandboxPackageManagerService.get();
-    private final BroadcastManager mBroadcastManager;
+    private static final SandboxActivityManagerService INSTANCE = new SandboxActivityManagerService();
+    private final Map<Integer, UserSpace> userSpace = new HashMap<>();
+    private final SandboxPackageManagerService pms = SandboxPackageManagerService.get();
+    private final BroadcastManager broadcastManager;
 
     public static SandboxActivityManagerService get() {
-        return sService;
+        return INSTANCE;
     }
 
     public SandboxActivityManagerService() {
-        mBroadcastManager = BroadcastManager.startSystem(this, mPms);
+        broadcastManager = BroadcastManager.startSystem(this, pms);
     }
 
     @Override
@@ -54,10 +54,7 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
     @Override
     public ComponentName startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
-        }
-        return null;
+        return userSpace.activeServices.startService(intent, resolvedType, requireForeground, userId);
     }
 
     @Override
@@ -113,9 +110,7 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
     @Override
     public IBinder peekService(Intent intent, String resolvedType, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.peekService(intent, resolvedType, userId);
-        }
+        return userSpace.activeServices.peekService(intent, resolvedType, userId);
     }
 
     @Override
@@ -127,8 +122,8 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
         }
         ActivityRecord record = (ActivityRecord) activityRecord;
         UserSpace userSpace = getOrCreateSpaceLocked(process.userId);
-        synchronized (userSpace.mStack) {
-            userSpace.mStack.onActivityCreated(process, taskId, token, record);
+        synchronized (userSpace.stack) {
+            userSpace.stack.onActivityCreated(process, taskId, token, record);
         }
     }
 
@@ -140,8 +135,8 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
             return;
         }
         UserSpace userSpace = getOrCreateSpaceLocked(process.userId);
-        synchronized (userSpace.mStack) {
-            userSpace.mStack.onActivityResumed(process.userId, token);
+        synchronized (userSpace.stack) {
+            userSpace.stack.onActivityResumed(process.userId, token);
         }
     }
 
@@ -153,8 +148,8 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
             return;
         }
         UserSpace userSpace = getOrCreateSpaceLocked(process.userId);
-        synchronized (userSpace.mStack) {
-            userSpace.mStack.onActivityDestroyed(process.userId, token);
+        synchronized (userSpace.stack) {
+            userSpace.stack.onActivityDestroyed(process.userId, token);
         }
     }
 
@@ -166,8 +161,8 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
             return;
         }
         UserSpace userSpace = getOrCreateSpaceLocked(process.userId);
-        synchronized (userSpace.mStack) {
-            userSpace.mStack.onFinishActivity(process.userId, token);
+        synchronized (userSpace.stack) {
+            userSpace.stack.onFinishActivity(process.userId, token);
         }
     }
 
@@ -177,6 +172,7 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
                 SandboxEngine.getContext().getSystemService(Context.ACTIVITY_SERVICE);
         List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = manager.getRunningAppProcesses();
         Map<Integer, ActivityManager.RunningAppProcessInfo> runningProcessMap = new HashMap<>();
+        if (runningAppProcesses == null) return new RunningAppProcessInfo();
         for (ActivityManager.RunningAppProcessInfo runningProcess : runningAppProcesses) {
             runningProcessMap.put(runningProcess.pid, runningProcess);
         }
@@ -187,7 +183,7 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
             ActivityManager.RunningAppProcessInfo runningAppProcessInfo = runningProcessMap.get(processRecord.pid);
             if (runningAppProcessInfo != null) {
                 runningAppProcessInfo.processName = processRecord.processName;
-                appProcessInfo.mAppProcessInfoList.add(runningAppProcessInfo);
+                appProcessInfo.appProcessInfoList.add(runningAppProcessInfo);
             }
         }
         return appProcessInfo;
@@ -196,75 +192,78 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
     @Override
     public RunningServiceInfo getRunningServices(String callerPackage, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        return userSpace.mActiveServices.getRunningServiceInfo(callerPackage, userId);
+        return userSpace.activeServices.getRunningServiceInfo(callerPackage, userId);
     }
 
     @Override
     public void scheduleBroadcastReceiver(Intent intent, PendingResultData pendingResultData, int userId) throws RemoteException {
         List<ResolveInfo> resolves = SandboxPackageManagerService.get().queryBroadcastReceivers(intent, GET_META_DATA, null, userId);
 
-        if (resolves.isEmpty()) {
+        if (resolves == null || resolves.isEmpty()) {
             pendingResultData.build().finish();
             Slog.d(TAG, "scheduleBroadcastReceiver empty");
             return;
         }
-        mBroadcastManager.sendBroadcast(pendingResultData);
+        broadcastManager.sendBroadcast(pendingResultData);
+        boolean delivered = false;
         for (ResolveInfo resolve : resolves) {
-            if (resolve == null || resolve.activityInfo == null) {
-                continue;
-            }
+            if (resolve == null || resolve.activityInfo == null) continue;
             ProcessRecord processRecord = SandboxProcessManagerService.get().findProcessRecord(
-                    resolve.activityInfo.packageName,
-                    resolve.activityInfo.processName,
-                    userId
-            );
-            if (processRecord != null) {
-                ReceiverData data = new ReceiverData();
-                data.intent = intent;
-                data.activityInfo = resolve.activityInfo;
-                data.data = pendingResultData;
-                processRecord.bActivityThread.scheduleReceiver(data);
+                    resolve.activityInfo.packageName, resolve.activityInfo.processName, userId);
+            if (processRecord == null) continue;
+            ReceiverData data = new ReceiverData();
+            data.intent = intent;
+            data.activityInfo = resolve.activityInfo;
+            data.data = pendingResultData;
+            try {
+                var thread = processRecord.bActivityThread;
+                if (thread == null) continue;
+                thread.scheduleReceiver(data);
+                delivered = true;
+            } catch (RemoteException | RuntimeException error) {
+                Slog.w(TAG, "Broadcast target unavailable", error);
             }
         }
+        if (!delivered) broadcastManager.finishUndelivered(pendingResultData);
     }
 
     @Override
     public void finishBroadcast(PendingResultData data) throws RemoteException {
-        mBroadcastManager.finishBroadcast(data);
+        broadcastManager.finishBroadcast(data);
     }
 
     @Override
     public String getCallingPackage(IBinder token, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mStack) {
-            return userSpace.mStack.getCallingPackage(token, userId);
+        synchronized (userSpace.stack) {
+            return userSpace.stack.getCallingPackage(token, userId);
         }
     }
 
     @Override
     public ComponentName getCallingActivity(IBinder token, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mStack) {
-            return userSpace.mStack.getCallingActivity(token, userId);
+        synchronized (userSpace.stack) {
+            return userSpace.stack.getCallingActivity(token, userId);
         }
     }
 
     @Override
     public void getIntentSender(IBinder target, String packageName, int uid, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mIntentSenderRecords) {
+        synchronized (userSpace.intentSenderRecords) {
             PendingIntentRecord record = new PendingIntentRecord();
             record.uid = uid;
             record.packageName = packageName;
-            userSpace.mIntentSenderRecords.put(target, record);
+            userSpace.intentSenderRecords.put(target, record);
         }
     }
 
     @Override
     public String getPackageForIntentSender(IBinder target, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mIntentSenderRecords) {
-            PendingIntentRecord record = userSpace.mIntentSenderRecords.get(target);
+        synchronized (userSpace.intentSenderRecords) {
+            PendingIntentRecord record = userSpace.intentSenderRecords.get(target);
             if (record != null) {
                 return record.packageName;
             }
@@ -275,8 +274,8 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
     @Override
     public int getUidForIntentSender(IBinder target, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mIntentSenderRecords) {
-            PendingIntentRecord record = userSpace.mIntentSenderRecords.get(target);
+        synchronized (userSpace.intentSenderRecords) {
+            PendingIntentRecord record = userSpace.intentSenderRecords.get(target);
             if (record != null) {
                 return record.uid;
             }
@@ -287,57 +286,43 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
     @Override
     public void onStartCommand(Intent intent, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.onStartCommand(intent, userId);
-        }
+        userSpace.activeServices.onStartCommand(intent, userId);
     }
 
     @Override
     public UnbindRecord onServiceUnbind(Intent proxyIntent, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.onServiceUnbind(proxyIntent, userId);
-        }
+        return userSpace.activeServices.onServiceUnbind(proxyIntent, userId);
     }
 
     @Override
     public void onServiceDestroy(Intent proxyIntent, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.onServiceDestroy(proxyIntent, userId);
-        }
+        userSpace.activeServices.onServiceDestroy(proxyIntent, userId);
     }
 
     @Override
     public int stopService(Intent intent, String resolvedType, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.stopService(intent, resolvedType, userId);
-        }
+        return userSpace.activeServices.stopService(intent, resolvedType, userId);
     }
 
     @Override
     public Intent bindService(Intent service, IBinder binder, String resolvedType, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.bindService(service, binder, resolvedType, userId);
-        }
+        return userSpace.activeServices.bindService(service, binder, resolvedType, userId);
     }
 
     @Override
     public void unbindService(IBinder binder, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.unbindService(binder, userId);
-        }
+        userSpace.activeServices.unbindService(binder, userId);
     }
 
     @Override
     public void stopServiceToken(ComponentName className, IBinder token, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.stopServiceToken(className, token, userId);
-        }
+        userSpace.activeServices.stopServiceToken(className, token, userId);
     }
 
     @Override
@@ -356,40 +341,49 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
     @Override
     public void startActivity(Intent intent, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mStack) {
-            userSpace.mStack.startActivityLocked(userId, intent, null, null, null, -1, -1, null);
+        synchronized (userSpace.stack) {
+            // Only the host launcher uses this recovery path. Guest activity
+            // launches go through startActivityAms/startActivities.
+            if (intent != null && Intent.ACTION_MAIN.equals(intent.getAction())
+                    && (intent.hasCategory(Intent.CATEGORY_LAUNCHER) || intent.hasCategory(Intent.CATEGORY_INFO))
+                    && Binder.getCallingPid() == SandboxProcessManagerService.getPid(
+                            SandboxEngine.getContext(), SandboxEngine.getHostPkg())) {
+                userSpace.stack.startHostLaunchLocked(userId, intent);
+            } else {
+                userSpace.stack.startActivityLocked(userId, intent, null, null, null, -1, -1, null);
+            }
         }
     }
 
     @Override
     public int startActivityAms(int userId, Intent intent, String resolvedType, IBinder resultTo, String resultWho, int requestCode, int flags, Bundle options) throws RemoteException {
         UserSpace space = getOrCreateSpaceLocked(userId);
-        synchronized (space.mStack) {
-            return space.mStack.startActivityLocked(userId, intent, resolvedType, resultTo, resultWho, requestCode, flags, options);
+        synchronized (space.stack) {
+            return space.stack.startActivityLocked(userId, intent, resolvedType, resultTo, resultWho, requestCode, flags, options);
         }
     }
 
     @Override
     public int startActivities(int userId, Intent[] intent, String[] resolvedType, IBinder resultTo, Bundle options) throws RemoteException {
         UserSpace space = getOrCreateSpaceLocked(userId);
-        synchronized (space.mStack) {
-            return space.mStack.startActivitiesLocked(userId, intent, resolvedType, resultTo, options);
+        synchronized (space.stack) {
+            return space.stack.startActivitiesLocked(userId, intent, resolvedType, resultTo, options);
         }
     }
 
     @Override
     public int queryGameTaskState(String packageName, int userId) {
         UserSpace space = getOrCreateSpaceLocked(userId);
-        synchronized (space.mStack) {
-            return space.mStack.queryGameTaskStateLocked(packageName, userId);
+        synchronized (space.stack) {
+            return space.stack.queryGameTaskStateLocked(packageName, userId);
         }
     }
 
     @Override
     public int bringGameTaskToFront(String packageName, int userId) {
         UserSpace space = getOrCreateSpaceLocked(userId);
-        synchronized (space.mStack) {
-            return space.mStack.bringGameTaskToFrontLocked(packageName, userId);
+        synchronized (space.stack) {
+            return space.stack.bringGameTaskToFrontLocked(packageName, userId);
         }
     }
 
@@ -398,29 +392,35 @@ public class SandboxActivityManagerService extends IBActivityManagerService.Stub
      */
     public void onVirtualProcessDied(ProcessRecord dead) {
         if (dead == null) return;
+        try {
+            SandboxJobManagerService.get().onProcessDied(dead);
+        } catch (RuntimeException error) {
+            Slog.w(TAG, "Job cleanup failed", error);
+        }
         UserSpace space;
-        synchronized (mUserSpace) {
-            space = mUserSpace.get(dead.userId);
+        synchronized (userSpace) {
+            space = userSpace.get(dead.userId);
         }
         if (space == null) return;
-        synchronized (space.mStack) {
-            space.mStack.onProcessDied(dead);
+        synchronized (space.stack) {
+            space.stack.onProcessDied(dead);
         }
+        space.activeServices.onProcessDied(dead);
     }
 
     private UserSpace getOrCreateSpaceLocked(int userId) {
-        synchronized (mUserSpace) {
-            UserSpace userSpace = mUserSpace.get(userId);
+        synchronized (userSpace) {
+            UserSpace userSpace = this.userSpace.get(userId);
             if (userSpace != null)
                 return userSpace;
             userSpace = new UserSpace();
-            mUserSpace.put(userId, userSpace);
+            this.userSpace.put(userId, userSpace);
             return userSpace;
         }
     }
 
     @Override
     public void systemReady() {
-        mBroadcastManager.startup();
+        broadcastManager.startup();
     }
 }

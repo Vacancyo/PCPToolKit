@@ -25,7 +25,7 @@ import java.lang.reflect.Method;
 public class ProxyActivity extends Activity {
     public static final String TAG = "ProxyActivity";
     private static final int EXTERNAL_RESULT_REQUEST_CODE = 0x504350;
-    private ExternalActivityResultRecord mExternalResult;
+    private ExternalActivityResultRecord externalResult;
 
     
     @Override
@@ -34,7 +34,7 @@ public class ProxyActivity extends Activity {
         ExternalActivityResultRecord externalResult =
                 ExternalActivityResultRecord.create(getIntent());
         if (externalResult != null) {
-            mExternalResult = externalResult;
+            this.externalResult = externalResult;
             startExternalActivity(externalResult);
             return;
         }
@@ -45,13 +45,13 @@ public class ProxyActivity extends Activity {
 
 
         ProxyActivityRecord record = ProxyActivityRecord.create(getIntent());
-        if (record.mTarget != null) {
+        if (record.target != null) {
             Application application = SandboxEngine.getApplication();
-            if (application == null && record.mActivityInfo != null) {
+            if (application == null && record.activityInfo != null) {
                 try {
                     SandboxActivityThread.currentActivityThread().bindApplication(
-                            record.mActivityInfo.packageName,
-                            record.mActivityInfo.processName
+                            record.activityInfo.packageName,
+                            record.activityInfo.processName
                     );
                     application = SandboxEngine.getApplication();
                 } catch (Throwable error) {
@@ -62,16 +62,16 @@ public class ProxyActivity extends Activity {
                     ? application.getClassLoader()
                     : getClassLoader();
             record.restoreTargetExtras(classLoader);
-            record.mTarget.setExtrasClassLoader(classLoader);
-            IntentSanitizer.restoreSanitizedClassExtras(record.mTarget, classLoader);
-            startActivity(record.mTarget);
+            record.target.setExtrasClassLoader(classLoader);
+            IntentSanitizer.restoreSanitizedClassExtras(record.target, classLoader);
+            startActivity(record.target);
             return;
         }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        ExternalActivityResultRecord externalResult = mExternalResult;
+        ExternalActivityResultRecord externalResult = this.externalResult;
         if (requestCode == EXTERNAL_RESULT_REQUEST_CODE && externalResult != null) {
             deliverExternalResult(externalResult, resultCode, data);
             finish();
@@ -182,7 +182,7 @@ public class ProxyActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        mExternalResult = null;
+        externalResult = null;
         super.onDestroy();
     }
 
@@ -257,7 +257,7 @@ public class ProxyActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (!isChangingConfigurations() && mExternalResult == null) {
+        if (!isChangingConfigurations() && externalResult == null) {
             try {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             } catch (Throwable error) {

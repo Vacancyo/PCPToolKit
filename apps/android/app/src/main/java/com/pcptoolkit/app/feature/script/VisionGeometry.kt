@@ -165,6 +165,8 @@ fun normalizeMatch(raw: DoubleArray, roi: IntRect, content: IntRect): DoubleArra
     return out
 }
 
+private val SCALE_DELTAS = doubleArrayOf(0.05, 0.10, 0.20, 0.30)
+
 /**
  * @brief 生成候选模板尺寸（缓存优先，但缓存不是唯一候选）。
  */
@@ -177,31 +179,27 @@ fun candidateSizes(
     cached: Double?
 ): List<Pair<Int, Int>> {
     require(w > 0 && h > 0 && roiW > 0 && roiH > 0)
-    val scales = buildList {
-        cached?.let { add(it) }
-        add(base)
-        add(1.0)
-        for (d in listOf(0.05, 0.10, 0.20, 0.30)) {
-            add(base * (1 - d))
-            add(base * (1 + d))
-            add(1 - d)
-            add(1 + d)
+    val sizes = LinkedHashSet<Pair<Int, Int>>(24)
+    fun addScale(scale: Double) {
+        if (!scale.isFinite() || scale <= 0.05 || scale >= 8.0) return
+        val sw = round(w * scale)
+        val sh = round(h * scale)
+        if (sw.isFinite() && sh.isFinite() && sw >= 1.0 && sh >= 1.0 &&
+            sw <= roiW.toDouble() && sh <= roiH.toDouble()
+        ) {
+            sizes.add(sw.toInt() to sh.toInt())
         }
     }
-    return scales
-        .filter { it.isFinite() && it > 0.05 && it < 8.0 }
-        .mapNotNull { scale ->
-            val sw = round(w * scale)
-            val sh = round(h * scale)
-            if (!sw.isFinite() || !sh.isFinite() || sw < 1.0 || sh < 1.0 ||
-                sw > roiW.toDouble() || sh > roiH.toDouble()
-            ) {
-                null
-            } else {
-                sw.toInt() to sh.toInt()
-            }
-        }
-        .distinct()
+    cached?.let { addScale(it) }
+    addScale(base)
+    addScale(1.0)
+    for (d in SCALE_DELTAS) {
+        addScale(base * (1 - d))
+        addScale(base * (1 + d))
+        addScale(1 - d)
+        addScale(1 + d)
+    }
+    return sizes.toList()
 }
 
 /**
@@ -213,7 +211,8 @@ fun pickBestScaleMatch(
     content: IntRect,
     threshold: Double
 ): DoubleArray? {
-    var bestLocal: DoubleArray? = null
+    var bestMatches: DoubleArray? = null
+    var bestOffset = 0
     var bestScore = -Double.MAX_VALUE
     for (scale in scales) {
         var offset = 0
@@ -221,13 +220,14 @@ fun pickBestScaleMatch(
             val score = scale.matches[offset + 4]
             if (score.isFinite() && score >= threshold && score > bestScore) {
                 bestScore = score
-                bestLocal = scale.matches.copyOfRange(offset, offset + 5)
+                bestMatches = scale.matches
+                bestOffset = offset
             }
             offset += 5
         }
     }
-    val local = bestLocal ?: return null
-    return normalizeMatch(local, roi, content)
+    val matches = bestMatches ?: return null
+    return normalizeMatch(matches.copyOfRange(bestOffset, bestOffset + 5), roi, content)
 }
 
 /**
@@ -253,7 +253,8 @@ fun mergeCrossScaleMatches(
             val top = scale.matches[offset + 1]
             val width = scale.matches[offset + 2]
             val height = scale.matches[offset + 3]
-            val finite = listOf(left, top, width, height, score).all { it.isFinite() }
+            val finite = left.isFinite() && top.isFinite() && width.isFinite() &&
+                height.isFinite() && score.isFinite()
             if (finite && score >= threshold && width > 0.0 && height > 0.0 &&
                 left >= -1e-6 && top >= -1e-6 &&
                 left + width <= roi.width + 1e-6 && top + height <= roi.height + 1e-6

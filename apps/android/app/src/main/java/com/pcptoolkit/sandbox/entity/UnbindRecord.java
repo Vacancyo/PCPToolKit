@@ -6,32 +6,32 @@ import android.os.Parcelable;
 
 
 public class UnbindRecord implements Parcelable {
-    private int mBindCount;
-    private int mStartId;
-    private ComponentName mComponentName;
+    private int bindCount;
+    private int startId;
+    private ComponentName componentName;
 
     public int getStartId() {
-        return mStartId;
+        return startId;
     }
 
     public void setStartId(int startId) {
-        mStartId = startId;
+        this.startId = startId;
     }
 
     public int getBindCount() {
-        return mBindCount;
+        return bindCount;
     }
 
     public void setBindCount(int bindCount) {
-        mBindCount = bindCount;
+        this.bindCount = bindCount;
     }
 
     public ComponentName getComponentName() {
-        return mComponentName;
+        return componentName;
     }
 
     public void setComponentName(ComponentName componentName) {
-        mComponentName = componentName;
+        this.componentName = componentName;
     }
 
     public static Creator<UnbindRecord> getCREATOR() {
@@ -48,15 +48,15 @@ public class UnbindRecord implements Parcelable {
 
     @Override
     public void writeToParcel(Parcel dest, int flags) {
-        dest.writeInt(this.mBindCount);
-        dest.writeInt(this.mStartId);
-        dest.writeParcelable(this.mComponentName, flags);
+        dest.writeInt(this.bindCount);
+        dest.writeInt(this.startId);
+        dest.writeParcelable(this.componentName, flags);
     }
 
     protected UnbindRecord(Parcel in) {
-        this.mBindCount = in.readInt();
-        this.mStartId = in.readInt();
-        this.mComponentName = in.readParcelable(ComponentName.class.getClassLoader());
+        this.bindCount = in.readInt();
+        this.startId = in.readInt();
+        this.componentName = in.readParcelable(ComponentName.class.getClassLoader());
     }
 
     public static final Creator<UnbindRecord> CREATOR = new Creator<UnbindRecord>() {

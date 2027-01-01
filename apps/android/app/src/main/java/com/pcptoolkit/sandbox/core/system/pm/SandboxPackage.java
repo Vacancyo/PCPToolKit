@@ -33,21 +33,21 @@ public class SandboxPackage implements Parcelable {
     public ArrayList<Permission> permissions = new ArrayList<Permission>(0);
     public ArrayList<PermissionGroup> permissionGroups = new ArrayList<PermissionGroup>(0);
     public ArrayList<String> requestedPermissions = new ArrayList<String>();
-    public Signature[] mSignatures;
-    public SigningDetails mSigningDetails;
-    public Bundle mAppMetaData;
-    public SandboxPackageSettings mExtras;
+    public Signature[] signatures;
+    public SigningDetails signingDetails;
+    public Bundle appMetaData;
+    public SandboxPackageSettings extras;
     public String packageName;
-    public int mPreferredOrder;
-    public String mSharedUserId;
+    public int preferredOrder;
+    public String sharedUserId;
     public ArrayList<String> usesLibraries;
     public ArrayList<String> usesOptionalLibraries;
-    public int mVersionCode;
+    public int versionCode;
     public ApplicationInfo applicationInfo;
-    public String mVersionName;
+    public String versionName;
     public String baseCodePath;
 
-    public int mSharedUserLabel;
+    public int sharedUserLabel;
     
     public ArrayList<ConfigurationInfo> configPreferences = null;
     
@@ -119,23 +119,23 @@ public class SandboxPackage implements Parcelable {
 
         this.requestedPermissions = aPackage.requestedPermissions;
         if (BuildCompat.isPie()) {
-            this.mSigningDetails = new SigningDetails(aPackage.mSigningDetails);
-            this.mSignatures = this.mSigningDetails.signatures;
+            this.signingDetails = new SigningDetails(aPackage.mSigningDetails);
+            this.signatures = this.signingDetails.signatures;
         } else {
-            this.mSignatures = aPackage.mSignatures;
+            this.signatures = aPackage.mSignatures;
         }
-        this.mAppMetaData = aPackage.mAppMetaData;
+        this.appMetaData = aPackage.mAppMetaData;
         
         this.packageName = aPackage.packageName;
-        this.mPreferredOrder = aPackage.mPreferredOrder;
-        this.mSharedUserId = aPackage.mSharedUserId;
+        this.preferredOrder = aPackage.mPreferredOrder;
+        this.sharedUserId = aPackage.mSharedUserId;
         this.usesLibraries = aPackage.usesLibraries;
         this.usesOptionalLibraries = aPackage.usesOptionalLibraries;
-        this.mVersionCode = aPackage.mVersionCode;
+        this.versionCode = aPackage.mVersionCode;
         this.applicationInfo = aPackage.applicationInfo;
-        this.mVersionName = aPackage.mVersionName;
+        this.versionName = aPackage.mVersionName;
         this.baseCodePath = aPackage.baseCodePath;
-        this.mSharedUserLabel = aPackage.mSharedUserLabel;
+        this.sharedUserLabel = aPackage.mSharedUserLabel;
         this.configPreferences = aPackage.configPreferences;
         this.reqFeatures = aPackage.reqFeatures;
     }
@@ -211,21 +211,21 @@ public class SandboxPackage implements Parcelable {
 
         in.readStringList(this.requestedPermissions);
         if (BuildCompat.isPie()) {
-            this.mSigningDetails = in.readParcelable(SigningDetails.class.getClassLoader());
+            this.signingDetails = in.readParcelable(SigningDetails.class.getClassLoader());
         }
-        this.mSignatures = in.createTypedArray(Signature.CREATOR);
-        this.mAppMetaData = in.readBundle(Bundle.class.getClassLoader());
+        this.signatures = in.createTypedArray(Signature.CREATOR);
+        this.appMetaData = in.readBundle(Bundle.class.getClassLoader());
 
         this.packageName = in.readString();
-        this.mPreferredOrder = in.readInt();
-        this.mSharedUserId = in.readString();
+        this.preferredOrder = in.readInt();
+        this.sharedUserId = in.readString();
         this.usesLibraries = in.createStringArrayList();
         this.usesOptionalLibraries = in.createStringArrayList();
-        this.mVersionCode = in.readInt();
+        this.versionCode = in.readInt();
         this.applicationInfo = in.readParcelable(ApplicationInfo.class.getClassLoader());
-        this.mVersionName = in.readString();
+        this.versionName = in.readString();
         this.baseCodePath = in.readString();
-        this.mSharedUserLabel = in.readInt();
+        this.sharedUserLabel = in.readInt();
         this.configPreferences = in.createTypedArrayList(ConfigurationInfo.CREATOR);
         this.reqFeatures = in.createTypedArrayList(FeatureInfo.CREATOR);
         this.installOption = in.readParcelable(InstallOption.class.getClassLoader());
@@ -701,21 +701,21 @@ public class SandboxPackage implements Parcelable {
 
         dest.writeStringList(this.requestedPermissions);
         if (BuildCompat.isPie()) {
-            dest.writeParcelable(this.mSigningDetails, flags);
+            dest.writeParcelable(this.signingDetails, flags);
         }
-        dest.writeTypedArray(this.mSignatures, flags);
-        dest.writeBundle(this.mAppMetaData);
+        dest.writeTypedArray(this.signatures, flags);
+        dest.writeBundle(this.appMetaData);
 
         dest.writeString(this.packageName);
-        dest.writeInt(this.mPreferredOrder);
-        dest.writeString(this.mSharedUserId);
+        dest.writeInt(this.preferredOrder);
+        dest.writeString(this.sharedUserId);
         dest.writeStringList(this.usesLibraries);
         dest.writeStringList(this.usesOptionalLibraries);
-        dest.writeInt(this.mVersionCode);
+        dest.writeInt(this.versionCode);
         dest.writeParcelable(this.applicationInfo, flags);
-        dest.writeString(this.mVersionName);
+        dest.writeString(this.versionName);
         dest.writeString(this.baseCodePath);
-        dest.writeInt(this.mSharedUserLabel);
+        dest.writeInt(this.sharedUserLabel);
         dest.writeTypedList(this.configPreferences);
         dest.writeTypedList(this.reqFeatures);
         dest.writeParcelable(this.installOption, flags);

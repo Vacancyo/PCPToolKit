@@ -21,7 +21,6 @@ import android.content.pm.ServiceInfo;
 import android.content.res.Resources;
 import android.os.Binder;
 import android.os.Build;
-import android.os.ConditionVariable;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.IInterface;
@@ -63,7 +62,7 @@ import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.configuration.AppLifecycleCallback;
 import com.pcptoolkit.sandbox.app.dispatcher.AppServiceDispatcher;
 import com.pcptoolkit.sandbox.core.CrashHandler;
-import com.pcptoolkit.sandbox.core.IBActivityThread;
+import com.pcptoolkit.sandbox.core.ISandboxActivityThread;
 import com.pcptoolkit.sandbox.core.IOCore;
 import com.pcptoolkit.sandbox.core.NativeCore;
 import com.pcptoolkit.sandbox.core.env.VirtualRuntime;
@@ -87,47 +86,50 @@ import com.pcptoolkit.sandbox.compat.android.StrictModeCompat;
 import com.pcptoolkit.sandbox.core.system.JarManager;
 
 
-public class SandboxActivityThread extends IBActivityThread.Stub {
+public class SandboxActivityThread extends ISandboxActivityThread.Stub {
     public static final String TAG = "SandboxActivityThread";
 
-    private static SandboxActivityThread sBActivityThread;
-    private AppBindData mBoundApplication;
-    private Application mInitialApplication;
-    private AppConfig mAppConfig;
-    private final List<ProviderInfo> mProviders = new ArrayList<>();
-    private final Handler mH = SandboxEngine.get().getHandler();
-    private static final Object mConfigLock = new Object();
+    private static SandboxActivityThread instance;
+    private volatile AppBindData boundApplication;
+    private enum BindState { NEW, BINDING, READY, FAILED }
+    private volatile BindState bindState = BindState.NEW;
+    private volatile Throwable bindFailure;
+    private Application initialApplication;
+    private AppConfig appConfig;
+    private final List<ProviderInfo> providers = new ArrayList<>();
+    private final Handler h = SandboxEngine.get().getHandler();
+    private static final Object configLock = new Object();
 
     public static boolean isThreadInit() {
-        return sBActivityThread != null;
+        return instance != null;
     }
 
     public static SandboxActivityThread currentActivityThread() {
-        if (sBActivityThread == null) {
+        if (instance == null) {
             synchronized (SandboxActivityThread.class) {
-                if (sBActivityThread == null) {
-                    sBActivityThread = new SandboxActivityThread();
+                if (instance == null) {
+                    instance = new SandboxActivityThread();
                 }
             }
         }
-        return sBActivityThread;
+        return instance;
     }
 
     public static AppConfig getAppConfig() {
-        synchronized (mConfigLock) {
-            return currentActivityThread().mAppConfig;
+        synchronized (configLock) {
+            return currentActivityThread().appConfig;
         }
     }
 
     public static List<ProviderInfo> getProviders() {
-        return currentActivityThread().mProviders;
+        return currentActivityThread().providers;
     }
 
     public static String getAppProcessName() {
         if (getAppConfig() != null) {
             return getAppConfig().processName;
-        } else if (currentActivityThread().mBoundApplication != null) {
-            return currentActivityThread().mBoundApplication.processName;
+        } else if (currentActivityThread().boundApplication != null) {
+            return currentActivityThread().boundApplication.processName;
         } else {
             return null;
         }
@@ -136,15 +138,15 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
     public static String getAppPackageName() {
         if (getAppConfig() != null) {
             return getAppConfig().packageName;
-        } else if (currentActivityThread().mInitialApplication != null) {
-            return currentActivityThread().mInitialApplication.getPackageName();
+        } else if (currentActivityThread().initialApplication != null) {
+            return currentActivityThread().initialApplication.getPackageName();
         } else {
             return null;
         }
     }
 
     public static Application getApplication() {
-        return currentActivityThread().mInitialApplication;
+        return currentActivityThread().initialApplication;
     }
 
     public static int getAppPid() {
@@ -172,23 +174,23 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
     }
 
     public void initProcess(AppConfig appConfig) {
-        synchronized (mConfigLock) {
-            if (this.mAppConfig != null && !this.mAppConfig.packageName.equals(appConfig.packageName)) {
+        synchronized (configLock) {
+            if (this.appConfig != null && !this.appConfig.packageName.equals(appConfig.packageName)) {
                 
-                throw new RuntimeException("reject init process: " + appConfig.processName + ", this process is : " + this.mAppConfig.processName);
+                throw new RuntimeException("reject init process: " + appConfig.processName + ", this process is : " + this.appConfig.processName);
             }
-            this.mAppConfig = appConfig;
+            this.appConfig = appConfig;
             IBinder iBinder = asBinder();
             try {
                 iBinder.linkToDeath(new DeathRecipient() {
                     @Override
                     public void binderDied() {
-                        synchronized (mConfigLock) {
+                        synchronized (configLock) {
                             try {
                                 iBinder.linkToDeath(this, 0);
                             } catch (RemoteException ignored) {
                             }
-                            mAppConfig = null;
+                            SandboxActivityThread.this.appConfig = null;
                         }
                     }
                 }, 0);
@@ -199,14 +201,14 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
     }
 
     public boolean isInit() {
-        return mBoundApplication != null;
+        return bindState == BindState.READY;
     }
 
     public Service createService(ServiceInfo serviceInfo, IBinder token) {
         if (!SandboxActivityThread.currentActivityThread().isInit()) {
             SandboxActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
-        ClassLoader classLoader = MirrorLoadedApk.get(mBoundApplication.info).getClassLoader();
+        ClassLoader classLoader = MirrorLoadedApk.get(boundApplication.info).getClassLoader();
         Service service;
         try {
             service = (Service) classLoader.loadClass(serviceInfo.name).newInstance();
@@ -239,7 +241,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
                     SandboxEngine.mainThread(),
                     serviceInfo.name,
                     token,
-                    mInitialApplication,
+                    initialApplication,
                     MirrorActivityManagerNative.get().getDefault()
             );
             ContextCompat.fix(context);
@@ -261,7 +263,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
         if (!SandboxActivityThread.currentActivityThread().isInit()) {
             SandboxActivityThread.currentActivityThread().bindApplication(serviceInfo.packageName, serviceInfo.processName);
         }
-        ClassLoader classLoader = MirrorLoadedApk.get(mBoundApplication.info).getClassLoader();
+        ClassLoader classLoader = MirrorLoadedApk.get(boundApplication.info).getClassLoader();
         JobService service;
         try {
             service = (JobService) classLoader.loadClass(serviceInfo.name).newInstance();
@@ -294,7 +296,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
                     SandboxEngine.mainThread(),
                     serviceInfo.name,
                     SandboxActivityThread.currentActivityThread().getActivityThread(),
-                    mInitialApplication,
+                    initialApplication,
                     MirrorActivityManagerNative.get().getDefault()
             );
             ContextCompat.fix(context);
@@ -314,80 +316,71 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
     }
 
     public void bindApplication(final String packageName, final String processName) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            final ConditionVariable conditionVariable = new ConditionVariable();
-            SandboxEngine.get().getHandler().post(() -> {
-                
-                Object bindData = createBindApplicationData(packageName, processName);
-                handleBindApplication(packageName, processName);
-                conditionVariable.open();
-            });
-            conditionVariable.block();
-        } else {
-            
-            Object bindData = createBindApplicationData(packageName, processName);
+        if (isInit()) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
             handleBindApplication(packageName, processName);
+            return;
         }
-    }
-    
-    
-    private Object createBindApplicationData(String packageName, String processName) {
+        java.util.concurrent.FutureTask<Void> task = new java.util.concurrent.FutureTask<>(() -> {
+            handleBindApplication(packageName, processName);
+            return null;
+        });
+        if (!SandboxEngine.get().getHandler().post(task)) {
+            throw new IllegalStateException("Application main thread is unavailable");
+        }
         try {
-            
-            PackageInfo packageInfo = SandboxEngine.getSandboxPackageManager().getPackageInfo(packageName, PackageManager.GET_PROVIDERS, getUserId());
-            ApplicationInfo applicationInfo = packageInfo.applicationInfo;
-            
-            
-            
-            return new Object() {
-                public ApplicationInfo getInfo() { return applicationInfo; }
-                public List<ProviderInfo> getProviders() { 
-                    return packageInfo.providers != null ? Arrays.asList(packageInfo.providers) : new ArrayList<>();
-                }
-            };
-        } catch (Exception e) {
-            Slog.e(TAG, "Error creating bind application data", e);
-            
-            return new Object() {
-                public ApplicationInfo getInfo() { return null; }
-                public List<ProviderInfo> getProviders() { return new ArrayList<>(); }
-            };
+            task.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            task.cancel(false);
+            throw new IllegalStateException("Application binding interrupted", error);
+        } catch (java.util.concurrent.TimeoutException error) {
+            task.cancel(false);
+            throw new IllegalStateException("Application binding timed out", error);
+        } catch (java.util.concurrent.ExecutionException error) {
+            throw new IllegalStateException("Application binding failed", error.getCause());
         }
     }
 
     public synchronized void handleBindApplication(String packageName, String processName) {
-        if (isInit())
-            return;
+        if (bindState == BindState.READY) return;
+        if (bindState == BindState.FAILED) {
+            throw new IllegalStateException("Previous application binding failed", bindFailure);
+        }
+        if (bindState == BindState.BINDING) {
+            // Application/provider initialization may reenter on the main thread.
+            // The partial bind data remains available but is not reported as READY.
+            if (boundApplication != null) return;
+            throw new IllegalStateException("Application binding reentered before bind data is available");
+        }
+        bindState = BindState.BINDING;
+        try {
+            bindApplicationInternal(packageName, processName);
+            bindState = BindState.READY;
+        } catch (Throwable error) {
+            bindFailure = error;
+            bindState = BindState.FAILED;
+            if (error instanceof Error) throw (Error) error;
+            if (error instanceof RuntimeException) throw (RuntimeException) error;
+            throw new IllegalStateException("Application binding failed", error);
+        }
+    }
+
+    private void bindApplicationInternal(String packageName, String processName) {
         try {
             CrashHandler.create();
         } catch (Throwable ignored) {
         }
 
         int virtualUserId = SandboxActivityThread.getUserId();
-        int hostUserId = SandboxEngine.getHostUserId();
-        PackageInfo packageInfo = SandboxEngine.getSandboxPackageManager().getPackageInfo(
+        PackageInfo packageInfo = SandboxEngine.getSandboxPackageManager().getPackageInfoStrict(
                 packageName,
                 PackageManager.GET_PROVIDERS,
                 virtualUserId
         );
-        if (packageInfo == null && hostUserId != virtualUserId) {
-            packageInfo = SandboxEngine.getSandboxPackageManager().getPackageInfo(
-                    packageName,
-                    PackageManager.GET_PROVIDERS,
-                    hostUserId
-            );
-        }
-        if (packageInfo == null && virtualUserId != 0) {
-            packageInfo = SandboxEngine.getSandboxPackageManager().getPackageInfo(
-                    packageName,
-                    PackageManager.GET_PROVIDERS,
-                    0
-            );
-        }
         if (packageInfo == null || packageInfo.applicationInfo == null) {
-            Slog.e(TAG, "handleBindApplication: PackageInfo is null for pkg=" + packageName
-                    + ", vUserId=" + virtualUserId + ", hostUserId=" + hostUserId);
-            return;
+            throw new IllegalStateException("No application metadata for " + packageName
+                    + ", user=" + virtualUserId);
         }
 
         ApplicationInfo applicationInfo = packageInfo.applicationInfo;
@@ -396,7 +389,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
         if (packageInfo.providers == null) {
             packageInfo.providers = new ProviderInfo[]{};
         }
-        mProviders.addAll(Arrays.asList(packageInfo.providers));
+        providers.addAll(Arrays.asList(packageInfo.providers));
 
         Object boundApplication = MirrorActivityThread.get(SandboxEngine.mainThread()).mBoundApplication();
 
@@ -468,7 +461,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
         bindData.appInfo = applicationInfo;
         bindData.processName = processName;
         bindData.info = loadedApk;
-        bindData.providers = mProviders;
+        bindData.providers = providers;
 
         ActivityThreadAppBindDataContext activityThreadAppBindData = MirrorActivityThreadAppBindData.get(boundApplication);
         activityThreadAppBindData._set_instrumentationName(new ComponentName(bindData.appInfo.packageName, Instrumentation.class.getName()));
@@ -477,7 +470,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
         activityThreadAppBindData._set_processName(bindData.processName);
         activityThreadAppBindData._set_providers(bindData.providers);
 
-        mBoundApplication = bindData;
+        this.boundApplication = bindData;
 
         
         if (MirrorNetworkSecurityConfigProvider.getRealClass() != null) {
@@ -529,11 +522,11 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
                 throw new RuntimeException("Unable to create application - all creation methods failed");
             }
             
-            mInitialApplication = application;
-            MirrorActivityThread.get(SandboxEngine.mainThread())._set_mInitialApplication(mInitialApplication);
+            initialApplication = application;
+            MirrorActivityThread.get(SandboxEngine.mainThread())._set_mInitialApplication(initialApplication);
             ContextCompat.fix((Context) MirrorActivityThread.get(SandboxEngine.mainThread()).getSystemContext());
-            ContextCompat.fix(mInitialApplication);
-            installProviders(mInitialApplication, bindData.processName, bindData.providers);
+            ContextCompat.fix(initialApplication);
+            installProviders(initialApplication, bindData.processName, bindData.providers);
 
             Pvz2WebViewCompat.install(packageName, processName);
             Pvz2GameServiceDiagnostics.install(packageName, processName, application);
@@ -1057,7 +1050,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
     
     private void setApplication(Application application) {
         try {
-            mInitialApplication = application;
+            initialApplication = application;
             MirrorActivityThread.get(SandboxEngine.mainThread())._set_mInitialApplication(application);
             Slog.d(TAG, "Application set in ActivityThread successfully");
         } catch (Exception e) {
@@ -1072,9 +1065,9 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
         try {
                             Application basicApp = createMinimalApplication(packageContext, packageName);
             if (basicApp != null) {
-                mInitialApplication = basicApp;
-                MirrorActivityThread.get(SandboxEngine.mainThread())._set_mInitialApplication(mInitialApplication);
-                ContextCompat.fix(mInitialApplication);
+                initialApplication = basicApp;
+                MirrorActivityThread.get(SandboxEngine.mainThread())._set_mInitialApplication(initialApplication);
+                ContextCompat.fix(initialApplication);
                 
                 
                 Slog.w(TAG, "Created basic application, skipping problematic operations");
@@ -1231,7 +1224,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
     }
 
     public Object getPackageInfo() {
-        return mBoundApplication.info;
+        return boundApplication.info;
     }
 
     public static void installProvider(Object mainThread, Context context, ProviderInfo providerInfo, Object holder) throws Throwable {
@@ -1251,6 +1244,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
 
     @Override
     public void bindApplication() {
+        if (bindState == BindState.BINDING && boundApplication != null) return;
         if (!isInit()) {
             bindApplication(getAppPackageName(), getAppProcessName());
         }
@@ -1273,17 +1267,16 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
 
     @Override
     public IBinder acquireContentProviderClient(ProviderInfo providerInfo) throws RemoteException {
-        if (!isInit()) {
+        if (!isInit() && !(bindState == BindState.BINDING && boundApplication != null)) {
             bindApplication(SandboxActivityThread.getAppConfig().packageName, SandboxActivityThread.getAppConfig().processName);
         }
         String[] split = providerInfo.authority.split(";");
         for (String auth : split) {
             ContentProviderClient contentProviderClient = SandboxEngine.getContext()
                     .getContentResolver().acquireContentProviderClient(auth);
+            if (contentProviderClient == null) continue;
             IInterface iInterface = MirrorContentProviderClient.get(contentProviderClient).mContentProvider();
-            if (iInterface == null)
-                continue;
-            return iInterface.asBinder();
+            if (iInterface != null) return iInterface.asBinder();
         }
         return null;
     }
@@ -1295,7 +1288,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
 
     @Override
     public void finishActivity(final IBinder token) {
-        mH.post(() -> {
+        h.post(() -> {
             Map<IBinder, Object> activities = MirrorActivityThread.get(SandboxEngine.mainThread()).mActivities();
             if (activities.isEmpty())
                 return;
@@ -1317,7 +1310,7 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
 
     @Override
     public void handleNewIntent(final IBinder token, final Intent intent) {
-        mH.post(() -> {
+        h.post(() -> {
             Intent newIntent;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                 newIntent = MirrorReferrerIntent.get()._new(intent, SandboxEngine.getHostPkg());
@@ -1346,14 +1339,14 @@ public class SandboxActivityThread extends IBActivityThread.Stub {
         if (!isInit()) {
             bindApplication();
         }
-        mH.post(() -> {
+        h.post(() -> {
             BroadcastReceiver mReceiver = null;
             Intent intent = data.intent;
             ActivityInfo activityInfo = data.activityInfo;
             BroadcastReceiver.PendingResult pendingResult = data.data.build();
 
             try {
-                Context baseContext = mInitialApplication.getBaseContext();
+                Context baseContext = initialApplication.getBaseContext();
                 ClassLoader classLoader = baseContext.getClassLoader();
                 intent.setExtrasClassLoader(classLoader);
 

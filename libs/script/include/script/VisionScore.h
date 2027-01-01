@@ -63,9 +63,9 @@ inline double robustScore(
         err += std::max(0.0, sxx[i] + syy[i] - 2.0 * sxy[i]);
     }
     const double k = n * channels;
-    constexpr double kFlatVariance = 4.0;  // 约 2 灰阶标准差，实验初值
-    const bool flatX = vx / k < kFlatVariance;
-    const bool flatY = vy / k < kFlatVariance;
+    constexpr double FLAT_VARIANCE = 4.0;  // 约 2 灰阶标准差，实验初值
+    const bool flatX = vx / k < FLAT_VARIANCE;
+    const bool flatY = vy / k < FLAT_VARIANCE;
     if (flatX != flatY) return 0.0;
     if (flatX && flatY) {
         const double rmse = std::sqrt(err / k);

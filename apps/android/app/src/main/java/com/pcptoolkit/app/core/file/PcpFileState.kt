@@ -59,15 +59,6 @@ internal class BookmarkStore(private val prefs: SharedPreferences) {
         write(key, next)
         return next
     }
-
-    /** 仅当条目存在时写入并返回更新后的集合；否则返回 null。 */
-    fun remove(key: String, item: String): Set<String>? {
-        val current = read(key)
-        if (item !in current) return null
-        val next = current - item
-        write(key, next)
-        return next
-    }
 }
 
 /**

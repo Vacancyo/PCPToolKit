@@ -29,14 +29,14 @@ public class BroadcastManager implements PackageMonitor {
 
     public static final int MSG_TIME_OUT = 1;
 
-    private static BroadcastManager sBroadcastManager;
+    private static BroadcastManager broadcastManager;
 
-    private final SandboxActivityManagerService mAms;
-    private final SandboxPackageManagerService mPms;
-    private final Map<String, List<BroadcastReceiver>> mReceivers = new HashMap<>();
-    private final Map<String, PendingResultData> mReceiversData = new HashMap<>();
+    private final SandboxActivityManagerService ams;
+    private final SandboxPackageManagerService pms;
+    private final Map<String, List<BroadcastReceiver>> receivers = new HashMap<>();
+    private final Map<String, PendingResultData> receiversData = new HashMap<>();
 
-    private final Handler mHandler = new Handler(Looper.getMainLooper()) {
+    private final Handler handler = new Handler(Looper.getMainLooper()) {
         @Override
         public void handleMessage(Message msg) {
             super.handleMessage(msg);
@@ -44,6 +44,9 @@ public class BroadcastManager implements PackageMonitor {
                 case MSG_TIME_OUT:
                     try {
                         PendingResultData data = (PendingResultData) msg.obj;
+                        synchronized (receiversData) {
+                            if (!receiversData.remove(data.broadcastToken, data)) break;
+                        }
                         data.build().finish();
                         Slog.d(TAG, "Timeout Receiver: " + data);
                     } catch (Throwable ignore) {
@@ -54,24 +57,24 @@ public class BroadcastManager implements PackageMonitor {
     };
 
     public static BroadcastManager startSystem(SandboxActivityManagerService ams, SandboxPackageManagerService pms) {
-        if (sBroadcastManager == null) {
+        if (broadcastManager == null) {
             synchronized (BroadcastManager.class) {
-                if (sBroadcastManager == null) {
-                    sBroadcastManager = new BroadcastManager(ams, pms);
+                if (broadcastManager == null) {
+                    broadcastManager = new BroadcastManager(ams, pms);
                 }
             }
         }
-        return sBroadcastManager;
+        return broadcastManager;
     }
 
     public BroadcastManager(SandboxActivityManagerService ams, SandboxPackageManagerService pms) {
-        mAms = ams;
-        mPms = pms;
+        this.ams = ams;
+        this.pms = pms;
     }
 
     public void startup() {
-        mPms.addPackageMonitor(this);
-        List<SandboxPackageSettings> bPackageSettings = mPms.getSandboxPackageSettings();
+        pms.addPackageMonitor(this);
+        List<SandboxPackageSettings> bPackageSettings = pms.getSandboxPackageSettings();
         for (SandboxPackageSettings bPackageSetting : bPackageSettings) {
             SandboxPackage bPackage = bPackageSetting.pkg;
             registerPackage(bPackage);
@@ -79,74 +82,94 @@ public class BroadcastManager implements PackageMonitor {
     }
 
     private void registerPackage(SandboxPackage bPackage) {
-        synchronized (mReceivers) {
+        synchronized (receivers) {
+            unregisterPackage(bPackage.packageName);
             Slog.d(TAG, "register: " + bPackage.packageName + ", size: " + bPackage.receivers.size());
             for (SandboxPackage.Activity receiver : bPackage.receivers) {
                 List<SandboxPackage.ActivityIntentInfo> intents = receiver.intents;
                 for (SandboxPackage.ActivityIntentInfo intent : intents) {
                     ProxyBroadcastReceiver proxyBroadcastReceiver = new ProxyBroadcastReceiver();
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        SandboxEngine.getContext().registerReceiver(proxyBroadcastReceiver, intent.intentFilter, Context.RECEIVER_EXPORTED);
-                    }else{
-                        SandboxEngine.getContext().registerReceiver(proxyBroadcastReceiver, intent.intentFilter);
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            SandboxEngine.getContext().registerReceiver(proxyBroadcastReceiver, intent.intentFilter, Context.RECEIVER_EXPORTED);
+                        } else {
+                            SandboxEngine.getContext().registerReceiver(proxyBroadcastReceiver, intent.intentFilter);
+                        }
+                        addReceiver(bPackage.packageName, proxyBroadcastReceiver);
+                    } catch (RuntimeException error) {
+                        Slog.w(TAG, "Receiver registration failed for " + bPackage.packageName, error);
                     }
-                    addReceiver(bPackage.packageName, proxyBroadcastReceiver);
                 }
             }
         }
     }
 
     private void addReceiver(String packageName, BroadcastReceiver receiver) {
-        List<BroadcastReceiver> broadcastReceivers = mReceivers.get(packageName);
+        List<BroadcastReceiver> broadcastReceivers = receivers.get(packageName);
         if (broadcastReceivers == null) {
             broadcastReceivers = new ArrayList<>();
-            mReceivers.put(packageName, broadcastReceivers);
+            receivers.put(packageName, broadcastReceivers);
         }
         broadcastReceivers.add(receiver);
     }
 
     public void sendBroadcast(PendingResultData pendingResultData) {
-        synchronized (mReceiversData) {
+        synchronized (receiversData) {
             
-            mReceiversData.put(pendingResultData.mBToken, pendingResultData);
-            Message obtain = Message.obtain(mHandler, MSG_TIME_OUT, pendingResultData);
-            mHandler.sendMessageDelayed(obtain, TIMEOUT);
+            PendingResultData previous = receiversData.put(pendingResultData.broadcastToken, pendingResultData);
+            if (previous != null) handler.removeMessages(MSG_TIME_OUT, previous);
+            Message obtain = Message.obtain(handler, MSG_TIME_OUT, pendingResultData);
+            handler.sendMessageDelayed(obtain, TIMEOUT);
+        }
+    }
+
+    private PendingResultData takeBroadcast(String token) {
+        synchronized (receiversData) {
+            PendingResultData removed = receiversData.remove(token);
+            if (removed != null) handler.removeMessages(MSG_TIME_OUT, removed);
+            return removed;
         }
     }
 
     public void finishBroadcast(PendingResultData data) {
-        synchronized (mReceiversData) {
-            
-            mHandler.removeMessages(MSG_TIME_OUT, mReceiversData.get(data.mBToken));
+        if (data != null) takeBroadcast(data.broadcastToken);
+    }
+
+    public void finishUndelivered(PendingResultData data) {
+        PendingResultData removed = takeBroadcast(data.broadcastToken);
+        if (removed != null) {
+            try { removed.build().finish(); }
+            catch (RuntimeException error) { Slog.w(TAG, "Unable to finish broadcast", error); }
+        }
+    }
+
+    private void unregisterPackage(String packageName) {
+        List<BroadcastReceiver> receivers = this.receivers.remove(packageName);
+        if (receivers == null) return;
+        for (BroadcastReceiver receiver : receivers) {
+            try {
+                SandboxEngine.getContext().unregisterReceiver(receiver);
+            } catch (RuntimeException error) {
+                Slog.w(TAG, "Receiver unregister failed for " + packageName, error);
+            }
         }
     }
 
     @Override
     public void onPackageUninstalled(String packageName, boolean removeApp, int userId) {
         if (removeApp) {
-            synchronized (mReceivers) {
-                List<BroadcastReceiver> broadcastReceivers = mReceivers.get(packageName);
-                if (broadcastReceivers != null) {
-                    Slog.d(TAG, "unregisterReceiver Package: " + packageName + ", size: " + broadcastReceivers.size());
-                    for (BroadcastReceiver broadcastReceiver : broadcastReceivers) {
-                        try {
-                            SandboxEngine.getContext().unregisterReceiver(broadcastReceiver);
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
-                mReceivers.remove(packageName);
-            }
+            synchronized (receivers) { unregisterPackage(packageName); }
         }
     }
 
     @Override
     public void onPackageInstalled(String packageName, int userId) {
-        synchronized (mReceivers) {
-            mReceivers.remove(packageName);
-            SandboxPackageSettings bPackageSetting = mPms.getSandboxPackageSetting(packageName);
+        synchronized (receivers) {
+            SandboxPackageSettings bPackageSetting = pms.getSandboxPackageSetting(packageName);
             if (bPackageSetting != null) {
                 registerPackage(bPackageSetting.pkg);
+            } else {
+                unregisterPackage(packageName);
             }
         }
     }

@@ -16,38 +16,52 @@ import com.pcptoolkit.sandbox.compat.android.BuildCompat;
 
 
 public class ServiceConnectionDelegate extends IServiceConnection.Stub {
-    private static final Map<IBinder, ServiceConnectionDelegate> sServiceConnectDelegate = new HashMap<>();
-    private final IServiceConnection mConn;
-    private final ComponentName mComponentName;
+    private static final Map<IBinder, ServiceConnectionDelegate> serviceConnectDelegate = new HashMap<>();
+    private final IServiceConnection conn;
+    private final ComponentName componentName;
+    private IBinder.DeathRecipient deathRecipient;
 
     private ServiceConnectionDelegate(IServiceConnection mConn, ComponentName targetComponent) {
-        this.mConn = mConn;
-        this.mComponentName = targetComponent;
+        this.conn = mConn;
+        this.componentName = targetComponent;
     }
 
-    public static ServiceConnectionDelegate getDelegate(IBinder iBinder) {
-        return sServiceConnectDelegate.get(iBinder);
+    public static synchronized ServiceConnectionDelegate getDelegate(IBinder iBinder) {
+        return serviceConnectDelegate.get(iBinder);
     }
 
-    public static IServiceConnection createProxy(IServiceConnection base, Intent intent) {
+    public static synchronized IServiceConnection createProxy(IServiceConnection base, Intent intent) {
         final IBinder iBinder = base.asBinder();
-        ServiceConnectionDelegate delegate = sServiceConnectDelegate.get(iBinder);
+        ServiceConnectionDelegate delegate = serviceConnectDelegate.get(iBinder);
         if (delegate == null) {
-            try {
-                iBinder.linkToDeath(new IBinder.DeathRecipient() {
-                    @Override
-                    public void binderDied() {
-                        sServiceConnectDelegate.remove(iBinder);
-                        iBinder.unlinkToDeath(this, 0);
-                    }
-                }, 0);
-            } catch (RemoteException e) {
-                e.printStackTrace();
-            }
             delegate = new ServiceConnectionDelegate(base, intent.getComponent());
-            sServiceConnectDelegate.put(iBinder, delegate);
+            final ServiceConnectionDelegate expected = delegate;
+            delegate.deathRecipient = () -> {
+                synchronized (ServiceConnectionDelegate.class) {
+                    if (serviceConnectDelegate.get(iBinder) == expected) removeDelegate(iBinder);
+                }
+            };
+            try {
+                iBinder.linkToDeath(delegate.deathRecipient, 0);
+            } catch (RemoteException error) {
+                return base;
+            }
+            serviceConnectDelegate.put(iBinder, delegate);
         }
         return delegate;
+    }
+
+    public static IBinder originalBinder(IServiceConnection connection) {
+        return connection instanceof ServiceConnectionDelegate
+                ? ((ServiceConnectionDelegate) connection).conn.asBinder() : connection.asBinder();
+    }
+
+    public static synchronized void removeDelegate(IBinder original) {
+        ServiceConnectionDelegate removed = serviceConnectDelegate.remove(original);
+        if (removed != null && removed.deathRecipient != null) {
+            try { original.unlinkToDeath(removed.deathRecipient, 0); }
+            catch (RuntimeException ignored) {}
+        }
     }
 
     @Override
@@ -57,9 +71,9 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
 
     public void connected(ComponentName name, IBinder service, boolean dead) throws RemoteException {
         if (BuildCompat.isOreo()) {
-            MirrorIServiceConnectionO.get(mConn).connected(mComponentName, service, dead);
+            MirrorIServiceConnectionO.get(conn).connected(componentName, service, dead);
         } else {
-            mConn.connected(name, service);
+            conn.connected(name, service);
         }
     }
 
@@ -68,14 +82,14 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
     public void connected(ComponentName name, IBinder service, android.app.IBinderSession session, boolean dead)
             throws RemoteException {
         try {
-            Method method = mConn.getClass().getMethod(
+            Method method = conn.getClass().getMethod(
                     "connected",
                     ComponentName.class,
                     IBinder.class,
                     android.app.IBinderSession.class,
                     boolean.class
             );
-            method.invoke(mConn, mComponentName != null ? mComponentName : name, service, session, dead);
+            method.invoke(conn, componentName != null ? componentName : name, service, session, dead);
             return;
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();

@@ -272,4 +272,51 @@ class VisionGeometryTest {
         cache.clear()
         assertNull(cache.get("a"))
     }
+
+    @Test
+    fun candidateSizePipelinePreservesExactOrderAndRounding() {
+        val random = kotlin.random.Random(15)
+        fun reference(w: Int, h: Int, rw: Int, rh: Int, base: Double, cached: Double?): List<Pair<Int, Int>> {
+            val scales = buildList {
+                cached?.let { add(it) }
+                add(base)
+                add(1.0)
+                for (d in listOf(0.05, 0.10, 0.20, 0.30)) {
+                    add(base * (1 - d))
+                    add(base * (1 + d))
+                    add(1 - d)
+                    add(1 + d)
+                }
+            }
+            return scales.filter { it.isFinite() && it > 0.05 && it < 8.0 }.mapNotNull { scale ->
+                val sw = kotlin.math.round(w * scale)
+                val sh = kotlin.math.round(h * scale)
+                if (!sw.isFinite() || !sh.isFinite() || sw < 1.0 || sh < 1.0 || sw > rw || sh > rh) null
+                else sw.toInt() to sh.toInt()
+            }.distinct()
+        }
+        val boundary = listOf(null, Double.NaN, Double.POSITIVE_INFINITY, 0.05, 8.0, 1.0)
+        repeat(300) { index ->
+            val w = random.nextInt(1, 1000)
+            val h = random.nextInt(1, 1000)
+            val rw = random.nextInt(1, 1800)
+            val rh = random.nextInt(1, 1800)
+            val base = if (index < boundary.size) boundary[index] ?: 1.0 else random.nextDouble(0.01, 9.0)
+            val cached = boundary[index % boundary.size]
+            assertEquals(reference(w, h, rw, rh, base, cached), candidateSizes(w, h, rw, rh, base, cached))
+        }
+    }
+
+    @Test
+    fun bestScoreTieRetainsFirstAndSkipsNonFiniteScores() {
+        val roi = IntRect(0, 0, 100, 100)
+        val values = doubleArrayOf(
+            10.0, 10.0, 20.0, 20.0, Double.NaN,
+            20.0, 30.0, 20.0, 20.0, 0.9,
+            40.0, 50.0, 20.0, 20.0, 0.9
+        )
+        val scale = ScaleSearchOutcome(20, 20, 0.9, true, values)
+        assertArrayEquals(doubleArrayOf(0.2, 0.3, 0.2, 0.2, 0.9),
+            pickBestScaleMatch(listOf(scale), roi, roi, 0.9), 1e-9)
+    }
 }

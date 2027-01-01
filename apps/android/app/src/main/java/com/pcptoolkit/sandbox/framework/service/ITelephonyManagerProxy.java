@@ -5,7 +5,6 @@ import android.os.IBinder;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.telephony.TelephonyManager;
-import android.util.Log;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
@@ -17,12 +16,11 @@ import com.pcptoolkit.sandbox.mirror.android.os.MirrorServiceManager;
 import com.pcptoolkit.sandbox.mirror.com.android.internal.telephony.MirrorITelephonyStub;
 import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
-import com.pcptoolkit.sandbox.entity.location.SandboxCell;
-import com.pcptoolkit.sandbox.framework.client.SandboxLocationManager;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
-import com.pcptoolkit.sandbox.utils.Md5Utils;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
+import com.pcptoolkit.sandbox.utils.MD5Utils;
 import com.pcptoolkit.sandbox.utils.Slog;
 
 
@@ -126,33 +124,13 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
         return null;
     }
 
-    @ProxyMethod("getDeviceId")
-    public static class GetDeviceId extends MethodHook {
+    @ProxyMethods({"getDeviceId", "getImeiForSlot", "getMeidForSlot", "getSubscriberId", "getDeviceIdWithFeature"})
+    public static class GetDeviceIdentifier extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
 
 
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
-        }
-    }
-
-    @ProxyMethod("getImeiForSlot")
-    public static class getImeiForSlot extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-
-
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
-        }
-    }
-
-    @ProxyMethod("getMeidForSlot")
-    public static class GetMeidForSlot extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-
-
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
+            return MD5Utils.md5(SandboxEngine.getHostPkg());
         }
     }
 
@@ -166,26 +144,10 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
 
 
     @ProxyMethod("getLine1NumberForDisplay")
-    public static class getLine1NumberForDisplay extends MethodHook {
+    public static class GetLine1NumberForDisplay extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return "";
-        }
-    }
-
-    @ProxyMethod("getSubscriberId")
-    public static class GetSubscriberId extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
-        }
-    }
-
-    @ProxyMethod("getDeviceIdWithFeature")
-    public static class GetDeviceIdWithFeature extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
         }
     }
 
@@ -193,43 +155,18 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetCellLocation extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Log.d(TAG, "getCellLocation");
-            if (SandboxLocationManager.isFakeLocationEnable()) {
-                SandboxCell cell = SandboxLocationManager.get().getCell(SandboxActivityThread.getUserId(), SandboxActivityThread.getAppPackageName());
-                if (cell != null) {
-                    
-                    return null;
-                }
-            }
-            return method.invoke(who, args);
+            return null;
         }
     }
 
-    @ProxyMethod("getAllCellInfo")
-    public static class GetAllCellInfo extends MethodHook {
+    @ProxyMethods({"getAllCellInfo", "getNeighboringCellInfo"})
+    public static class EmptyCellInfo extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            if (SandboxLocationManager.isFakeLocationEnable()) {
-                List<SandboxCell> cell = SandboxLocationManager.get().getAllCell(SandboxActivityThread.getUserId(), SandboxActivityThread.getAppPackageName());
-                
-                return cell;
-            }
-            try {
-                return method.invoke(who, args);
-            } catch (Throwable e) {
-                return null;
-            }
+            return Collections.emptyList();
         }
     }
 
-    @ProxyMethod("getNetworkOperator")
-    public static class GetNetworkOperator extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Log.d(TAG, "getNetworkOperator");
-            return method.invoke(who, args);
-        }
-    }
 
     @ProxyMethod("getNetworkTypeForSubscriber")
     public static class GetNetworkTypeForSubscriber extends MethodHook {
@@ -243,17 +180,4 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("getNeighboringCellInfo")
-    public static class GetNeighboringCellInfo extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Log.d(TAG, "getNeighboringCellInfo");
-            if (SandboxLocationManager.isFakeLocationEnable()) {
-                List<SandboxCell> cell = SandboxLocationManager.get().getNeighboringCell(SandboxActivityThread.getUserId(), SandboxActivityThread.getAppPackageName());
-                
-                return null;
-            }
-            return method.invoke(who, args);
-        }
-    }
 }

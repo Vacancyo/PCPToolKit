@@ -31,9 +31,9 @@ namespace pcp::script {
  * @brief 搜索被停止的原因。
  */
 enum class StopReason {
-    None,
-    Timeout,
-    Cancelled
+    NONE,
+    TIMEOUT,
+    CANCELLED
 };
 
 /**
@@ -43,20 +43,20 @@ struct SearchControl {
     std::chrono::steady_clock::time_point deadline{};
     bool hasDeadline = false;
     const std::atomic<bool>* cancelFlag = nullptr;
-    mutable StopReason reason = StopReason::None;
+    mutable StopReason reason = StopReason::NONE;
 
     /**
      * @brief 检查是否应停止搜索。
      * @return 已超时或已取消返回 true。
      */
     bool stopped() const {
-        if (reason != StopReason::None) return true;
+        if (reason != StopReason::NONE) return true;
         if (cancelFlag && cancelFlag->load(std::memory_order_relaxed)) {
-            reason = StopReason::Cancelled;
+            reason = StopReason::CANCELLED;
             return true;
         }
         if (hasDeadline && std::chrono::steady_clock::now() >= deadline) {
-            reason = StopReason::Timeout;
+            reason = StopReason::TIMEOUT;
             return true;
         }
         return false;
@@ -65,12 +65,12 @@ struct SearchControl {
     /**
      * @brief 是否因超时停止。
      */
-    bool timedOut() const { return reason == StopReason::Timeout; }
+    bool timedOut() const { return reason == StopReason::TIMEOUT; }
 
     /**
      * @brief 是否因取消停止。
      */
-    bool cancelled() const { return reason == StopReason::Cancelled; }
+    bool cancelled() const { return reason == StopReason::CANCELLED; }
 };
 
 /**
@@ -87,8 +87,8 @@ inline SearchControl makeSearchControl(
     control.cancelFlag = cancelFlag;
     if (budgetMillis > 0) {
         // 上限避免极值导致时间点溢出；实际调用方预算来自剩余毫秒数。
-        constexpr int64_t kMaxBudgetMillis = 24LL * 60 * 60 * 1000;
-        const int64_t bounded = budgetMillis > kMaxBudgetMillis ? kMaxBudgetMillis : budgetMillis;
+        constexpr int64_t MAX_BUDGET_MILLIS = 24LL * 60 * 60 * 1000;
+        const int64_t bounded = budgetMillis > MAX_BUDGET_MILLIS ? MAX_BUDGET_MILLIS : budgetMillis;
         control.hasDeadline = true;
         control.deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(bounded);
     }

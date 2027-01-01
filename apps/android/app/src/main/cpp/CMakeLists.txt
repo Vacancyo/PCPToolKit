@@ -13,12 +13,12 @@ add_subdirectory(${TOOLKIT_ROOT}/libs/rton ${CMAKE_BINARY_DIR}/rton)
 add_subdirectory(${TOOLKIT_ROOT}/libs/hotupdate ${CMAKE_BINARY_DIR}/hotupdate)
 
 add_library(pcpjni SHARED
-  JniUtils.cpp
-  I18nJni.cpp
-  RtonJni.cpp
-  HotUpdateJni.cpp
-  ScriptJni.cpp
-  VisionJni.cpp
+  JNIUtils.cpp
+  I18nJNI.cpp
+  RTONJNI.cpp
+  HotUpdateJNI.cpp
+  ScriptJNI.cpp
+  VisionJNI.cpp
 )
 target_link_libraries(pcpjni PRIVATE rton_core hotupdate_core script_core)
 

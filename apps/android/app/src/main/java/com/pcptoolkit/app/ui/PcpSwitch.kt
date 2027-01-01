@@ -30,14 +30,14 @@ internal fun PcpSwitch(
     contentDescription: String? = null
 ) {
     val colors = SwitchDefaults.colors(
-        checkedThumbColor = PcpColors.Core2,
-        checkedTrackColor = PcpColors.Core1,
-        checkedBorderColor = PcpColors.Core1,
-        checkedIconColor = PcpColors.Core1,
-        uncheckedThumbColor = PcpColors.Core2,
-        uncheckedTrackColor = PcpColors.Secondary2.copy(alpha = 0.32f),
+        checkedThumbColor = PcpColors.PRIMARY_2,
+        checkedTrackColor = PcpColors.CORE_1,
+        checkedBorderColor = PcpColors.CORE_1,
+        checkedIconColor = PcpColors.CORE_1,
+        uncheckedThumbColor = PcpColors.PRIMARY_2,
+        uncheckedTrackColor = PcpColors.SECONDARY_2.copy(alpha = 0.32f),
         uncheckedBorderColor = Color.Transparent,
-        uncheckedIconColor = PcpColors.Secondary2
+        uncheckedIconColor = PcpColors.SECONDARY_2
     )
     val descriptionModifier = if (contentDescription != null) {
         Modifier.semantics { this.contentDescription = contentDescription }

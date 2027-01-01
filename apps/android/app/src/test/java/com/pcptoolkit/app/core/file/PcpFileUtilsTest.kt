@@ -133,6 +133,48 @@ class PcpFileUtilsTest {
     }
 
     @Test
+    fun fileMetadataFallbackKeepsSizeTimeAndUnknownPermissions() {
+        val base = tempDir()
+        try {
+            val file = File(base, "sample.pcs").apply { writeText("sample") }
+            val metadata = readFileProperties(file)
+            assertEquals(file.name, metadata.name)
+            assertFalse(metadata.isDirectory)
+            assertEquals(file.length(), metadata.size)
+            assertEquals(file.lastModified(), metadata.lastModified)
+            assertEquals("---------", metadata.permissions)
+            assertEquals("?", metadata.owner)
+            assertEquals("?", metadata.group)
+            val directory = readFileProperties(base, zeroDirectorySize = true)
+            assertTrue(directory.isDirectory)
+            assertEquals(0L, directory.size)
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun shareCopyPreservesRequestedNameAndBinaryContents() {
+        val base = tempDir()
+        try {
+            val bytes = ByteArray(1024 * 1024 + 17) { (it % 251).toByte() }
+            val source = File(base, "source").apply { writeBytes(bytes) }
+            val directory = File(base, "share").apply { mkdirs() }
+            val copy = copyShareFile(source, directory, "export.pcs")
+            assertEquals(File(directory, "export.pcs"), copy)
+            org.junit.Assert.assertArrayEquals(bytes, copy.readBytes())
+            org.junit.Assert.assertArrayEquals(bytes, source.readBytes())
+            val error = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                copyShareFile(base, directory, "folder")
+            }
+            assertEquals("not_a_file", error.message)
+            assertFalse(File(directory, "folder").exists())
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
     fun requestGateRejectsStaleAndInvalidatedTokens() {
         val gate = LatestRequestGate<String>()
         val first = gate.begin("A")

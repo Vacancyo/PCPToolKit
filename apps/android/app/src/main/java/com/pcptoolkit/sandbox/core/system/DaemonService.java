@@ -43,16 +43,13 @@ public class DaemonService extends Service {
         
         try {
             
+            if (BuildCompat.isOreo() && !startForegroundService()) {
+                Log.w(TAG, "Failed to promote sandbox daemon to foreground");
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
             Intent innerIntent = new Intent(this, DaemonInnerService.class);
             startService(innerIntent);
-            
-            
-            if (BuildCompat.isOreo()) {
-                if (!startForegroundService()) {
-                    Log.w(TAG, "Failed to start foreground service, falling back to regular service");
-                    return START_STICKY;
-                }
-            }
             
             Log.d(TAG, "DaemonService started successfully");
             return START_STICKY;

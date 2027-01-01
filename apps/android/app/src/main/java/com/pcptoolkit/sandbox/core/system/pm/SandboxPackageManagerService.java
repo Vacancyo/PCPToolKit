@@ -21,6 +21,7 @@ import android.provider.OpenableColumns;
 import android.text.TextUtils;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -30,11 +31,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import com.pcptoolkit.sandbox.SandboxEngine;
-import com.pcptoolkit.sandbox.core.GmsCore;
+import com.pcptoolkit.sandbox.core.GMSCore;
 import com.pcptoolkit.sandbox.core.env.SandboxEnvironment;
 import com.pcptoolkit.sandbox.core.system.SandboxProcessManagerService;
 import com.pcptoolkit.sandbox.core.system.ISystemService;
@@ -45,7 +47,7 @@ import com.pcptoolkit.sandbox.core.system.user.SandboxUserManagerService;
 import com.pcptoolkit.sandbox.entity.pm.InstallOption;
 import com.pcptoolkit.sandbox.entity.pm.InstallResult;
 import com.pcptoolkit.sandbox.entity.pm.InstalledPackage;
-import com.pcptoolkit.sandbox.utils.AbiUtils;
+import com.pcptoolkit.sandbox.utils.ABIUtils;
 import com.pcptoolkit.sandbox.utils.FileUtils;
 import com.pcptoolkit.sandbox.utils.Slog;
 import com.pcptoolkit.sandbox.compat.android.PackageParserCompat;
@@ -55,38 +57,47 @@ import static android.content.pm.PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
 
 
 
-public class SandboxPackageManagerService extends IBPackageManagerService.Stub implements ISystemService {
+public class SandboxPackageManagerService extends ISandboxPackageManagerService.Stub implements ISystemService {
     public static final String TAG = "SandboxPackageManagerService";
-    public static SandboxPackageManagerService sService = new SandboxPackageManagerService();
-    private final Settings mSettings = new Settings();
-    private final ComponentResolver mComponentResolver;
-    private static final SandboxUserManagerService sUserManager = SandboxUserManagerService.get();
-    private final List<PackageMonitor> mPackageMonitors = new ArrayList<>();
+    public static SandboxPackageManagerService service = new SandboxPackageManagerService();
+    private final Settings settings = new Settings();
+    private final ComponentResolver componentResolver;
+    private static final SandboxUserManagerService userManager = SandboxUserManagerService.get();
+    private final List<PackageMonitor> packageMonitors = new CopyOnWriteArrayList<>();
 
-    final Map<String, SandboxPackageSettings> mPackages = mSettings.mPackages;
-    final Object mInstallLock = new Object();
+    final Map<String, SandboxPackageSettings> packages = settings.packages;
+    // Mutations acquire mInstallLock before mPackages; process callbacks never run under mPackages.
+    private final Object installLock = new Object();
+    private volatile String mutatingPackage;
+    private static final String INSTALL_INPUT_PREFIX = "install-input-";
+
+    public boolean isPackageMutating(String packageName) {
+        return packageName != null && packageName.equals(mutatingPackage);
+    }
 
     public static SandboxPackageManagerService get() {
-        return sService;
+        return service;
     }
 
     public SandboxPackageManagerService() {
-        mComponentResolver = new ComponentResolver();
+        componentResolver = new ComponentResolver();
         IntentFilter filter = new IntentFilter();
         filter.addAction("android.intent.action.PACKAGE_ADDED");
         filter.addAction("android.intent.action.PACKAGE_REMOVED");
         filter.addDataScheme("package");
         SandboxEngine.getContext()
-                .registerReceiver(mPackageChangedHandler, filter);
+                .registerReceiver(packageChangedHandler, filter);
     }
 
-    private final BroadcastReceiver mPackageChangedHandler = new BroadcastReceiver() {
+    private final BroadcastReceiver packageChangedHandler = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
             if (!TextUtils.isEmpty(action)) {
                 if ("android.intent.action.PACKAGE_ADDED".equals(action) || "android.intent.action.PACKAGE_REMOVED".equals(action)) {
-                    mSettings.scanPackage();
+                    if ("android.intent.action.PACKAGE_REMOVED".equals(action)
+                            && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
+                    if (intent.getData() != null) refreshHostPackage(intent.getData().getSchemeSpecificPart());
                 }
             }
         }
@@ -94,7 +105,7 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public ApplicationInfo getApplicationInfo(String packageName, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
+        if (!userManager.exists(userId)) return null;
         if (Objects.equals(packageName, SandboxEngine.getHostPkg())) {
             try {
                 return SandboxEngine.getPackageManager().getApplicationInfo(packageName, flags);
@@ -105,9 +116,9 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
         }
         flags = updateFlags(flags, userId);
         
-        synchronized (mPackages) {
+        synchronized (packages) {
             
-            SandboxPackageSettings ps = mPackages.get(packageName);
+            SandboxPackageSettings ps = findPackage(packageName);
             if (ps != null) {
                 SandboxPackage p = ps.pkg;
                 return PackageManagerCompat.generateApplicationInfo(p, flags, ps.readUserState(userId), userId);
@@ -118,7 +129,7 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public ResolveInfo resolveService(Intent intent, int flags, String resolvedType, int userId) {
-        if (!sUserManager.exists(userId)) return null;
+        if (!userManager.exists(userId)) return null;
         List<ResolveInfo> query = queryIntentServicesInternal(
                 intent, resolvedType, flags, userId);
         if (query != null) {
@@ -128,37 +139,7 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
                 return query.get(0);
             }
         }
-        ResolveInfo samsungHealthFallback = resolveSamsungHealthServiceFallback(intent, flags, userId);
-        if (samsungHealthFallback != null) {
-            return samsungHealthFallback;
-        }
         return null;
-    }
-
-    private ResolveInfo resolveSamsungHealthServiceFallback(Intent intent, int flags, int userId) {
-        if (intent == null || intent.getComponent() != null) {
-            return null;
-        }
-        String packageName = intent.getPackage();
-        String action = intent.getAction();
-        if (!TextUtils.equals("com.sec.android.app.shealth", packageName)) {
-            return null;
-        }
-        if (!TextUtils.equals("com.samsung.android.sdk.healthdata.IHealthDataStore", action)
-                && !TextUtils.equals("com.samsung.android.sdk.healthdata.IPrivilegedHealth", action)) {
-            return null;
-        }
-        ComponentName component = new ComponentName(
-                "com.sec.android.app.shealth",
-                "com.samsung.android.service.health.HealthService"
-        );
-        ServiceInfo serviceInfo = getServiceInfo(component, flags, userId);
-        if (serviceInfo == null) {
-            return null;
-        }
-        ResolveInfo resolveInfo = new ResolveInfo();
-        resolveInfo.serviceInfo = serviceInfo;
-        return resolveInfo;
     }
 
     private List<ResolveInfo> queryIntentServicesInternal(Intent intent, String resolvedType, int flags, int userId) {
@@ -185,17 +166,17 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
         }
 
         
-        synchronized (mPackages) {
+        synchronized (packages) {
             String pkgName = intent.getPackage();
             if (pkgName != null) {
-                SandboxPackageSettings bPackageSettings = mPackages.get(pkgName);
+                SandboxPackageSettings bPackageSettings = findPackage(pkgName);
                 if (bPackageSettings != null) {
                     final SandboxPackage pkg = bPackageSettings.pkg;
-                    return mComponentResolver.queryServices(intent, resolvedType, flags, pkg.services,
+                    return componentResolver.queryServices(intent, resolvedType, flags, pkg.services,
                             userId);
                 }
             } else {
-               return mComponentResolver.queryServices(intent, resolvedType, flags, userId);
+               return componentResolver.queryServices(intent, resolvedType, flags, userId);
             }
             return Collections.emptyList();
         }
@@ -203,20 +184,22 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public ResolveInfo resolveActivity(Intent intent, int flags, String resolvedType, int userId) {
-        if (!sUserManager.exists(userId)) return null;
+        if (!userManager.exists(userId)) return null;
         List<ResolveInfo> resolves = queryIntentActivities(intent, resolvedType, flags, userId);
         return chooseBestActivity(intent, resolvedType, flags, resolves);
     }
 
     @Override
     public ProviderInfo resolveContentProvider(String authority, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
-        return mComponentResolver.queryProvider(authority, flags, userId);
+        if (!userManager.exists(userId)) return null;
+        synchronized (packages) {
+            return componentResolver.queryProvider(authority, flags, userId);
+        }
     }
 
     @Override
     public ResolveInfo resolveIntent(Intent intent, String resolvedType, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
+        if (!userManager.exists(userId)) return null;
         List<ResolveInfo> resolves = queryIntentActivities(intent, resolvedType, flags, userId);
         return chooseBestActivity(intent, resolvedType, flags, resolves);
     }
@@ -270,8 +253,8 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
         }
 
         
-        synchronized (mPackages) {
-            return mComponentResolver.queryActivities(intent, resolvedType, flags, userId);
+        synchronized (packages) {
+            return componentResolver.queryActivities(intent, resolvedType, flags, userId);
         }
     }
 
@@ -285,11 +268,11 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
     private ActivityInfo getActivity(ComponentName component, int flags,
                                      int userId) {
         flags = updateFlags(flags, userId);
-        synchronized (mPackages) {
-            SandboxPackage.Activity a = mComponentResolver.getActivity(component);
+        synchronized (packages) {
+            SandboxPackage.Activity a = componentResolver.getActivity(component);
 
             if (a != null) {
-                SandboxPackageSettings ps = mSettings.mPackages.get(component.getPackageName());
+                SandboxPackageSettings ps = findPackage(component.getPackageName());
                 if (ps == null) return null;
                 return PackageManagerCompat.generateActivityInfo(a, flags, ps.readUserState(userId), userId);
             }
@@ -299,7 +282,7 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public PackageInfo getPackageInfo(String packageName, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
+        if (!userManager.exists(userId)) return null;
         if (Objects.equals(packageName, SandboxEngine.getHostPkg())) {
             try {
                 return SandboxEngine.getPackageManager().getPackageInfo(packageName, flags);
@@ -312,23 +295,23 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
         flags = updateFlags(flags, userId);
         SandboxPackageSettings ps = null;
         
-        synchronized (mPackages) {
+        synchronized (packages) {
             
-            ps = mPackages.get(packageName);
-        }
-        if (ps != null) {
-            return PackageManagerCompat.generatePackageInfo(ps, flags, ps.readUserState(userId), userId);
+            ps = findPackage(packageName);
+            if (ps != null) {
+                return PackageManagerCompat.generatePackageInfo(ps, flags, ps.readUserState(userId), userId);
+            }
         }
         return null;
     }
 
     @Override
     public ServiceInfo getServiceInfo(ComponentName component, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
-        synchronized (mPackages) {
-            SandboxPackage.Service s = mComponentResolver.getService(component);
+        if (!userManager.exists(userId)) return null;
+        synchronized (packages) {
+            SandboxPackage.Service s = componentResolver.getService(component);
             if (s != null) {
-                SandboxPackageSettings ps = mPackages.get(component.getPackageName());
+                SandboxPackageSettings ps = findPackage(component.getPackageName());
                 if (ps == null) return null;
                 return PackageManagerCompat.generateServiceInfo(
                         s, flags, ps.readUserState(userId), userId);
@@ -339,11 +322,11 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public ActivityInfo getReceiverInfo(ComponentName component, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
-        synchronized (mPackages) {
-            SandboxPackage.Activity a = mComponentResolver.getReceiver(component);
+        if (!userManager.exists(userId)) return null;
+        synchronized (packages) {
+            SandboxPackage.Activity a = componentResolver.getReceiver(component);
             if (a != null) {
-                SandboxPackageSettings ps = mPackages.get(component.getPackageName());
+                SandboxPackageSettings ps = findPackage(component.getPackageName());
                 if (ps == null) return null;
                 return PackageManagerCompat.generateActivityInfo(
                         a, flags, ps.readUserState(userId), userId);
@@ -354,12 +337,12 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public ActivityInfo getActivityInfo(ComponentName component, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
-        synchronized (mPackages) {
-            SandboxPackage.Activity a = mComponentResolver.getActivity(component);
+        if (!userManager.exists(userId)) return null;
+        synchronized (packages) {
+            SandboxPackage.Activity a = componentResolver.getActivity(component);
 
             if (a != null) {
-                SandboxPackageSettings ps = mPackages.get(component.getPackageName());
+                SandboxPackageSettings ps = findPackage(component.getPackageName());
                 if (ps == null) return null;
                 return PackageManagerCompat.generateActivityInfo(
                         a, flags, ps.readUserState(userId), userId);
@@ -370,11 +353,11 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public ProviderInfo getProviderInfo(ComponentName component, int flags, int userId) {
-        if (!sUserManager.exists(userId)) return null;
-        synchronized (mPackages) {
-            SandboxPackage.Provider p = mComponentResolver.getProvider(component);
+        if (!userManager.exists(userId)) return null;
+        synchronized (packages) {
+            SandboxPackage.Provider p = componentResolver.getProvider(component);
             if (p != null) {
-                SandboxPackageSettings ps = mPackages.get(component.getPackageName());
+                SandboxPackageSettings ps = findPackage(component.getPackageName());
                 if (ps == null) return null;
                 return PackageManagerCompat.generateProviderInfo(
                         p, flags, ps.readUserState(userId), userId);
@@ -394,13 +377,13 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
 
 
-        if (!sUserManager.exists(userId)) return Collections.emptyList();
+        if (!userManager.exists(userId)) return Collections.emptyList();
 
         
-        synchronized (mPackages) {
+        synchronized (packages) {
             ArrayList<PackageInfo> list;
-            list = new ArrayList<>(mPackages.size());
-            for (SandboxPackageSettings ps : mPackages.values()) {
+            list = new ArrayList<>(packages.size());
+            for (SandboxPackageSettings ps : packages.values()) {
 
 
 
@@ -418,13 +401,13 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     private List<ApplicationInfo> getInstalledApplicationsListInternal(int flags, int userId,
                                                                        int callingUid) {
-        if (!sUserManager.exists(userId)) return Collections.emptyList();
+        if (!userManager.exists(userId)) return Collections.emptyList();
 
         
-        synchronized (mPackages) {
+        synchronized (packages) {
             ArrayList<ApplicationInfo> list;
-            list = new ArrayList<>(mPackages.size());
-            Collection<SandboxPackageSettings> packageSettings = mPackages.values();
+            list = new ArrayList<>(packages.size());
+            Collection<SandboxPackageSettings> packageSettings = packages.values();
             for (SandboxPackageSettings ps : packageSettings) {
 
 
@@ -446,7 +429,7 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public List<ResolveInfo> queryIntentActivities(Intent intent, int flags, String resolvedType, int userId) throws RemoteException {
-        if (!sUserManager.exists(userId)) return Collections.emptyList();
+        if (!userManager.exists(userId)) return Collections.emptyList();
         final String pkgName = intent.getPackage();
         ComponentName comp = intent.getComponent();
         if (comp == null) {
@@ -473,14 +456,14 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
         
         List<ResolveInfo> result;
-        synchronized (mPackages) {
+        synchronized (packages) {
             if (pkgName != null) {
-                SandboxPackageSettings bPackageSettings = mPackages.get(pkgName);
+                SandboxPackageSettings bPackageSettings = findPackage(pkgName);
                 result = null;
                 if (bPackageSettings != null) {
                     final SandboxPackage pkg = bPackageSettings.pkg;
 
-                    result = mComponentResolver.queryActivities(
+                    result = componentResolver.queryActivities(
                             intent, resolvedType, flags, pkg.activities, userId);
                 }
                 if (result == null || result.size() == 0) {
@@ -492,13 +475,13 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
                 }
                 return result;
             }
-            return mComponentResolver.queryActivities(intent, resolvedType, flags, userId);
+            return componentResolver.queryActivities(intent, resolvedType, flags, userId);
         }
     }
 
     @Override
     public List<ResolveInfo> queryBroadcastReceivers(Intent intent, int flags, String resolvedType, int userId) throws RemoteException {
-        if (!sUserManager.exists(userId)) return Collections.emptyList();
+        if (!userManager.exists(userId)) return Collections.emptyList();
 
         ComponentName comp = intent.getComponent();
         if (comp == null) {
@@ -523,98 +506,117 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
         }
 
         
-        synchronized (mPackages) {
+        synchronized (packages) {
             String pkgName = intent.getPackage();
-            SandboxPackageSettings bPackageSettings = mPackages.get(pkgName);
+            SandboxPackageSettings bPackageSettings = findPackage(pkgName);
             if (bPackageSettings != null) {
                 final SandboxPackage pkg = bPackageSettings.pkg;
-                return mComponentResolver.queryReceivers(
+                return componentResolver.queryReceivers(
                         intent, resolvedType, flags, pkg.receivers, userId);
             } else {
-                return mComponentResolver.queryReceivers(intent, resolvedType, flags, userId);
+                return componentResolver.queryReceivers(intent, resolvedType, flags, userId);
             }
         }
     }
 
     @Override
     public List<ProviderInfo> queryContentProviders(String processName, int uid, int flags, int userId) throws RemoteException {
-        if (!sUserManager.exists(userId)) return Collections.emptyList();
+        if (!userManager.exists(userId)) return Collections.emptyList();
 
         List<ProviderInfo> providers = new ArrayList<>();
         if (TextUtils.isEmpty(processName))
             return providers;
-        providers.addAll(mComponentResolver.queryProviders(processName, null, flags, userId));
+        synchronized (packages) {
+            providers.addAll(componentResolver.queryProviders(processName, null, flags, userId));
+        }
         return providers;
     }
 
     @Override
     public InstallResult installPackageAsUser(String file, InstallOption option, int userId) {
-        synchronized (mInstallLock) {
+        synchronized (installLock) {
             return installPackageAsUserLocked(file, option, userId);
         }
     }
 
     @Override
     public void uninstallPackageAsUser(String packageName, int userId) throws RemoteException {
-        synchronized (mInstallLock) {
-            synchronized (mPackages) {
-                SandboxPackageSettings ps = mPackages.get(packageName);
-                if (ps == null)
-                    return;
+        synchronized (installLock) {
+            uninstallUserLocked(packageName, userId);
+        }
+    }
 
-                if (!isInstalled(packageName, userId)) {
-                    return;
-                }
-                boolean removeApp = ps.getUserState().size() <= 1;
-                SandboxProcessManagerService.get().killPackageAsUser(packageName, userId);
-                int i = SandboxPackageInstallerService.get().uninstallPackageAsUser(ps, removeApp, userId);
-                if (i < 0) {
-                    
-                }
-
-                if (removeApp) {
-                    mSettings.removePackage(packageName);
-                    mComponentResolver.removeAllComponents(ps.pkg);
-                } else {
-                    ps.removeUser(userId);
-                    ps.save();
-                }
-                onPackageUninstalled(packageName, removeApp, userId);
+    private void uninstallUserLocked(String packageName, int userId) {
+        SandboxPackageSettings ps = findPackage(packageName);
+        if (ps == null || !ps.getInstalled(userId)) return;
+        boolean removeApp = ps.getUserIds().size() <= 1;
+        mutatingPackage = packageName;
+        File removed = null;
+        try {
+            // A leftover update backup must not resurrect an intentionally uninstalled app.
+            if (removeApp) PackageInstallTransaction.recoverPackage(SandboxEnvironment.getAppRootDir(), packageName);
+            SandboxProcessManagerService.get().killPackageAsUser(packageName, userId);
+            if (!SandboxPackageInstallerService.removeUser(ps, userId)) {
+                throw new IllegalStateException("Cannot remove package data: " + packageName);
             }
+            synchronized (packages) {
+                if (removeApp) {
+                    replacePackageLocked(ps, null);
+                    try {
+                        removed = PackageInstallTransaction.moveToRemoved(SandboxEnvironment.getAppRootDir(), packageName);
+                    } catch (IOException failure) {
+                        replacePackageLocked(null, ps);
+                        throw failure;
+                    }
+                } else {
+                    SandboxPackageUserState old = ps.userState.remove(userId);
+                    if (!ps.save()) {
+                        if (old != null) ps.userState.put(userId, old);
+                        throw new IllegalStateException("Cannot save package user removal: " + packageName);
+                    }
+                }
+            }
+            onPackageUninstalled(packageName, removeApp, userId);
+            if (removed != null) {
+                try {
+                    PackageInstallTransaction.remove(removed);
+                } catch (IOException cleanupFailure) {
+                    Slog.w(TAG, "Uninstalled package cleanup deferred: " + packageName, cleanupFailure);
+                }
+            }
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot uninstall " + packageName, failure);
+        } finally {
+            mutatingPackage = null;
         }
     }
 
     @Override
     public void uninstallPackage(String packageName) {
-        synchronized (mInstallLock) {
-            synchronized (mPackages) {
-                SandboxPackageSettings ps = mPackages.get(packageName);
-                if (ps == null)
-                    return;
-                SandboxProcessManagerService.get().killAllByPackageName(packageName);
-                    for (Integer userId : ps.getUserIds()) {
-                        int i = SandboxPackageInstallerService.get().uninstallPackageAsUser(ps, true, userId);
-                        if (i < 0) {
-                            continue;
-                        }
-                        onPackageUninstalled(packageName, true, userId);
-                    }
-                mSettings.removePackage(packageName);
-                mComponentResolver.removeAllComponents(ps.pkg);
+        synchronized (installLock) {
+            SandboxPackageSettings ps = findPackage(packageName);
+            if (ps == null) return;
+            for (int userId : ps.getUserIds()) {
+                uninstallUserLocked(packageName, userId);
             }
         }
     }
 
     @Override
     public void clearPackage(String packageName, int userId) {
-        if (!isInstalled(packageName, userId)) {
-            return;
+        synchronized (installLock) {
+            SandboxPackageSettings ps = findPackage(packageName);
+            if (ps == null || !ps.getInstalled(userId)) return;
+            mutatingPackage = packageName;
+            try {
+                SandboxProcessManagerService.get().killPackageAsUser(packageName, userId);
+                if (!SandboxPackageInstallerService.clearPackage(ps, userId)) {
+                    throw new IllegalStateException("Cannot clear package data: " + packageName);
+                }
+            } finally {
+                mutatingPackage = null;
+            }
         }
-        SandboxProcessManagerService.get().killPackageAsUser(packageName, userId);
-        SandboxPackageSettings ps = mPackages.get(packageName);
-        if (ps == null)
-            return;
-        int i = SandboxPackageInstallerService.get().clearPackage(ps, userId);
     }
 
     @Override
@@ -624,18 +626,24 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public void deleteUser(int userId) throws RemoteException {
-        synchronized (mPackages) {
-            for (SandboxPackageSettings ps : mPackages.values()) {
-                uninstallPackageAsUser(ps.pkg.packageName, userId);
+        deleteUser(userId, () -> {});
+    }
+
+    // The user manager must not hold its own locks while waiting for mInstallLock.
+    public void deleteUser(int userId, Runnable finishUserRemoval) {
+        synchronized (installLock) {
+            for (String packageName : new ArrayList<>(packages.keySet())) {
+                uninstallUserLocked(packageName, userId);
             }
+            finishUserRemoval.run();
         }
     }
 
     @Override
     public boolean isInstalled(String packageName, int userId) {
-        if (!sUserManager.exists(userId)) return false;
-        synchronized (mPackages) {
-            SandboxPackageSettings ps = mPackages.get(packageName);
+        if (!userManager.exists(userId)) return false;
+        synchronized (packages) {
+            SandboxPackageSettings ps = findPackage(packageName);
             if (ps == null)
                 return false;
             return ps.getInstalled(userId);
@@ -644,11 +652,11 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public List<InstalledPackage> getInstalledPackagesAsUser(int userId) {
-        if (!sUserManager.exists(userId)) return Collections.emptyList();
-        synchronized (mPackages) {
+        if (!userManager.exists(userId)) return Collections.emptyList();
+        synchronized (packages) {
             List<InstalledPackage> installedPackages = new ArrayList<>();
-            for (SandboxPackageSettings ps : mPackages.values()) {
-                if (ps.getInstalled(userId) && !GmsCore.isGoogleAppOrService(ps.pkg.packageName)) {
+            for (SandboxPackageSettings ps : packages.values()) {
+                if (ps.getInstalled(userId) && !GMSCore.isGoogleAppOrService(ps.pkg.packageName)) {
                     InstalledPackage installedPackage = new InstalledPackage();
                     installedPackage.userId = userId;
                     installedPackage.packageName = ps.pkg.packageName;
@@ -661,23 +669,18 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
     @Override
     public String[] getPackagesForUid(int uid, int userId) throws RemoteException {
-        if (!sUserManager.exists(userId)) return new String[]{};
-        synchronized (mPackages) {
-            List<String> packages = new ArrayList<>();
-            for (SandboxPackageSettings ps : mPackages.values()) {
-                String packageName = ps.pkg.packageName;
-                if (ps.getInstalled(userId) && getAppId(packageName) == uid) {
-                    packages.add(packageName);
-                }
+        if (!userManager.exists(userId)) return new String[]{};
+        List<String> packages = new ArrayList<>();
+        synchronized (this.packages) {
+            for (SandboxPackageSettings ps : this.packages.values()) {
+                if (ps.getInstalled(userId) && ps.appId == uid) packages.add(ps.pkg.packageName);
             }
-            if (packages.isEmpty()) {
-                ProcessRecord processByPid = SandboxProcessManagerService.get().findProcessByPid(getCallingPid());
-                if (processByPid != null) {
-                    packages.add(processByPid.getPackageName());
-                }
-            }
-            return packages.toArray(new String[]{});
         }
+        if (packages.isEmpty()) {
+            ProcessRecord process = SandboxProcessManagerService.get().findProcessByPid(getCallingPid());
+            if (process != null) packages.add(process.getPackageName());
+        }
+        return packages.toArray(new String[0]);
     }
 
     private InstallResult installPackageAsUserLocked(String file, InstallOption option, int userId) {
@@ -686,25 +689,30 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
         File apkFile = null;
         File stagedFile = null;
         File extractedDir = null;
+        File inputDir = null;
         List<File> selectedSplits = null;
         try {
+            if (file == null || option == null || userId < 0
+                    || option.isFlag(InstallOption.FLAG_SYSTEM) == option.isFlag(InstallOption.FLAG_STORAGE)) {
+                return result.installError("Invalid install request");
+            }
             Slog.i(TAG, "installPackageAsUserLocked: userId=" + userId
                     + " uriFile=" + option.isFlag(InstallOption.FLAG_URI_FILE)
                     + " file=" + file);
-            if (!sUserManager.exists(userId)) {
-                sUserManager.createUser(userId);
-            }
             if (option.isFlag(InstallOption.FLAG_URI_FILE)) {
                 Uri uri = Uri.parse(file);
                 String displayName = resolveDisplayName(uri);
                 boolean isApks = displayName != null && displayName.toLowerCase().endsWith(".apks");
                 String suffix = isApks ? ".apks" : ".apk";
-                stagedFile = new File(SandboxEnvironment.getCacheDir(), UUID.randomUUID().toString() + suffix);
+                inputDir = createInstallInputDir();
+                stagedFile = new File(inputDir, "source" + suffix);
                 InputStream inputStream = SandboxEngine.getContext().getContentResolver().openInputStream(uri);
                 if (inputStream == null) {
                     return result.installError("openInputStream returned null for uri: " + file);
                 }
-                FileUtils.copyFile(inputStream, stagedFile);
+                try (InputStream input = inputStream) {
+                    FileUtils.writeToFile(input, stagedFile);
+                }
             } else {
                 stagedFile = new File(file);
             }
@@ -714,8 +722,9 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
             }
 
             if (isApksBundle(stagedFile)) {
-                extractedDir = new File(SandboxEnvironment.getCacheDir(), "apks_" + UUID.randomUUID());
-                FileUtils.mkdirs(extractedDir);
+                if (inputDir == null) inputDir = createInstallInputDir();
+                extractedDir = new File(inputDir, "extracted");
+                PackageInstallTransaction.ensureDirectory(extractedDir);
 
                 List<File> extractedApks = extractApksBundle(stagedFile, extractedDir);
                 if (extractedApks == null || extractedApks.isEmpty()) {
@@ -751,6 +760,7 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
 
             
             String packageName = packageArchiveInfo.packageName;
+            if (!PackageInstallTransaction.isPackageDirectory(packageName)) return result.installError("Invalid package name");
             String hostPackageName = SandboxEngine.getHostPkg();
             if (packageName.equals(hostPackageName)) {
                 return result.installError("Cannot clone the PCP host app from within the sandbox. This would create infinite recursion and is not allowed for security reasons.");
@@ -763,68 +773,152 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
                 Slog.w(TAG, "Installing potentially sandbox-related app: " + packageName + ". Proceed with caution.");
             }
 
-            boolean support = AbiUtils.isSupport(apkFile);
+            boolean support = ABIUtils.isSupport(apkFile);
             if (!support) {
                 String msg = packageArchiveInfo.applicationInfo.loadLabel(SandboxEngine.getPackageManager()) + "[" + packageArchiveInfo.packageName + "]";
                 return result.installError(packageArchiveInfo.packageName,
                         msg + "\n" + (SandboxEngine.is64Bit() ? "The box does not support 32-bit Application" : "The box does not support 64-bit Application"));
             }
-            PackageParser.Package aPackage = parserApk(apkFile.getAbsolutePath());
-            if (aPackage == null) {
+            File parseTarget = apkFile;
+            if (selectedSplits != null && !selectedSplits.isEmpty()) {
+                // PackageParser validates a cluster's actual package names, versions, split names
+                // and certificate consistency instead of deriving names from archive filenames.
+                File cluster = new File(extractedDir, "selected");
+                PackageInstallTransaction.ensureDirectory(cluster);
+                File base = new File(cluster, "base.apk");
+                if (!apkFile.renameTo(base)) throw new IOException("Cannot stage base APK");
+                for (File split : selectedSplits) {
+                    if (!ABIUtils.isSupport(split)) throw new IOException("Unsupported split ABI: " + split);
+                    File target = new File(cluster, split.getName());
+                    if (target.exists() || !split.renameTo(target)) {
+                        throw new IOException("Missing or duplicate split APK: " + split);
+                    }
+                }
+                parseTarget = cluster;
+            }
+            PackageParser.Package aPackage = parserApk(parseTarget.getAbsolutePath());
+            if (aPackage == null || !packageName.equals(aPackage.packageName)) {
                 return result.installError("parser apk error.");
             }
-            result.packageName = aPackage.packageName;
-
             if (selectedSplits != null && !selectedSplits.isEmpty()) {
-                ArrayList<String> splitPaths = new ArrayList<>();
-                ArrayList<String> splitNames = new ArrayList<>();
-                for (File split : selectedSplits) {
-                    if (split == null || !split.exists()) {
-                        continue;
-                    }
-                    splitPaths.add(split.getAbsolutePath());
-                    splitNames.add(stripApkExtension(split.getName()));
+                if (aPackage.splitCodePaths == null || aPackage.splitNames == null
+                        || aPackage.splitCodePaths.length != selectedSplits.size()
+                        || aPackage.splitNames.length != selectedSplits.size()) {
+                    return result.installError("Incomplete parsed split metadata");
                 }
-                if (!splitPaths.isEmpty()) {
-                    aPackage.applicationInfo.splitSourceDirs = splitPaths.toArray(new String[0]);
-                    aPackage.applicationInfo.splitPublicSourceDirs = aPackage.applicationInfo.splitSourceDirs;
-                    aPackage.applicationInfo.splitNames = splitNames.toArray(new String[0]);
-                }
+                aPackage.applicationInfo.splitNames = aPackage.splitNames.clone();
+                aPackage.applicationInfo.splitSourceDirs = aPackage.splitCodePaths.clone();
+                aPackage.applicationInfo.splitPublicSourceDirs = aPackage.splitCodePaths.clone();
             }
+            result.packageName = aPackage.packageName;
 
             if (option.isFlag(InstallOption.FLAG_SYSTEM)) {
                 aPackage.applicationInfo = SandboxEngine.getPackageManager().getPackageInfo(aPackage.packageName, 0).applicationInfo;
             }
-            SandboxPackageSettings bPackageSettings = mSettings.getPackageLPw(aPackage.packageName, aPackage, option);
-
-            
-            SandboxProcessManagerService.get().killPackageAsUser(aPackage.packageName, userId);
-
-            int i = SandboxPackageInstallerService.get().installPackageAsUser(bPackageSettings, userId);
-            if (i < 0) {
-                return result.installError("install apk error.");
-            }
-            synchronized (mPackages) {
-                bPackageSettings.setInstalled(true, userId);
-                bPackageSettings.save();
-            }
-            mComponentResolver.removeAllComponents(bPackageSettings.pkg);
-            mComponentResolver.addAllComponents(bPackageSettings.pkg);
-            mSettings.scanPackage(aPackage.packageName);
-            onPackageInstalled(bPackageSettings.pkg.packageName, userId);
-            return result;
-        } catch (Throwable t) {
-            t.printStackTrace();
+            if (!userManager.exists(userId)) userManager.createUser(userId);
+            SandboxPackageSettings candidate = settings.getPackageLPw(aPackage.packageName, aPackage, option);
+            installPreparedPackage(candidate, userId);
+            return InstallResult.succeeded(candidate.pkg.packageName);
+        } catch (Exception | LinkageError failure) {
+            Slog.e(TAG, "Install failed", failure);
+            return result.installError(failure.getMessage() == null
+                    ? failure.getClass().getSimpleName() : failure.getMessage());
         } finally {
-            if (stagedFile != null && option.isFlag(InstallOption.FLAG_URI_FILE)) {
-                FileUtils.deleteDir(stagedFile);
-            }
-            if (extractedDir != null) {
-                FileUtils.deleteDir(extractedDir);
-            }
+            if (inputDir != null) FileUtils.deleteDir(inputDir);
             Slog.d(TAG, "install finish: " + (System.currentTimeMillis() - l) + "ms");
         }
-        return result;
+    }
+
+    private void installPreparedPackage(SandboxPackageSettings candidate, int userId) throws Exception {
+        String pkg = candidate.pkg.packageName;
+        SandboxPackageSettings previous = findPackage(pkg);
+        PackageInstallTransaction tx = new PackageInstallTransaction(SandboxEnvironment.getAppRootDir(), pkg);
+        boolean committed = false;
+        boolean closed = false;
+        try {
+            SandboxPackageInstallerService.preparePackage(candidate, tx.stageDirectory());
+            candidate.pkg.applicationInfo = PackageManagerCompat.generateApplicationInfo(
+                    candidate.pkg, 0, SandboxPackageUserState.create(), userId);
+            if (candidate.pkg.applicationInfo == null) throw new IOException("Cannot build application info");
+            candidate.setInstalled(true, userId);
+            if (!candidate.save(new File(tx.stageDirectory(), "package.conf"))) {
+                throw new IOException("Cannot save package metadata");
+            }
+            SandboxPackageInstallerService.prepareUser(candidate, userId);
+
+            mutatingPackage = pkg;
+            SandboxProcessManagerService.get().killAllByPackageName(pkg);
+            synchronized (packages) {
+                try {
+                    tx.swap();
+                    replacePackageLocked(previous, candidate);
+                    tx.commit();
+                    committed = true;
+                } catch (Exception | LinkageError failure) {
+                    // File rollback must complete before exposing the old registry to queries.
+                    try {
+                        tx.close();
+                        closed = true;
+                    } catch (IOException rollbackFailure) {
+                        closed = true;
+                        failure.addSuppressed(rollbackFailure);
+                        Slog.e(TAG, "Install rollback needs restart recovery: " + pkg, rollbackFailure);
+                        if (!tx.originalIsLive()) {
+                            packages.remove(pkg);
+                            if (previous != null) componentResolver.removeAllComponents(previous.pkg);
+                            componentResolver.removeAllComponents(candidate.pkg);
+                        }
+                    }
+                    throw failure;
+                }
+            }
+        } finally {
+            try {
+                if (!closed) tx.close();
+            } catch (IOException cleanupFailure) {
+                // Keep recovery artifacts, never turn a committed installation into a false failure.
+                Slog.w(TAG, "Install directory cleanup deferred: " + pkg, cleanupFailure);
+            } finally {
+                mutatingPackage = null;
+            }
+        }
+        if (committed) onPackageInstalled(pkg, userId);
+    }
+
+    private void replacePackageLocked(SandboxPackageSettings previous, SandboxPackageSettings next) {
+        try {
+            if (previous != null) componentResolver.removeAllComponents(previous.pkg);
+            if (next != null) {
+                componentResolver.addAllComponents(next.pkg);
+                packages.put(next.pkg.packageName, next);
+            } else if (previous != null) {
+                packages.remove(previous.pkg.packageName);
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            // The previous registry entry is still authoritative if insertion failed.
+            if (next != null) componentResolver.removeAllComponents(next.pkg);
+            if (previous != null) {
+                componentResolver.removeAllComponents(previous.pkg);
+                componentResolver.addAllComponents(previous.pkg);
+            }
+            throw failure;
+        }
+    }
+
+    private static File createInstallInputDir() throws IOException {
+        File dir = new File(SandboxEnvironment.getCacheDir(), INSTALL_INPUT_PREFIX + UUID.randomUUID());
+        PackageInstallTransaction.ensureDirectory(dir);
+        return dir;
+    }
+
+    private static void cleanupInstallInputs() {
+        File[] dirs = SandboxEnvironment.getCacheDir().listFiles();
+        if (dirs == null) return;
+        for (File dir : dirs) {
+            if (dir.isDirectory() && dir.getName().startsWith(INSTALL_INPUT_PREFIX)) {
+                FileUtils.deleteDir(dir);
+            }
+        }
     }
 
     private String resolveDisplayName(Uri uri) {
@@ -878,13 +972,8 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
                     continue;
                 }
                 File outFile = uniqueApkFile(outDir, safeName);
-                try (InputStream inputStream = zipFile.getInputStream(entry)) {
-                    if (inputStream == null) {
-                        continue;
-                    }
-                    FileUtils.copyFile(inputStream, outFile);
-                    extracted.add(outFile);
-                }
+                FileUtils.copyZipEntry(zipFile, entry, outFile);
+                extracted.add(outFile);
             }
         }
         return extracted;
@@ -1125,53 +1214,132 @@ public class SandboxPackageManagerService extends IBPackageManagerService.Stub i
         return flags;
     }
 
+    private SandboxPackageSettings findPackage(String name) {
+        return name == null ? null : packages.get(name);
+    }
+
     public int getAppId(String packageName) {
-        SandboxPackageSettings bPackageSettings = mPackages.get(packageName);
+        SandboxPackageSettings bPackageSettings = findPackage(packageName);
         if (bPackageSettings != null)
             return bPackageSettings.appId;
         return -1;
     }
 
     Settings getSettings() {
-        return mSettings;
+        return settings;
     }
 
     public void addPackageMonitor(PackageMonitor monitor) {
-        mPackageMonitors.add(monitor);
+        packageMonitors.add(monitor);
     }
 
     public void removePackageMonitor(PackageMonitor monitor) {
-        mPackageMonitors.remove(monitor);
+        packageMonitors.remove(monitor);
     }
 
     void onPackageUninstalled(String packageName, boolean isRemove, int userId) {
-        for (PackageMonitor packageMonitor : mPackageMonitors) {
-            packageMonitor.onPackageUninstalled(packageName, isRemove, userId);
+        for (PackageMonitor packageMonitor : packageMonitors) {
+            try {
+                packageMonitor.onPackageUninstalled(packageName, isRemove, userId);
+            } catch (RuntimeException | LinkageError error) {
+                Slog.w(TAG, "Package uninstall monitor failed", error);
+            }
         }
         Slog.d(TAG, "onPackageUninstalled: " + packageName + ", userId: " + userId);
     }
 
     void onPackageInstalled(String packageName, int userId) {
-        for (PackageMonitor packageMonitor : mPackageMonitors) {
-            packageMonitor.onPackageInstalled(packageName, userId);
+        for (PackageMonitor packageMonitor : packageMonitors) {
+            try {
+                packageMonitor.onPackageInstalled(packageName, userId);
+            } catch (RuntimeException | LinkageError error) {
+                Slog.w(TAG, "Package install monitor failed", error);
+            }
         }
         Slog.d(TAG, "onPackageInstalled: " + packageName + ", userId: " + userId);
     }
 
     public SandboxPackageSettings getSandboxPackageSetting(String packageName) {
-        return mPackages.get(packageName);
+        return findPackage(packageName);
     }
 
     public List<SandboxPackageSettings> getSandboxPackageSettings() {
-        return new ArrayList<>(mPackages.values());
+        synchronized (packages) {
+            return new ArrayList<>(packages.values());
+        }
+    }
+
+    private void refreshHostPackage(String name) {
+        synchronized (installLock) {
+            SandboxPackageSettings previous = findPackage(name);
+            if (!PackageInstallTransaction.isPackageDirectory(name)) return;
+            if (previous != null && !previous.installOption.isFlag(InstallOption.FLAG_SYSTEM)) return;
+            mutatingPackage = name;
+            try {
+                SandboxPackageSettings stored = previous;
+                if (stored == null) {
+                    File dir = SandboxEnvironment.getAppDir(name);
+                    if (!dir.isDirectory()) return;
+                    stored = settings.readPackage(dir);
+                    if (!stored.installOption.isFlag(InstallOption.FLAG_SYSTEM)) return;
+                    settings.rememberLoadedPackage(stored);
+                }
+                SandboxPackageSettings updated = settings.refreshSystemPackage(stored);
+                if (updated == previous) return;
+                SandboxProcessManagerService.get().killAllByPackageName(name);
+                synchronized (packages) {
+                    if (updated != stored && !updated.save()) throw new IOException("Cannot save refreshed package");
+                    replacePackageLocked(previous, updated);
+                }
+                for (int userId : updated.getUserIds()) onPackageInstalled(name, userId);
+            } catch (PackageManager.NameNotFoundException absent) {
+                if (previous == null) return;
+                SandboxProcessManagerService.get().killAllByPackageName(name);
+                synchronized (packages) {
+                    replacePackageLocked(previous, null);
+                }
+                for (int userId : previous.getUserIds()) onPackageUninstalled(name, true, userId);
+            } catch (Exception | LinkageError failure) {
+                Slog.w(TAG, "Cannot refresh system package " + name, failure);
+            } finally {
+                mutatingPackage = null;
+            }
+        }
     }
 
     @Override
     public void systemReady() {
-        mSettings.scanPackage();
-        for (SandboxPackageSettings value : mPackages.values()) {
-            mComponentResolver.removeAllComponents(value.pkg);
-            mComponentResolver.addAllComponents(value.pkg);
+        synchronized (installLock) {
+            cleanupInstallInputs();
+            File root = SandboxEnvironment.getAppRootDir();
+            try {
+                PackageInstallTransaction.recoverAll(root);
+            } catch (IOException failure) {
+                Slog.w(TAG, "Some interrupted installations could not be recovered", failure);
+            }
+            File[] dirs = root.listFiles();
+            if (dirs == null) return;
+            synchronized (packages) {
+                for (File dir : dirs) {
+                    if (!dir.isDirectory() || !PackageInstallTransaction.isPackageDirectory(dir.getName())) continue;
+                    try {
+                        SandboxPackageSettings ps = settings.readPackage(dir);
+                        settings.rememberLoadedPackage(ps);
+                        SandboxPackageSettings updated = settings.refreshSystemPackage(ps);
+                        if (updated != ps && !updated.save()) {
+                            throw new IOException("Cannot persist refreshed package");
+                        }
+                        if (!updated.installOption.isFlag(InstallOption.FLAG_SYSTEM)) {
+                            updated.pkg.applicationInfo = PackageManagerCompat.generateApplicationInfo(
+                                    updated.pkg, 0, SandboxPackageUserState.create(), 0);
+                            if (updated.pkg.applicationInfo == null) throw new IOException("Invalid application info");
+                        }
+                        replacePackageLocked(null, updated);
+                    } catch (Exception | LinkageError failure) {
+                        Slog.w(TAG, "Unreadable package; preserving files: " + dir, failure);
+                    }
+                }
+            }
         }
     }
 }

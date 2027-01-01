@@ -21,28 +21,28 @@ import com.pcptoolkit.sandbox.utils.Slog;
 public class ComponentResolver {
     public static final String TAG = "ComponentResolver";
 
-    private final Object mLock = new Object();
+    private final Object lock = new Object();
 
     
-    private final ActivityIntentResolver mActivities = new ActivityIntentResolver();
+    private final ActivityIntentResolver activities = new ActivityIntentResolver();
 
     
-    private final ProviderIntentResolver mProviders = new ProviderIntentResolver();
+    private final ProviderIntentResolver providers = new ProviderIntentResolver();
 
     
-    private final ActivityIntentResolver mReceivers = new ActivityIntentResolver();
+    private final ActivityIntentResolver receivers = new ActivityIntentResolver();
 
     
-    private final ServiceIntentResolver mServices = new ServiceIntentResolver();
+    private final ServiceIntentResolver services = new ServiceIntentResolver();
     
-    private final ArrayMap<String, SandboxPackage.Provider> mProvidersByAuthority = new ArrayMap<>();
+    private final ArrayMap<String, SandboxPackage.Provider> providersByAuthority = new ArrayMap<>();
 
     public ComponentResolver() {
     }
 
     void addAllComponents(SandboxPackage pkg) {
         final ArrayList<SandboxPackage.ActivityIntentInfo> newIntents = new ArrayList<>();
-        synchronized (mLock) {
+        synchronized (lock) {
             addActivitiesLocked(pkg, newIntents);
             addServicesLocked(pkg);
             addProvidersLocked(pkg);
@@ -51,7 +51,7 @@ public class ComponentResolver {
     }
 
     void removeAllComponents(SandboxPackage pkg) {
-        synchronized (mLock) {
+        synchronized (lock) {
             removeAllComponentsLocked(pkg);
         }
     }
@@ -65,13 +65,13 @@ public class ComponentResolver {
         r = null;
         for (i = 0; i < componentSize; i++) {
             SandboxPackage.Activity a = pkg.activities.get(i);
-            mActivities.removeActivity(a, "activity");
+            activities.removeActivity(a, "activity");
         }
         componentSize = pkg.providers.size();
         r = null;
         for (i = 0; i < componentSize; i++) {
             SandboxPackage.Provider p = pkg.providers.get(i);
-            mProviders.removeProvider(p);
+            providers.removeProvider(p);
             if (p.info.authority == null) {
                 
                 
@@ -80,20 +80,20 @@ public class ComponentResolver {
             }
             String[] names = p.info.authority.split(";");
             for (int j = 0; j < names.length; j++) {
-                if (mProvidersByAuthority.get(names[j]) == p) {
-                    mProvidersByAuthority.remove(names[j]);
+                if (providersByAuthority.get(names[j]) == p) {
+                    providersByAuthority.remove(names[j]);
                 }
             }
-            mProvidersByAuthority.remove(p.info.authority);
+            providersByAuthority.remove(p.info.authority);
         }
 
         final String removingPackage = pkg.applicationInfo != null ? pkg.applicationInfo.packageName : null;
         if (!TextUtils.isEmpty(removingPackage)) {
-            for (int index = mProvidersByAuthority.size() - 1; index >= 0; index--) {
-                final SandboxPackage.Provider mappedProvider = mProvidersByAuthority.valueAt(index);
+            for (int index = providersByAuthority.size() - 1; index >= 0; index--) {
+                final SandboxPackage.Provider mappedProvider = providersByAuthority.valueAt(index);
                 final ComponentName mappedComponent = (mappedProvider != null) ? mappedProvider.getComponentName() : null;
                 if (mappedComponent != null && removingPackage.equals(mappedComponent.getPackageName())) {
-                    mProvidersByAuthority.removeAt(index);
+                    providersByAuthority.removeAt(index);
                 }
             }
         }
@@ -102,14 +102,14 @@ public class ComponentResolver {
         r = null;
         for (i = 0; i < componentSize; i++) {
             SandboxPackage.Activity a = pkg.receivers.get(i);
-            mReceivers.removeActivity(a, "receiver");
+            receivers.removeActivity(a, "receiver");
         }
 
         componentSize = pkg.services.size();
         r = null;
         for (i = 0; i < componentSize; i++) {
             SandboxPackage.Service s = pkg.services.get(i);
-            mServices.removeService(s);
+            services.removeService(s);
         }
     }
 
@@ -120,7 +120,7 @@ public class ComponentResolver {
             SandboxPackage.Activity a = pkg.activities.get(i);
             a.info.processName =
                     SandboxPackageManagerService.fixProcessName(pkg.applicationInfo.processName, a.info.processName);
-            mActivities.addActivity(a, "activity", newIntents);
+            activities.addActivity(a, "activity", newIntents);
         }
     }
 
@@ -130,7 +130,7 @@ public class ComponentResolver {
             SandboxPackage.Provider p = pkg.providers.get(i);
             p.info.processName = SandboxPackageManagerService.fixProcessName(pkg.applicationInfo.processName,
                     p.info.processName);
-            mProviders.addProvider(p);
+            providers.addProvider(p);
             final String originalAuthority = p.info.authority;
             if (originalAuthority != null) {
                 final String[] names = originalAuthority.split(";");
@@ -139,15 +139,15 @@ public class ComponentResolver {
                     if (TextUtils.isEmpty(name)) {
                         continue;
                     }
-                    if (!mProvidersByAuthority.containsKey(name)) {
-                        mProvidersByAuthority.put(name, p);
+                    if (!providersByAuthority.containsKey(name)) {
+                        providersByAuthority.put(name, p);
                         if (rebuiltAuthority == null) {
                             rebuiltAuthority = name;
                         } else {
                             rebuiltAuthority = rebuiltAuthority + ";" + name;
                         }
                     } else {
-                        final SandboxPackage.Provider other = mProvidersByAuthority.get(name);
+                        final SandboxPackage.Provider other = providersByAuthority.get(name);
                         final ComponentName component = (other != null && other.getComponentName() != null)
                                 ? other.getComponentName() : null;
                         final String packageName = component != null ? component.getPackageName() : "?";
@@ -168,7 +168,7 @@ public class ComponentResolver {
             SandboxPackage.Activity a = pkg.receivers.get(i);
             a.info.processName = SandboxPackageManagerService.fixProcessName(pkg.applicationInfo.processName,
                     a.info.processName);
-            mReceivers.addActivity(a, "receiver", null);
+            receivers.addActivity(a, "receiver", null);
         }
     }
 
@@ -178,73 +178,73 @@ public class ComponentResolver {
             SandboxPackage.Service s = pkg.services.get(i);
             s.info.processName = SandboxPackageManagerService.fixProcessName(pkg.applicationInfo.processName,
                     s.info.processName);
-            mServices.addService(s);
+            services.addService(s);
         }
     }
 
 
     
     SandboxPackage.Activity getActivity(ComponentName component) {
-        synchronized (mLock) {
-            return mActivities.mActivities.get(component);
+        synchronized (lock) {
+            return activities.activities.get(component);
         }
     }
 
     
     SandboxPackage.Provider getProvider(ComponentName component) {
-        synchronized (mLock) {
-            return mProviders.mProviders.get(component);
+        synchronized (lock) {
+            return providers.providers.get(component);
         }
     }
 
     
     SandboxPackage.Activity getReceiver(ComponentName component) {
-        synchronized (mLock) {
-            return mReceivers.mActivities.get(component);
+        synchronized (lock) {
+            return receivers.activities.get(component);
         }
     }
 
     
     SandboxPackage.Service getService(ComponentName component) {
-        synchronized (mLock) {
-            return mServices.mServices.get(component);
+        synchronized (lock) {
+            return services.services.get(component);
         }
     }
 
     List<ResolveInfo> queryActivities(Intent intent, String resolvedType, int flags, int userId) {
-        synchronized (mLock) {
-            return mActivities.queryIntent(intent, resolvedType, flags, userId);
+        synchronized (lock) {
+            return activities.queryIntent(intent, resolvedType, flags, userId);
         }
     }
 
     List<ResolveInfo> queryActivities(Intent intent, String resolvedType, int flags,
                                       List<SandboxPackage.Activity> activities, int userId) {
-        synchronized (mLock) {
-            return mActivities.queryIntentForPackage(
+        synchronized (lock) {
+            return this.activities.queryIntentForPackage(
                     intent, resolvedType, flags, activities, userId);
         }
     }
 
     List<ResolveInfo> queryProviders(Intent intent, String resolvedType, int flags, int userId) {
-        synchronized (mLock) {
-            return mProviders.queryIntent(intent, resolvedType, flags, userId);
+        synchronized (lock) {
+            return providers.queryIntent(intent, resolvedType, flags, userId);
         }
     }
 
     List<ResolveInfo> queryProviders(Intent intent, String resolvedType, int flags,
                                      List<SandboxPackage.Provider> providers, int userId) {
-        synchronized (mLock) {
-            return mProviders.queryIntentForPackage(intent, resolvedType, flags, providers, userId);
+        synchronized (lock) {
+            return this.providers.queryIntentForPackage(intent, resolvedType, flags, providers, userId);
         }
     }
 
     List<ProviderInfo> queryProviders(String processName, String metaDataKey, int flags,
                                       int userId) {
         List<ProviderInfo> providerList = new ArrayList<>();
-        synchronized (mLock) {
-            for (int i = mProviders.mProviders.size() - 1; i >= 0; --i) {
-                final SandboxPackage.Provider p = mProviders.mProviders.valueAt(i);
-                final SandboxPackageSettings ps = (SandboxPackageSettings) p.owner.mExtras;
+        synchronized (lock) {
+            for (int i = providers.providers.size() - 1; i >= 0; --i) {
+                final SandboxPackage.Provider p = providers.providers.valueAt(i);
+                final SandboxPackageSettings ps = (SandboxPackageSettings) p.owner.extras;
                 if (ps == null) {
                     continue;
                 }
@@ -273,39 +273,39 @@ public class ComponentResolver {
     }
 
     ProviderInfo queryProvider(String authority, int flags, int userId) {
-        synchronized (mLock) {
-            final SandboxPackage.Provider p = mProvidersByAuthority.get(authority);
+        synchronized (lock) {
+            final SandboxPackage.Provider p = providersByAuthority.get(authority);
             if (p == null) {
                 return null;
             }
-            SandboxPackageSettings ps = p.owner.mExtras;
+            SandboxPackageSettings ps = p.owner.extras;
             return PackageManagerCompat.generateProviderInfo(p, flags, ps.readUserState(userId), userId);
         }
     }
 
     List<ResolveInfo> queryReceivers(Intent intent, String resolvedType, int flags, int userId) {
-        synchronized (mLock) {
-            return mReceivers.queryIntent(intent, resolvedType, flags, userId);
+        synchronized (lock) {
+            return receivers.queryIntent(intent, resolvedType, flags, userId);
         }
     }
 
     List<ResolveInfo> queryReceivers(Intent intent, String resolvedType, int flags,
                                      List<SandboxPackage.Activity> receivers, int userId) {
-        synchronized (mLock) {
-            return mReceivers.queryIntentForPackage(intent, resolvedType, flags, receivers, userId);
+        synchronized (lock) {
+            return this.receivers.queryIntentForPackage(intent, resolvedType, flags, receivers, userId);
         }
     }
 
     List<ResolveInfo> queryServices(Intent intent, String resolvedType, int flags, int userId) {
-        synchronized (mLock) {
-            return mServices.queryIntent(intent, resolvedType, flags, userId);
+        synchronized (lock) {
+            return services.queryIntent(intent, resolvedType, flags, userId);
         }
     }
 
     List<ResolveInfo> queryServices(Intent intent, String resolvedType, int flags,
                                     List<SandboxPackage.Service> services, int userId) {
-        synchronized (mLock) {
-            return mServices.queryIntentForPackage(intent, resolvedType, flags, services, userId);
+        synchronized (lock) {
+            return this.services.queryIntentForPackage(intent, resolvedType, flags, services, userId);
         }
     }
 
@@ -315,13 +315,13 @@ public class ComponentResolver {
         @Override
         public List<ResolveInfo> queryIntent(Intent intent, String resolvedType,
                                              boolean defaultOnly, int userId) {
-            mFlags = defaultOnly ? PackageManager.MATCH_DEFAULT_ONLY : 0;
+            flags = defaultOnly ? PackageManager.MATCH_DEFAULT_ONLY : 0;
             return super.queryIntent(intent, resolvedType, defaultOnly, userId);
         }
 
         List<ResolveInfo> queryIntent(Intent intent, String resolvedType, int flags,
                                       int userId) {
-            mFlags = flags;
+            this.flags = flags;
             return super.queryIntent(intent, resolvedType,
                     (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0,
                     userId);
@@ -332,7 +332,7 @@ public class ComponentResolver {
             if (packageServices == null) {
                 return null;
             }
-            mFlags = flags;
+            this.flags = flags;
             final boolean defaultOnly = (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0;
             final int servicesSize = packageServices.size();
             ArrayList<SandboxPackage.ServiceIntentInfo[]> listCut = new ArrayList<>(servicesSize);
@@ -351,7 +351,7 @@ public class ComponentResolver {
         }
 
         void addService(SandboxPackage.Service s) {
-            mServices.put(s.getComponentName(), s);
+            services.put(s.getComponentName(), s);
             final int intentsSize = s.intents.size();
             int j;
             for (j = 0; j < intentsSize; j++) {
@@ -361,7 +361,7 @@ public class ComponentResolver {
         }
 
         void removeService(SandboxPackage.Service s) {
-            mServices.remove(s.getComponentName());
+            services.remove(s.getComponentName());
             final int intentsSize = s.intents.size();
             int j;
             for (j = 0; j < intentsSize; j++) {
@@ -385,19 +385,19 @@ public class ComponentResolver {
         protected ResolveInfo newResult(SandboxPackage.ServiceIntentInfo filter, int match, int userId) {
             final SandboxPackage.ServiceIntentInfo info = (SandboxPackage.ServiceIntentInfo) filter;
             final SandboxPackage.Service service = info.service;
-            SandboxPackageSettings ps = (SandboxPackageSettings) service.owner.mExtras;
+            SandboxPackageSettings ps = (SandboxPackageSettings) service.owner.extras;
             if (ps == null) {
                 return null;
             }
-            ServiceInfo si = PackageManagerCompat.generateServiceInfo(service, mFlags, ps.readUserState(userId), userId);
+            ServiceInfo si = PackageManagerCompat.generateServiceInfo(service, flags, ps.readUserState(userId), userId);
 
             final ResolveInfo res = new ResolveInfo();
             res.serviceInfo = si;
-            if ((mFlags & PackageManager.GET_RESOLVED_FILTER) != 0) {
+            if ((flags & PackageManager.GET_RESOLVED_FILTER) != 0) {
                 res.filter = filter.intentFilter;
             }
             res.priority = info.intentFilter.getPriority();
-            res.preferredOrder = service.owner.mPreferredOrder;
+            res.preferredOrder = service.owner.preferredOrder;
             res.match = match;
             res.isDefault = info.hasDefault;
             res.labelRes = info.labelRes;
@@ -407,8 +407,8 @@ public class ComponentResolver {
         }
 
         
-        private final ArrayMap<ComponentName, SandboxPackage.Service> mServices = new ArrayMap<>();
-        private int mFlags;
+        private final ArrayMap<ComponentName, SandboxPackage.Service> services = new ArrayMap<>();
+        private int flags;
     }
 
 
@@ -417,13 +417,13 @@ public class ComponentResolver {
         @Override
         public List<ResolveInfo> queryIntent(Intent intent, String resolvedType,
                                              boolean defaultOnly, int userId) {
-            mFlags = (defaultOnly ? PackageManager.MATCH_DEFAULT_ONLY : 0);
+            flags = (defaultOnly ? PackageManager.MATCH_DEFAULT_ONLY : 0);
             return super.queryIntent(intent, resolvedType, defaultOnly, userId);
         }
 
         List<ResolveInfo> queryIntent(Intent intent, String resolvedType, int flags,
                                       int userId) {
-            mFlags = flags;
+            this.flags = flags;
             return super.queryIntent(intent, resolvedType,
                     (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0,
                     userId);
@@ -434,7 +434,7 @@ public class ComponentResolver {
             if (packageActivities == null) {
                 return null;
             }
-            mFlags = flags;
+            this.flags = flags;
             final boolean defaultOnly = (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0;
             final int activitiesSize = packageActivities.size();
             ArrayList<SandboxPackage.ActivityIntentInfo[]> listCut = new ArrayList<>(activitiesSize);
@@ -454,7 +454,7 @@ public class ComponentResolver {
 
         private void addActivity(SandboxPackage.Activity a, String type,
                                  List<SandboxPackage.ActivityIntentInfo> newIntents) {
-            mActivities.put(a.getComponentName(), a);
+            activities.put(a.getComponentName(), a);
             final int intentsSize = a.intents.size();
             for (int j = 0; j < intentsSize; j++) {
                 SandboxPackage.ActivityIntentInfo intent = a.intents.get(j);
@@ -466,7 +466,7 @@ public class ComponentResolver {
         }
 
         private void removeActivity(SandboxPackage.Activity a, String type) {
-            mActivities.remove(a.getComponentName());
+            activities.remove(a.getComponentName());
             final int intentsSize = a.intents.size();
             for (int j = 0; j < intentsSize; j++) {
                 SandboxPackage.ActivityIntentInfo intent = a.intents.get(j);
@@ -488,23 +488,23 @@ public class ComponentResolver {
         @Override
         protected ResolveInfo newResult(SandboxPackage.ActivityIntentInfo info, int match, int userId) {
             final SandboxPackage.Activity activity = info.activity;
-            SandboxPackageSettings ps = (SandboxPackageSettings) activity.owner.mExtras;
+            SandboxPackageSettings ps = (SandboxPackageSettings) activity.owner.extras;
             if (ps == null) {
                 return null;
             }
             ActivityInfo ai =
-                    PackageManagerCompat.generateActivityInfo(activity, mFlags, ps.readUserState(userId), userId);
+                    PackageManagerCompat.generateActivityInfo(activity, flags, ps.readUserState(userId), userId);
             if (ai == null) {
                 return null;
             }
 
             final ResolveInfo res = new ResolveInfo();
             res.activityInfo = ai;
-            if ((mFlags & PackageManager.GET_RESOLVED_FILTER) != 0) {
+            if ((flags & PackageManager.GET_RESOLVED_FILTER) != 0) {
                 res.filter = info.intentFilter;
             }
             res.priority = info.intentFilter.getPriority();
-            res.preferredOrder = activity.owner.mPreferredOrder;
+            res.preferredOrder = activity.owner.preferredOrder;
             
             
             res.match = match;
@@ -516,9 +516,9 @@ public class ComponentResolver {
         }
 
         
-        private final ArrayMap<ComponentName, SandboxPackage.Activity> mActivities =
+        private final ArrayMap<ComponentName, SandboxPackage.Activity> activities =
                 new ArrayMap<>();
-        private int mFlags;
+        private int flags;
     }
 
     private static final class ProviderIntentResolver
@@ -526,13 +526,13 @@ public class ComponentResolver {
         @Override
         public List<ResolveInfo> queryIntent(Intent intent, String resolvedType,
                                              boolean defaultOnly, int userId) {
-            mFlags = defaultOnly ? PackageManager.MATCH_DEFAULT_ONLY : 0;
+            flags = defaultOnly ? PackageManager.MATCH_DEFAULT_ONLY : 0;
             return super.queryIntent(intent, resolvedType, defaultOnly, userId);
         }
 
         List<ResolveInfo> queryIntent(Intent intent, String resolvedType, int flags,
                                       int userId) {
-            mFlags = flags;
+            this.flags = flags;
             return super.queryIntent(intent, resolvedType,
                     (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0,
                     userId);
@@ -543,7 +543,7 @@ public class ComponentResolver {
             if (packageProviders == null) {
                 return null;
             }
-            mFlags = flags;
+            this.flags = flags;
             final boolean defaultOnly = (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0;
             final int providersSize = packageProviders.size();
             ArrayList<SandboxPackage.ProviderIntentInfo[]> listCut = new ArrayList<>(providersSize);
@@ -562,7 +562,7 @@ public class ComponentResolver {
         }
 
         void addProvider(SandboxPackage.Provider p) {
-            mProviders.put(p.getComponentName(), p);
+            providers.put(p.getComponentName(), p);
             final int intentsSize = p.intents.size();
             int j;
             for (j = 0; j < intentsSize; j++) {
@@ -572,7 +572,7 @@ public class ComponentResolver {
         }
 
         void removeProvider(SandboxPackage.Provider p) {
-            mProviders.remove(p.getComponentName());
+            providers.remove(p.getComponentName());
             final int intentsSize = p.intents.size();
             int j;
             for (j = 0; j < intentsSize; j++) {
@@ -610,19 +610,19 @@ public class ComponentResolver {
         protected ResolveInfo newResult(SandboxPackage.ProviderIntentInfo filter, int match, int userId) {
             final SandboxPackage.ProviderIntentInfo info = filter;
             final SandboxPackage.Provider provider = info.provider;
-            SandboxPackageSettings ps = (SandboxPackageSettings) provider.owner.mExtras;
+            SandboxPackageSettings ps = (SandboxPackageSettings) provider.owner.extras;
             if (ps == null) {
                 return null;
             }
 
-            ProviderInfo pi = PackageManagerCompat.generateProviderInfo(provider, mFlags, ps.readUserState(userId), userId);
+            ProviderInfo pi = PackageManagerCompat.generateProviderInfo(provider, flags, ps.readUserState(userId), userId);
             final ResolveInfo res = new ResolveInfo();
             res.providerInfo = pi;
-            if ((mFlags & PackageManager.GET_RESOLVED_FILTER) != 0) {
+            if ((flags & PackageManager.GET_RESOLVED_FILTER) != 0) {
                 res.filter = filter.intentFilter;
             }
             res.priority = info.intentFilter.getPriority();
-            res.preferredOrder = provider.owner.mPreferredOrder;
+            res.preferredOrder = provider.owner.preferredOrder;
             res.match = match;
             res.isDefault = info.hasDefault;
             res.labelRes = info.labelRes;
@@ -631,7 +631,7 @@ public class ComponentResolver {
             return res;
         }
 
-        private final ArrayMap<ComponentName, SandboxPackage.Provider> mProviders = new ArrayMap<>();
-        private int mFlags;
+        private final ArrayMap<ComponentName, SandboxPackage.Provider> providers = new ArrayMap<>();
+        private int flags;
     }
 }

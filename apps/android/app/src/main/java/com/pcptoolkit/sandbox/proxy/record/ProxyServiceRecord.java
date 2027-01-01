@@ -8,18 +8,18 @@ import com.pcptoolkit.sandbox.compat.android.BundleCompat;
 
 
 public class ProxyServiceRecord {
-    public Intent mServiceIntent;
-    public ServiceInfo mServiceInfo;
-    public IBinder mToken;
-    public int mUserId;
-    public int mStartId;
+    public Intent serviceIntent;
+    public ServiceInfo serviceInfo;
+    public IBinder token;
+    public int userId;
+    public int startId;
 
     public ProxyServiceRecord(Intent serviceIntent, ServiceInfo serviceInfo, IBinder token, int userId, int startId) {
-        mServiceIntent = serviceIntent;
-        mServiceInfo = serviceInfo;
-        mUserId = userId;
-        mStartId = startId;
-        mToken = token;
+        this.serviceIntent = serviceIntent;
+        this.serviceInfo = serviceInfo;
+        this.userId = userId;
+        this.startId = startId;
+        this.token = token;
     }
 
     public static void saveStub(Intent shadow, Intent target, ServiceInfo serviceInfo, IBinder token, int userId, int startId) {

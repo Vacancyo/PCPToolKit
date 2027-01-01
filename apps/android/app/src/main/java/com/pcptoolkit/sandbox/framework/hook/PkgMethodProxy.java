@@ -7,15 +7,15 @@ import com.pcptoolkit.sandbox.utils.MethodParameterUtils;
 
 public class PkgMethodProxy extends MethodHook {
 
-	String mName;
+	String name;
 
 	public PkgMethodProxy(String name) {
-		mName = name;
+		this.name = name;
 	}
 
 	@Override
 	protected String getMethodName() {
-		return mName;
+		return name;
 	}
 
 	@Override

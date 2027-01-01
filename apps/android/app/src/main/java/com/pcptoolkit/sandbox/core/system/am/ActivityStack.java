@@ -51,21 +51,21 @@ import static android.content.pm.PackageManager.GET_ACTIVITIES;
 public class ActivityStack {
     public static final String TAG = "ActivityStack";
 
-    private final ActivityManager mAms;
-    private final Map<Integer, TaskRecord> mTasks = new LinkedHashMap<>();
-    private final Set<ActivityRecord> mLaunchingActivities = new HashSet<>();
+    private final ActivityManager ams;
+    private final Map<Integer, TaskRecord> tasks = new LinkedHashMap<>();
+    private final Set<ActivityRecord> launchingActivities = new HashSet<>();
 
     public static final int LAUNCH_TIME_OUT = 0;
     public static final long LAUNCH_TIMEOUT_MS = 15_000L;
-    private final Handler mHandler = new Handler(Looper.getMainLooper()) {
+    private final Handler handler = new Handler(Looper.getMainLooper()) {
         @Override
         public void handleMessage(Message msg) {
             switch (msg.what) {
                 case LAUNCH_TIME_OUT:
                     ActivityRecord record = (ActivityRecord) msg.obj;
                     if (record != null) {
-                        synchronized (mLaunchingActivities) {
-                            mLaunchingActivities.remove(record);
+                        synchronized (launchingActivities) {
+                            if (launchingActivities.remove(record)) record.finished = true;
                         }
                     }
                     break;
@@ -76,7 +76,7 @@ public class ActivityStack {
     };
 
     public ActivityStack() {
-        mAms = (ActivityManager) SandboxEngine.getContext().getSystemService(Context.ACTIVITY_SERVICE);
+        ams = (ActivityManager) SandboxEngine.getContext().getSystemService(Context.ACTIVITY_SERVICE);
     }
 
     public boolean containsFlag(Intent intent, int flag) {
@@ -99,8 +99,34 @@ public class ActivityStack {
         return 0;
     }
 
+    // Recheck at actual dispatch (the host splash runs asynchronously).
+    // A process without a returnable task is not a resumable game session.
+    public void startHostLaunchLocked(int userId, Intent intent) {
+        String packageName = intent.getComponent() != null
+                ? intent.getComponent().getPackageName() : intent.getPackage();
+        int state = queryGameTaskStateLocked(packageName, userId);
+        switch (GameTaskLiveness.hostLaunchAction(state)) {
+            case RETURN:
+                if (bringGameTaskToFrontLocked(packageName, userId) == BringGameTaskCode.MOVED) return;
+                throw new IllegalStateException("Game task changed during launch");
+            case WAIT:
+                return;
+            case RESTART:
+                if (!SandboxProcessManagerService.get().retirePackageForColdLaunch(packageName, userId)) {
+                    throw new IllegalStateException("Previous game process has not stopped");
+                }
+                break;
+            case START:
+                break;
+            default:
+                throw new IllegalStateException("Cannot verify game task state");
+        }
+        Slog.d(TAG, "Cold launch " + packageName + ", previous state=" + state);
+        startActivityLocked(userId, intent, null, null, null, -1, -1, null);
+    }
+
     public int startActivityLocked(int userId, Intent intent, String resolvedType, IBinder resultTo, String resultWho, int requestCode, int flags, Bundle options) {
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
             pruneDeadActivitiesLocked();
             pruneExpiredLaunchingLocked();
@@ -151,7 +177,7 @@ public class ActivityStack {
             return startActivityInNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
         }
         
-        mAms.moveTaskToFront(taskRecord.id, 0);
+        ams.moveTaskToFront(taskRecord.id, 0);
 
         boolean notStartToFront = false;
         if (clearTop || singleTop || clearTask) {
@@ -200,8 +226,8 @@ public class ActivityStack {
             if (ComponentUtils.intentFilterEquals(topActivityRecord.intent, intent)) {
                 newIntentRecord = topActivityRecord;
             } else {
-                synchronized (mLaunchingActivities) {
-                    for (ActivityRecord launchingActivity : mLaunchingActivities) {
+                synchronized (launchingActivities) {
+                    for (ActivityRecord launchingActivity : launchingActivities) {
                         if (!launchingActivity.finished && launchingActivity.component.equals(intent.getComponent())) {
                             
                             ignore = true;
@@ -310,7 +336,13 @@ public class ActivityStack {
         shadow.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         shadow.addFlags(launchMode);
 
-        SandboxEngine.getContext().startActivity(shadow);
+        try {
+            SandboxEngine.getContext().startActivity(shadow);
+        } catch (RuntimeException error) {
+            removeLaunching(record);
+            record.finished = true;
+            throw error;
+        }
         return 0;
     }
 
@@ -352,10 +384,10 @@ public class ActivityStack {
     }
 
     private ActivityRecord getTopActivityRecord() {
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
         }
-        List<TaskRecord> tasks = new LinkedList<>(mTasks.values());
+        List<TaskRecord> tasks = new LinkedList<>(this.tasks.values());
         if (tasks.isEmpty())
             return null;
         return tasks.get(tasks.size() - 1).getTopActivityRecord();
@@ -377,16 +409,14 @@ public class ActivityStack {
             assert resources != null;
             typedArray = resources.newTheme().obtainStyledAttributes(id, MirrorRstyleable.get().Window());
             boolean windowIsTranslucent = typedArray.getBoolean(MirrorRstyleable.get().Window_windowIsTranslucent(), false);
-            boolean forceOpaqueProxy = shouldForceOpaqueProxy(activityInfo);
-            if (windowIsTranslucent && !forceOpaqueProxy) {
-                shadow.setComponent(new ComponentName(SandboxEngine.getHostPkg(), ProxyManifest.TransparentProxyActivity(vpid)));
+            if (windowIsTranslucent) {
+                shadow.setComponent(new ComponentName(SandboxEngine.getHostPkg(), ProxyManifest.transparentProxyActivity(vpid)));
             } else if (isLandscapeOrientation(activityInfo.screenOrientation)) {
                 shadow.setComponent(new ComponentName(SandboxEngine.getHostPkg(), ProxyManifest.getLandscapeProxyActivity(vpid)));
             } else {
                 shadow.setComponent(new ComponentName(SandboxEngine.getHostPkg(), ProxyManifest.getProxyActivity(vpid)));
             }
-            Slog.d(TAG, activityInfo + ", windowIsTranslucent: " + windowIsTranslucent
-                    + ", forceOpaqueProxy: " + forceOpaqueProxy);
+            Slog.d(TAG, activityInfo + ", windowIsTranslucent: " + windowIsTranslucent);
         } catch (Throwable e) {
             e.printStackTrace();
             shadow.setComponent(new ComponentName(SandboxEngine.getHostPkg(), ProxyManifest.getProxyActivity(vpid)));
@@ -396,7 +426,7 @@ public class ActivityStack {
             }
         }
         IntentSanitizer.sanitizeClassExtrasForIpc(intent);
-        ProxyActivityRecord.saveStub(shadow, intent, target.mActivityInfo, target.mActivityRecord, target.mUserId);
+        ProxyActivityRecord.saveStub(shadow, intent, target.activityInfo, target.activityRecord, target.userId);
         return shadow;
     }
 
@@ -407,20 +437,8 @@ public class ActivityStack {
                 || orientation == ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE;
     }
 
-    private boolean shouldForceOpaqueProxy(ActivityInfo activityInfo) {
-        if (activityInfo == null) {
-            return false;
-        }
-
-        // Samsung Health's sign-in authenticator declares a translucent window, but
-        // running it through TransparentProxyActivity leaves the proxy task top-resumed
-        // while the real auth windows are focused. That stalls the sign-in flow.
-        return "com.sec.android.app.shealth".equals(activityInfo.packageName)
-                && "com.samsung.android.app.shealth.accounts.AuthenticatorActivity".equals(activityInfo.name);
-    }
-
     private void finishAllActivity(int userId) {
-        for (TaskRecord task : mTasks.values()) {
+        for (TaskRecord task : tasks.values()) {
             for (ActivityRecord activity : task.activities) {
                 if (activity.userId == userId) {
                     if (activity.finished) {
@@ -437,25 +455,25 @@ public class ActivityStack {
     ActivityRecord newActivityRecord(Intent intent, ActivityInfo info, IBinder resultTo,
                                      int userId) {
         ActivityRecord targetRecord = ActivityRecord.create(intent, info, resultTo, userId);
-        synchronized (mLaunchingActivities) {
-            mLaunchingActivities.add(targetRecord);
-            Message obtain = Message.obtain(mHandler, LAUNCH_TIME_OUT, targetRecord);
-            mHandler.sendMessageDelayed(obtain, LAUNCH_TIMEOUT_MS);
+        synchronized (launchingActivities) {
+            launchingActivities.add(targetRecord);
+            Message obtain = Message.obtain(handler, LAUNCH_TIME_OUT, targetRecord);
+            handler.sendMessageDelayed(obtain, LAUNCH_TIMEOUT_MS);
         }
         return targetRecord;
     }
 
     private void removeLaunching(ActivityRecord record) {
-        synchronized (mLaunchingActivities) {
-            mLaunchingActivities.remove(record);
-            mHandler.removeMessages(LAUNCH_TIME_OUT, record);
+        synchronized (launchingActivities) {
+            launchingActivities.remove(record);
+            handler.removeMessages(LAUNCH_TIME_OUT, record);
         }
     }
 
     private ActivityRecord findActivityRecordByComponentName(int userId, ComponentName
             componentName) {
         ActivityRecord record = null;
-        for (TaskRecord next : mTasks.values()) {
+        for (TaskRecord next : tasks.values()) {
             if (userId == next.userId) {
                 for (ActivityRecord activity : next.activities) {
                     if (activity.component.equals(componentName)) {
@@ -471,7 +489,7 @@ public class ActivityStack {
     private ActivityRecord findActivityRecordByToken(int userId, IBinder token) {
         ActivityRecord record = null;
         if (token != null) {
-            for (TaskRecord next : mTasks.values()) {
+            for (TaskRecord next : tasks.values()) {
                 if (userId == next.userId) {
                     for (ActivityRecord activity : next.activities) {
                         if (activity.token == token) {
@@ -486,8 +504,8 @@ public class ActivityStack {
     }
 
     private TaskRecord findTaskRecordByTaskAffinityLocked(int userId, String taskAffinity) {
-        synchronized (mTasks) {
-            for (TaskRecord next : mTasks.values()) {
+        synchronized (tasks) {
+            for (TaskRecord next : tasks.values()) {
                 if (userId == next.userId && next.taskAffinity.equals(taskAffinity))
                     return next;
             }
@@ -496,8 +514,8 @@ public class ActivityStack {
     }
 
     private TaskRecord findTaskRecordByTokenLocked(int userId, IBinder token) {
-        synchronized (mTasks) {
-            for (TaskRecord next : mTasks.values()) {
+        synchronized (tasks) {
+            for (TaskRecord next : tasks.values()) {
                 if (userId == next.userId) {
                     for (ActivityRecord activity : next.activities) {
                         if (activity.token == token) {
@@ -521,13 +539,13 @@ public class ActivityStack {
             record.finished = true;
             return;
         }
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
-            TaskRecord taskRecord = mTasks.get(taskId);
+            TaskRecord taskRecord = tasks.get(taskId);
             if (taskRecord == null) {
                 taskRecord = new TaskRecord(taskId, record.userId, ComponentUtils.getTaskAffinity(record.info));
                 taskRecord.rootIntent = record.intent;
-                mTasks.put(taskId, taskRecord);
+                tasks.put(taskId, taskRecord);
             }
             record.token = token;
             record.processRecord = processRecord;
@@ -538,7 +556,7 @@ public class ActivityStack {
     }
 
     public void onActivityResumed(int userId, IBinder token) {
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
             ActivityRecord activityRecord = findActivityRecordByToken(userId, token);
             if (activityRecord == null) {
@@ -551,7 +569,7 @@ public class ActivityStack {
     }
 
     public void onActivityDestroyed(int userId, IBinder token) {
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
             ActivityRecord activityRecord = findActivityRecordByToken(userId, token);
             if (activityRecord == null) {
@@ -564,7 +582,7 @@ public class ActivityStack {
     }
 
     public void onFinishActivity(int userId, IBinder token) {
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
             ActivityRecord activityRecord = findActivityRecordByToken(userId, token);
             if (activityRecord == null) {
@@ -580,8 +598,8 @@ public class ActivityStack {
      */
     public void onProcessDied(ProcessRecord dead) {
         if (dead == null) return;
-        synchronized (mTasks) {
-            Iterator<Map.Entry<Integer, TaskRecord>> tasks = mTasks.entrySet().iterator();
+        synchronized (tasks) {
+            Iterator<Map.Entry<Integer, TaskRecord>> tasks = this.tasks.entrySet().iterator();
             while (tasks.hasNext()) {
                 TaskRecord task = tasks.next().getValue();
                 Iterator<ActivityRecord> it = task.activities.iterator();
@@ -595,14 +613,14 @@ public class ActivityStack {
                 if (task.activities.isEmpty()) tasks.remove();
             }
         }
-        synchronized (mLaunchingActivities) {
-            Iterator<ActivityRecord> it = mLaunchingActivities.iterator();
+        synchronized (launchingActivities) {
+            Iterator<ActivityRecord> it = launchingActivities.iterator();
             while (it.hasNext()) {
                 ActivityRecord launching = it.next();
                 if (launching.processRecord == dead) {
                     launching.finished = true;
                     it.remove();
-                    mHandler.removeMessages(LAUNCH_TIME_OUT, launching);
+                    handler.removeMessages(LAUNCH_TIME_OUT, launching);
                 }
             }
         }
@@ -625,7 +643,7 @@ public class ActivityStack {
     }
 
     private void pruneDeadActivitiesLocked() {
-        Iterator<Map.Entry<Integer, TaskRecord>> tasks = mTasks.entrySet().iterator();
+        Iterator<Map.Entry<Integer, TaskRecord>> tasks = this.tasks.entrySet().iterator();
         while (tasks.hasNext()) {
             TaskRecord task = tasks.next().getValue();
             Iterator<ActivityRecord> it = task.activities.iterator();
@@ -642,8 +660,8 @@ public class ActivityStack {
 
     private void pruneExpiredLaunchingLocked() {
         long now = SystemClock.elapsedRealtime();
-        synchronized (mLaunchingActivities) {
-            Iterator<ActivityRecord> it = mLaunchingActivities.iterator();
+        synchronized (launchingActivities) {
+            Iterator<ActivityRecord> it = launchingActivities.iterator();
             while (it.hasNext()) {
                 ActivityRecord launching = it.next();
                 boolean deadProcess = launching.processRecord != null
@@ -651,7 +669,7 @@ public class ActivityStack {
                 boolean expired = now - launching.createdAtMillis > LAUNCH_TIMEOUT_MS;
                 if (launching.finished || deadProcess || expired) {
                     it.remove();
-                    mHandler.removeMessages(LAUNCH_TIME_OUT, launching);
+                    handler.removeMessages(LAUNCH_TIME_OUT, launching);
                     if (launching.token == null) launching.finished = true;
                 }
             }
@@ -659,8 +677,8 @@ public class ActivityStack {
     }
 
     private boolean hasPendingLaunchLocked(String packageName, String componentName, int userId) {
-        synchronized (mLaunchingActivities) {
-            for (ActivityRecord launching : mLaunchingActivities) {
+        synchronized (launchingActivities) {
+            for (ActivityRecord launching : launchingActivities) {
                 if (!launching.finished
                         && launching.userId == userId
                         && launching.info != null
@@ -678,7 +696,7 @@ public class ActivityStack {
     }
 
     private TaskRecord findReturnableGameTaskLocked(String packageName, int userId) {
-        List<TaskRecord> ordered = new java.util.ArrayList<>(mTasks.values());
+        List<TaskRecord> ordered = new java.util.ArrayList<>(tasks.values());
         for (int i = ordered.size() - 1; i >= 0; i--) {
             TaskRecord task = ordered.get(i);
             if (task.userId != userId) continue;
@@ -698,7 +716,7 @@ public class ActivityStack {
     private boolean verifyOwnedSystemTaskLocked(TaskRecord task, ActivityRecord top) {
         return task != null
                 && task.id > 0
-                && mTasks.get(task.id) == task
+                && tasks.get(task.id) == task
                 && top != null
                 && top.processRecord != null
                 && top.processRecord.bpid >= 0;
@@ -740,7 +758,7 @@ public class ActivityStack {
             return BringGameTaskCode.UNKNOWN;
         }
         try {
-            mAms.moveTaskToFront(target.id, 0);
+            ams.moveTaskToFront(target.id, 0);
             return BringGameTaskCode.MOVED;
         } catch (RuntimeException error) {
             Slog.w(TAG, "moveTaskToFront failed for " + packageName + ": " + error.getMessage());
@@ -753,7 +771,7 @@ public class ActivityStack {
     }
 
     public String getCallingPackage(IBinder token, int userId) {
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
             ActivityRecord activityRecordByToken = findActivityRecordByToken(userId, token);
             if (activityRecordByToken != null) {
@@ -774,7 +792,7 @@ public class ActivityStack {
     }
 
     public ComponentName getCallingActivity(IBinder token, int userId) {
-        synchronized (mTasks) {
+        synchronized (tasks) {
             synchronizeTasks();
             ActivityRecord activityRecordByToken = findActivityRecordByToken(userId, token);
             if (activityRecordByToken != null) {
@@ -798,18 +816,18 @@ public class ActivityStack {
     @SuppressWarnings("deprecation")
     private boolean synchronizeTasks() {
         try {
-            List<ActivityManager.RecentTaskInfo> recentTasks = mAms.getRecentTasks(100, 0);
+            List<ActivityManager.RecentTaskInfo> recentTasks = ams.getRecentTasks(100, 0);
             if (recentTasks == null) return false;
             Map<Integer, TaskRecord> newTacks = new LinkedHashMap<>();
             for (int i = recentTasks.size() - 1; i >= 0; i--) {
                 ActivityManager.RecentTaskInfo next = recentTasks.get(i);
-                TaskRecord taskRecord = mTasks.get(next.id);
+                TaskRecord taskRecord = tasks.get(next.id);
                 if (taskRecord == null)
                     continue;
                 newTacks.put(next.id, taskRecord);
             }
-            mTasks.clear();
-            mTasks.putAll(newTacks);
+            tasks.clear();
+            tasks.putAll(newTacks);
             return true;
         } catch (Throwable error) {
             Slog.w(TAG, "Unable to read recent tasks: " + error.getMessage());

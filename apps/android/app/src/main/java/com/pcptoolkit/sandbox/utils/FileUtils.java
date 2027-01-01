@@ -1,10 +1,10 @@
 package com.pcptoolkit.sandbox.utils;
 
 import android.os.Parcel;
+import android.util.AtomicFile;
 
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -13,14 +13,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.util.Arrays;
+import java.util.zip.CRC32;
+import java.util.zip.CheckedInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 public class FileUtils {
 
     private static final int IO_BUFFER_SIZE = 8192;
-
-    public static boolean renameTo(File origFile, File newFile) {
-        return origFile != null && newFile != null && origFile.renameTo(newFile);
-    }
 
     public static boolean isSymlink(File file) throws IOException {
         if (file == null)
@@ -38,6 +39,24 @@ public class FileUtils {
 
     public static void writeParcelToOutput(Parcel p, FileOutputStream fos) throws IOException {
         fos.write(p.marshall());
+    }
+
+    public static void writeAtomicParcel(File file, Parcel parcel) throws IOException {
+        byte[] bytes = parcel.marshall();
+        AtomicFile atomicFile = new AtomicFile(file);
+        FileOutputStream out = atomicFile.startWrite();
+        try {
+            out.write(bytes);
+            out.getFD().sync();
+            atomicFile.finishWrite(out);
+            out = null;
+            // Android's finishWrite can log a rename failure instead of throwing.
+            if (!Arrays.equals(bytes, atomicFile.readFully())) {
+                throw new IOException("Atomic file verification failed: " + file);
+            }
+        } finally {
+            if (out != null) atomicFile.failWrite(out);
+        }
     }
 
     public static byte[] toByteArray(File file) throws IOException {
@@ -90,19 +109,6 @@ public class FileUtils {
         }
     }
 
-    public static void copyFile(InputStream inputStream, File target) {
-        if (inputStream == null || target == null) {
-            return;
-        }
-        try (OutputStream output = new FileOutputStream(target)) {
-            pump(inputStream, output);
-            output.flush();
-        } catch (Throwable ignored) {
-        } finally {
-            closeQuietly(inputStream);
-        }
-    }
-
     public static void copyFile(File source, File target) throws IOException {
         if (source == null || target == null) {
             return;
@@ -139,15 +145,20 @@ public class FileUtils {
         }
     }
 
-    public static void closeQuietly(Closeable closeable) {
-        if (closeable != null) {
-            try {
-                closeable.close();
-            } catch (Exception ignored) {
+    public static void copyZipEntry(ZipFile zip, ZipEntry entry, File target) throws IOException {
+        if (entry.isDirectory()) throw new IOException("Not a file: " + entry.getName());
+        CRC32 crc = new CRC32();
+        try (InputStream raw = zip.getInputStream(entry)) {
+            if (raw == null) throw new IOException("Missing ZIP entry: " + entry.getName());
+            try (CheckedInputStream in = new CheckedInputStream(raw, crc)) {
+                writeToFile(in, target);
             }
         }
+        if ((entry.getSize() >= 0 && target.length() != entry.getSize())
+                || (entry.getCrc() >= 0 && crc.getValue() != entry.getCrc())) {
+            throw new IOException("Corrupt ZIP entry: " + entry.getName());
+        }
     }
-
 
     private static void pump(InputStream in, OutputStream out) throws IOException {
         byte[] buffer = new byte[IO_BUFFER_SIZE];

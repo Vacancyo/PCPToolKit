@@ -4,12 +4,12 @@ import android.content.Intent;
 
 
 public class ProxyBroadcastRecord {
-    public Intent mIntent;
-    public int mUserId;
+    public Intent intent;
+    public int userId;
 
     public ProxyBroadcastRecord(Intent intent, int userId) {
-        mIntent = intent;
-        mUserId = userId;
+        this.intent = intent;
+        this.userId = userId;
     }
 
     public static void saveStub(Intent shadow, Intent target, int userId) {
@@ -26,8 +26,8 @@ public class ProxyBroadcastRecord {
     @Override
     public String toString() {
         return "ProxyBroadcastRecord{" +
-                "mIntent=" + mIntent +
-                ", mUserId=" + mUserId +
+                "mIntent=" + intent +
+                ", mUserId=" + userId +
                 '}';
     }
 }

@@ -71,7 +71,7 @@ public final class SandboxUserHandle implements Parcelable {
     
     public static final int AID_CACHE_GID_START = 20000;
 
-    final int mHandle;
+    final int handle;
 
     
     public static boolean isSameUser(int uid1, int uid2) {
@@ -226,17 +226,17 @@ public final class SandboxUserHandle implements Parcelable {
 
     
     public SandboxUserHandle(int h) {
-        mHandle = h;
+        handle = h;
     }
 
     
     public int getIdentifier() {
-        return mHandle;
+        return handle;
     }
 
     @Override
     public String toString() {
-        return "UserHandle{" + mHandle + "}";
+        return "UserHandle{" + handle + "}";
     }
 
     @Override
@@ -244,7 +244,7 @@ public final class SandboxUserHandle implements Parcelable {
         try {
             if (obj != null) {
                 SandboxUserHandle other = (SandboxUserHandle) obj;
-                return mHandle == other.mHandle;
+                return handle == other.handle;
             }
         } catch (ClassCastException e) {
         }
@@ -253,7 +253,7 @@ public final class SandboxUserHandle implements Parcelable {
 
     @Override
     public int hashCode() {
-        return mHandle;
+        return handle;
     }
 
     public int describeContents() {
@@ -261,7 +261,7 @@ public final class SandboxUserHandle implements Parcelable {
     }
 
     public void writeToParcel(Parcel out, int flags) {
-        out.writeInt(mHandle);
+        out.writeInt(handle);
     }
 
     
@@ -292,6 +292,6 @@ public final class SandboxUserHandle implements Parcelable {
 
     
     public SandboxUserHandle(Parcel in) {
-        mHandle = in.readInt();
+        handle = in.readInt();
     }
 }

@@ -468,9 +468,10 @@ fun SandboxPage(
             onConfirm = {
                 pendingUninstall = null
                 scope.launch {
-                    withContext(Dispatchers.IO) {
+                    val uninstalled = withContext(Dispatchers.IO) {
                         SandboxRepository.uninstall(selected.packageName)
                     }
+                    if (!uninstalled) onToast(t("sandbox.uninstall_failed"), true)
                     statusMessage = null
                     loadInstalledApp()
                 }
@@ -569,7 +570,7 @@ fun SandboxPage(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = PcpColors.Core1)
+                CircularProgressIndicator(color = PcpColors.CORE_1)
             }
             else -> GameDashboard(
                 app = shownApp,
@@ -616,7 +617,7 @@ fun SandboxPage(
             Text(
                 text = message,
                 modifier = Modifier.padding(vertical = 10.dp),
-                color = if (statusIsError) PcpColors.Secondary3 else PcpColors.Core1,
+                color = if (statusIsError) PcpColors.SECONDARY_3 else PcpColors.CORE_1,
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -632,7 +633,7 @@ private fun UnsupportedState(modifier: Modifier = Modifier) {
     ) {
         Text(
             text = t("sandbox.unsupported_abi"),
-            color = PcpColors.Secondary3,
+            color = PcpColors.SECONDARY_3,
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center
         )
@@ -693,7 +694,7 @@ private fun GameDashboard(
             Spacer(Modifier.height(24.dp))
             Text(
                 text = t("home.common_tools"),
-                color = PcpColors.Primary3,
+                color = PcpColors.PRIMARY_3,
                 fontSize = 18.sp,
                 lineHeight = 24.sp,
                 fontWeight = FontWeight.Bold
@@ -710,8 +711,8 @@ private fun GameDashboard(
                     modifier = Modifier.weight(1f)
                 ) {
                     TerminalIcon(
-                        color = PcpColors.Primary2,
-                        glyphColor = PcpColors.Core2,
+                        color = PcpColors.CORE_2,
+                        glyphColor = PcpColors.PRIMARY_2,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -722,9 +723,9 @@ private fun GameDashboard(
                     modifier = Modifier.weight(1f)
                 ) {
                     LevelDocIcon(
-                        color = PcpColors.Primary2,
-                        glyphColor = PcpColors.Core2,
-                        cutout = PcpColors.Primary1,
+                        color = PcpColors.CORE_2,
+                        glyphColor = PcpColors.PRIMARY_2,
+                        cutout = PcpColors.PRIMARY_1,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -753,12 +754,12 @@ private fun BrandFooter(modifier: Modifier = Modifier) {
             painter = painterResource(R.drawable.pcp_logo_dark),
             contentDescription = null,
             modifier = Modifier.size(48.dp),
-            colorFilter = ColorFilter.tint(PcpColors.Secondary2)
+            colorFilter = ColorFilter.tint(PcpColors.SECONDARY_2)
         )
         Spacer(Modifier.width(10.dp))
         Text(
             text = "v${BuildConfig.VERSION_NAME}",
-            color = PcpColors.Secondary2,
+            color = PcpColors.SECONDARY_2,
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1
         )
@@ -790,7 +791,7 @@ private fun GameCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = PcpColors.Primary4
+        color = PcpColors.PRIMARY_4
     ) {
         Column(
             modifier = Modifier
@@ -818,7 +819,7 @@ private fun GameCard(
                             if (app == null) "sandbox.pending_import"
                             else "sandbox.imported_game"
                         ),
-                        color = PcpColors.Primary3,
+                        color = PcpColors.PRIMARY_3,
                         fontSize = 22.sp,
                         lineHeight = 28.sp,
                         fontWeight = FontWeight.Bold,
@@ -827,7 +828,7 @@ private fun GameCard(
                     )
                     Text(
                         text = "v." + (app?.versionName?.takeIf { it.isNotBlank() } ?: "???"),
-                        color = PcpColors.Secondary2,
+                        color = PcpColors.SECONDARY_2,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
                         maxLines = 1,
@@ -842,7 +843,7 @@ private fun GameCard(
                         .semantics { contentDescription = t("sandbox.uninstall") }
                 ) {
                     TrashIcon(
-                        color = if (app != null) PcpColors.Secondary3 else PcpColors.Secondary2
+                        color = if (app != null) PcpColors.SECONDARY_3 else PcpColors.SECONDARY_2
                     )
                 }
             }
@@ -862,22 +863,22 @@ private fun GameCard(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(0.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = PcpColors.Core1,
-                        contentColor = PcpColors.Core2,
-                        disabledContainerColor = PcpColors.Secondary1,
-                        disabledContentColor = PcpColors.Core2
+                        containerColor = PcpColors.CORE_1,
+                        contentColor = PcpColors.PRIMARY_2,
+                        disabledContainerColor = PcpColors.SECONDARY_1,
+                        disabledContentColor = PcpColors.PRIMARY_2
                     )
                 ) {
                     if (app == null && importing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
-                            color = PcpColors.Core2,
+                            color = PcpColors.PRIMARY_2,
                             strokeWidth = 2.dp
                         )
                     } else if (starting || checking) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
-                            color = PcpColors.Core2,
+                            color = PcpColors.PRIMARY_2,
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
@@ -889,14 +890,14 @@ private fun GameCard(
                         )
                     } else {
                         when {
-                            returnable -> PcpBackIcon(PcpColors.Core2, iconSize = 20.dp)
+                            returnable -> PcpBackIcon(PcpColors.PRIMARY_2, iconSize = 20.dp)
                             stateError -> RefreshIcon(
-                                color = PcpColors.Core2,
+                                color = PcpColors.PRIMARY_2,
                                 modifier = Modifier.size(20.dp)
                             )
                             else -> PlayCircleIcon(
-                                circleColor = PcpColors.Core2,
-                                triangleColor = if (app == null) PcpColors.Secondary1 else PcpColors.Core1,
+                                circleColor = PcpColors.PRIMARY_2,
+                                triangleColor = if (app == null) PcpColors.SECONDARY_1 else PcpColors.CORE_1,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -973,12 +974,12 @@ private fun GameIcon(app: SandboxApp) {
         Box(
             modifier = Modifier
                 .size(64.dp)
-                .background(PcpColors.Primary1, RoundedCornerShape(16.dp)),
+                .background(PcpColors.PRIMARY_1, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "APK",
-                color = PcpColors.Secondary2,
+                color = PcpColors.SECONDARY_2,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -994,7 +995,7 @@ private fun SecondaryActionButton(
     modifier: Modifier = Modifier,
     icon: @Composable (Color) -> Unit
 ) {
-    val contentColor = if (enabled) PcpColors.Primary3 else PcpColors.Secondary2
+    val contentColor = if (enabled) PcpColors.PRIMARY_3 else PcpColors.SECONDARY_2
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -1002,10 +1003,10 @@ private fun SecondaryActionButton(
         shape = RoundedCornerShape(10.dp),
         contentPadding = PaddingValues(horizontal = 8.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = PcpColors.Primary1,
+            containerColor = PcpColors.PRIMARY_1,
             contentColor = contentColor,
-            disabledContainerColor = PcpColors.Primary1,
-            disabledContentColor = PcpColors.Secondary2
+            disabledContainerColor = PcpColors.PRIMARY_1,
+            disabledContentColor = PcpColors.SECONDARY_2
         )
     ) {
         icon(contentColor)
@@ -1028,7 +1029,7 @@ private fun OverlayCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = PcpColors.Primary4
+        color = PcpColors.PRIMARY_4
     ) {
         Row(
             modifier = Modifier
@@ -1040,12 +1041,12 @@ private fun OverlayCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(PcpColors.Primary1),
+                    .background(PcpColors.PRIMARY_1),
                 contentAlignment = Alignment.Center
             ) {
                 OverlayWindowIcon(
-                    color = PcpColors.Primary2,
-                    cutout = PcpColors.Primary1,
+                    color = PcpColors.CORE_2,
+                    cutout = PcpColors.PRIMARY_1,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -1056,7 +1057,7 @@ private fun OverlayCard(
             ) {
                 Text(
                     text = t("sandbox.overlay"),
-                    color = PcpColors.Primary3,
+                    color = PcpColors.PRIMARY_3,
                     fontSize = 18.sp,
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.Medium,
@@ -1066,7 +1067,7 @@ private fun OverlayCard(
                 Text(
                     text = if (hasGame) t("sandbox.overlay_hint")
                     else t("sandbox.overlay_hint_pending"),
-                    color = PcpColors.Secondary2,
+                    color = PcpColors.SECONDARY_2,
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                     maxLines = 1,
@@ -1097,7 +1098,7 @@ private fun ToolCard(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        color = PcpColors.Primary4
+        color = PcpColors.PRIMARY_4
     ) {
         Column(
             modifier = Modifier
@@ -1113,13 +1114,13 @@ private fun ToolCard(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(PcpColors.Primary1),
+                        .background(PcpColors.PRIMARY_1),
                     contentAlignment = Alignment.Center
                 ) {
                     icon()
                 }
                 ArrowUpRightIcon(
-                    color = PcpColors.Secondary2,
+                    color = PcpColors.SECONDARY_2,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 2.dp, end = 2.dp)
@@ -1129,7 +1130,7 @@ private fun ToolCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = title,
-                color = PcpColors.Primary3,
+                color = PcpColors.PRIMARY_3,
                 fontSize = 18.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.Bold,
@@ -1139,7 +1140,7 @@ private fun ToolCard(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = PcpColors.Secondary2,
+                color = PcpColors.SECONDARY_2,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 maxLines = 1,
@@ -1162,7 +1163,7 @@ private fun EmptyGameIcon(onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val color = PcpColors.Secondary2
+            val color = PcpColors.SECONDARY_2
             val stroke = 1.4.dp.toPx()
             val inset = stroke / 2f
             drawRoundRect(
@@ -1314,14 +1315,14 @@ private fun TrashIcon(color: Color, modifier: Modifier = Modifier) {
         )
         val slot = 2.dp.toPx()
         drawLine(
-            color = PcpColors.Primary4,
+            color = PcpColors.PRIMARY_4,
             start = Offset(w * 0.39f, h * 0.46f),
             end = Offset(w * 0.39f, h * 0.79f),
             strokeWidth = slot,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = PcpColors.Primary4,
+            color = PcpColors.PRIMARY_4,
             start = Offset(w * 0.61f, h * 0.46f),
             end = Offset(w * 0.61f, h * 0.79f),
             strokeWidth = slot,

@@ -33,7 +33,7 @@
 
 namespace {
 
-int gFailures = 0;
+int failures = 0;
 
 /**
  * @brief 检查测试条件并记录失败。
@@ -44,7 +44,7 @@ int gFailures = 0;
 void check(bool condition, const char* expression, int line) {
     if (condition) return;
     std::cerr << "line " << line << ": CHECK failed: " << expression << "\n";
-    ++gFailures;
+    ++failures;
 }
 
 /**
@@ -57,7 +57,7 @@ void check(bool condition, const char* expression, int line) {
 void checkNear(double actual, double expected, double tolerance, int line) {
     if (std::abs(actual - expected) <= tolerance) return;
     std::cerr << "line " << line << ": expected " << expected << ", got " << actual << "\n";
-    ++gFailures;
+    ++failures;
 }
 
 #define CHECK(expression) check((expression), #expression, __LINE__)
@@ -76,19 +76,19 @@ public:
      * @brief 构造测试宿主。
      * @param result 模板匹配要返回的结果。
      */
-    explicit FakeHost(MatchResult result) : result_(result) {}
+    explicit FakeHost(MatchResult result) : testResult(result) {}
 
     /**
      * @brief 返回测试宿主的取消状态。
      * @return 取消状态。
      */
-    bool cancelled() const override { return cancelled_; }
+    bool cancelled() const override { return cancelRequested; }
 
     /**
      * @brief 返回测试宿主当前毫秒时间。
      * @return 当前毫秒时间。
      */
-    int64_t nowMillis() const override { return now_; }
+    int64_t nowMillis() const override { return currentTime; }
 
     /**
      * @brief 记录脚本日志。
@@ -102,8 +102,8 @@ public:
      */
     void sleep(int64_t milliseconds) override {
         sleeps.push_back(milliseconds);
-        now_ += milliseconds;
-        if (cancelOnSleep) cancelled_ = true;
+        currentTime += milliseconds;
+        if (cancelOnSleep) cancelRequested = true;
     }
 
     /**
@@ -144,8 +144,8 @@ public:
         budgets.push_back(budgetMillis);
         requestIds.push_back(requestId);
         ++matchCalls;
-        now_ += matchAdvanceMs;
-        if (matchSequence.empty()) return result_;
+        currentTime += matchAdvanceMs;
+        if (matchSequence.empty()) return testResult;
         const size_t index = matchSequenceIndex < matchSequence.size()
             ? matchSequenceIndex
             : matchSequence.size() - 1;
@@ -170,7 +170,7 @@ public:
         budgets.push_back(budgetMillis);
         requestIds.push_back(requestId);
         ++matchAllCalls;
-        now_ += matchAdvanceMs;
+        currentTime += matchAdvanceMs;
         return allResults;
     }
 
@@ -201,9 +201,9 @@ public:
         int64_t duration;
     };
 
-    bool cancelled_ = false;
-    int64_t now_ = 0;
-    MatchResult result_;
+    bool cancelRequested = false;
+    int64_t currentTime = 0;
+    MatchResult testResult;
     std::vector<std::string> logs;
     std::vector<int64_t> sleeps;
     std::vector<std::pair<double, double>> taps;
@@ -229,7 +229,7 @@ public:
 /**
  * @brief 测试用模板文本。
  */
-const std::string kDailyTemplate = "TESTTEMPLATE";
+const std::string DAILY_TEMPLATE = "TESTTEMPLATE";
 
 /**
  * @brief 测试脚本解析器的语句和表达式生成。
@@ -259,15 +259,15 @@ stop
 )";
     const auto program = pcp::script::parseScript(source);
     CHECK(program.statements.size() == 11);
-    CHECK(program.statements[0]->kind() == pcp::script::StatementKind::Define);
-    CHECK(program.statements[3]->kind() == pcp::script::StatementKind::For);
-    CHECK(program.statements[4]->kind() == pcp::script::StatementKind::While);
-    CHECK(program.statements[5]->kind() == pcp::script::StatementKind::Vision);
-    CHECK(program.statements[6]->kind() == pcp::script::StatementKind::If);
-    CHECK(program.statements[7]->kind() == pcp::script::StatementKind::Vision);
-    CHECK(program.statements[8]->kind() == pcp::script::StatementKind::Swipe);
-    CHECK(program.statements[9]->kind() == pcp::script::StatementKind::Wait);
-    CHECK(program.statements[10]->kind() == pcp::script::StatementKind::Stop);
+    CHECK(program.statements[0]->kind() == pcp::script::StatementKind::DEFINE);
+    CHECK(program.statements[3]->kind() == pcp::script::StatementKind::FOR);
+    CHECK(program.statements[4]->kind() == pcp::script::StatementKind::WHILE);
+    CHECK(program.statements[5]->kind() == pcp::script::StatementKind::VISION);
+    CHECK(program.statements[6]->kind() == pcp::script::StatementKind::IF);
+    CHECK(program.statements[7]->kind() == pcp::script::StatementKind::VISION);
+    CHECK(program.statements[8]->kind() == pcp::script::StatementKind::SWIPE);
+    CHECK(program.statements[9]->kind() == pcp::script::StatementKind::WAIT);
+    CHECK(program.statements[10]->kind() == pcp::script::StatementKind::STOP);
 
     bool failed = false;
     try {
@@ -317,7 +317,7 @@ print "after stop"
     CHECK(host.swipes[0].duration == 250);
     CHECK(host.sleeps.size() == 1 && host.sleeps[0] == 50);
     CHECK(host.matchedPaths.size() == 2);
-    CHECK(host.matchedPaths[0] == kDailyTemplate);
+    CHECK(host.matchedPaths[0] == DAILY_TEMPLATE);
 }
 
 /**
@@ -869,7 +869,7 @@ void testMultiScaleSearch() {
     const auto result = pcp::script::searchMultiScale(
         report.text, screen, sizes, false, 0.85, false, 1, 5'000, nullptr
     );
-    CHECK(result.status == pcp::script::VisionStatusCode::Ok);
+    CHECK(result.status == pcp::script::VisionStatusCode::OK);
     CHECK(result.scales.size() == sizes.size());
     if (result.scales.size() == sizes.size()) {
         CHECK(result.scales[1].width == 24 && result.scales[1].height == 24);
@@ -894,7 +894,7 @@ void testMultiScaleSearch() {
     const auto preferredResult = pcp::script::searchMultiScale(
         report.text, screen, preferredFirst, false, 0.85, false, 1, 5'000, nullptr
     );
-    CHECK(preferredResult.status == pcp::script::VisionStatusCode::Ok);
+    CHECK(preferredResult.status == pcp::script::VisionStatusCode::OK);
     CHECK(preferredResult.scales.size() == preferredFirst.size());
     if (preferredResult.scales.size() == preferredFirst.size()) {
         CHECK(preferredResult.scales[0].complete);
@@ -909,7 +909,7 @@ void testMultiScaleSearch() {
     const auto fallbackResult = pcp::script::searchMultiScale(
         report.text, screen, fallbackSizes, false, 0.85, false, 1, 5'000, nullptr
     );
-    CHECK(fallbackResult.status == pcp::script::VisionStatusCode::Ok);
+    CHECK(fallbackResult.status == pcp::script::VisionStatusCode::OK);
     if (fallbackResult.scales.size() == fallbackSizes.size()) {
         CHECK(fallbackResult.scales[0].complete);
         CHECK(fallbackResult.scales[0].matches.empty());
@@ -927,7 +927,7 @@ void testMultiScaleSearch() {
     const auto missResult = pcp::script::searchMultiScale(
         report.text, blank, fallbackSizes, false, 0.95, false, 1, 5'000, nullptr
     );
-    CHECK(missResult.status == pcp::script::VisionStatusCode::Ok);
+    CHECK(missResult.status == pcp::script::VisionStatusCode::OK);
     if (missResult.scales.size() == fallbackSizes.size()) {
         CHECK(missResult.scales[0].complete && missResult.scales[1].complete);
         CHECK(missResult.scales[0].matches.empty());
@@ -938,7 +938,7 @@ void testMultiScaleSearch() {
     const auto fullResult = pcp::script::searchMultiScale(
         report.text, screen, preferredFirst, false, 0.85, false, 1, 5'000, nullptr, true
     );
-    CHECK(fullResult.status == pcp::script::VisionStatusCode::Ok);
+    CHECK(fullResult.status == pcp::script::VisionStatusCode::OK);
     if (fullResult.scales.size() == preferredFirst.size()) {
         CHECK(fullResult.scales[0].complete);
         CHECK(fullResult.scales[1].complete);
@@ -969,7 +969,7 @@ void testMultiScaleSearch() {
             5'000,
             nullptr
         );
-        CHECK(colorResult.status == pcp::script::VisionStatusCode::Ok);
+        CHECK(colorResult.status == pcp::script::VisionStatusCode::OK);
         if (!colorResult.scales.empty()) {
             CHECK(colorResult.scales[0].complete);
             CHECK(!colorResult.scales[0].matches.empty());
@@ -1003,7 +1003,7 @@ void testMultiScaleSearch() {
             5'000,
             nullptr
         );
-        CHECK(multiResult.status == pcp::script::VisionStatusCode::Ok);
+        CHECK(multiResult.status == pcp::script::VisionStatusCode::OK);
         if (!multiResult.scales.empty()) {
             CHECK(multiResult.scales[0].complete);
             CHECK(multiResult.scales[0].matches.size() == 2);
@@ -1045,7 +1045,7 @@ void testMultiScaleSearch() {
             nullptr,
             true
         );
-        CHECK(crossResult.status == pcp::script::VisionStatusCode::Ok);
+        CHECK(crossResult.status == pcp::script::VisionStatusCode::OK);
         if (crossResult.scales.size() == crossSizes.size()) {
             CHECK(crossResult.scales[0].complete);
             CHECK(crossResult.scales[1].complete);
@@ -1066,7 +1066,7 @@ void testMultiScaleSearch() {
     const auto cancelledResult = pcp::script::searchMultiScale(
         report.text, screen, sizes, false, 0.85, false, 1, 5'000, &cancelled
     );
-    CHECK(cancelledResult.status == pcp::script::VisionStatusCode::Cancelled);
+    CHECK(cancelledResult.status == pcp::script::VisionStatusCode::CANCELLED);
 }
 
 /**
@@ -1309,7 +1309,7 @@ void testRuntimeBudget() {
     // 永久错误立即退出，不轮询不 sleep。
     {
         MatchResult permanent{false, 0, 0, 0, 0, 0,
-            static_cast<int>(pcp::script::MatchStatus::InvalidTemplate)};
+            static_cast<int>(pcp::script::MatchStatus::INVALID_TEMPLATE)};
         FakeHost host(permanent);
         pcp::script::ScriptRuntime(host).execute(
             pcp::script::parseScript(
@@ -1393,8 +1393,8 @@ int main() {
         std::cerr << "uncaught exception: " << error.what() << "\n";
         return 2;
     }
-    if (gFailures != 0) {
-        std::cerr << gFailures << " test(s) failed\n";
+    if (failures != 0) {
+        std::cerr << failures << " test(s) failed\n";
         return 1;
     }
     std::cout << "all script tests passed\n";

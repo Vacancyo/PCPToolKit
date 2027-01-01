@@ -30,9 +30,9 @@
 namespace pcp::script {
 namespace {
 
-constexpr int kAlphaThreshold = 32;
-constexpr size_t kTopCoarseCandidates = 16;
-constexpr size_t kMaxRefineCandidates = 256;
+constexpr int ALPHA_THRESHOLD = 32;
+constexpr size_t TOP_COARSE_CANDIDATES = 16;
+constexpr size_t MAX_REFINE_CANDIDATES = 256;
 
 /**
  * @brief 生成覆盖末行/末列的粗搜索坐标序列。
@@ -87,8 +87,8 @@ TemplateMatcher::Template TemplateMatcher::prepare(const RgbaImage& image, bool 
 
     const std::vector<size_t> indices = stratifiedSampleIndices(
         pixelCount,
-        [&](size_t i) { return ((image.pixels[i] >> 24) & 0xFFu) >= kAlphaThreshold; },
-        maxSamples_
+        [&](size_t i) { return ((image.pixels[i] >> 24) & 0xFFu) >= ALPHA_THRESHOLD; },
+        sampleLimit
     );
     if (indices.empty()) throw std::invalid_argument("Template has no opaque pixels");
 
@@ -213,7 +213,7 @@ TemplateMatcher::SearchData TemplateMatcher::makeSearchData(
     }
     const double candidates =
         static_cast<double>(search.positionsX) * static_cast<double>(search.positionsY);
-    const size_t candidateLimit = std::max<size_t>(1, maxCandidates_);
+    const size_t candidateLimit = std::max<size_t>(1, maxCandidates);
     search.coarseStep = std::max(
         1,
         static_cast<int>(std::ceil(std::sqrt(candidates / static_cast<double>(candidateLimit))))
@@ -363,7 +363,7 @@ SearchResult TemplateMatcher::findBest(
             [](const CoarseCandidate& a, const CoarseCandidate& b) { return a.score > b.score; }
         );
         std::vector<CoarseCandidate> selected;
-        selected.reserve(kTopCoarseCandidates);
+        selected.reserve(TOP_COARSE_CANDIDATES);
         for (const CoarseCandidate& candidate : candidates) {
             bool dispersed = true;
             for (const CoarseCandidate& picked : selected) {
@@ -375,7 +375,7 @@ SearchResult TemplateMatcher::findBest(
             }
             if (!dispersed) continue;
             selected.push_back(candidate);
-            if (selected.size() >= kTopCoarseCandidates) break;
+            if (selected.size() >= TOP_COARSE_CANDIDATES) break;
         }
         for (const CoarseCandidate& candidate : selected) {
             bool refineStopped = false;
@@ -499,7 +499,7 @@ SearchResult TemplateMatcher::findAllIn(
     );
 
         const size_t poolLimit = std::max<size_t>(
-            kMaxRefineCandidates,
+            MAX_REFINE_CANDIDATES,
             std::min<size_t>(1024, maxResults * 16)
         );
         std::vector<CoarseCandidate> selected;
@@ -599,20 +599,20 @@ double TemplateMatcher::scoreAt(
     int left,
     int top
 ) const {
-    const double count = static_cast<double>(image.samples_.size());
+    const double count = static_cast<double>(image.sampleList.size());
     std::array<double, 3> sx{};
-    const std::array<double, 3>& sy = image.sums_;
+    const std::array<double, 3>& sy = image.sampleSums;
     std::array<double, 3> sxx{};
-    const std::array<double, 3>& syy = image.sumSquares_;
+    const std::array<double, 3>& syy = image.sampleSumSquares;
     std::array<double, 3> sxy{};
-    const bool color = image.channels_ > 1;
+    const bool color = image.channelCount > 1;
     const PreparedRegion& region = *search.region;
     const size_t planeSize =
         static_cast<size_t>(region.width) * static_cast<size_t>(region.height);
-    constexpr int kScreenChannels = 3;
-    double screenValues[kScreenChannels] = {0.0, 0.0, 0.0};
-    double templateValues[kScreenChannels] = {0.0, 0.0, 0.0};
-    for (const Sample& sample : image.samples_) {
+    constexpr int SCREEN_CHANNELS = 3;
+    double screenValues[SCREEN_CHANNELS] = {0.0, 0.0, 0.0};
+    double templateValues[SCREEN_CHANNELS] = {0.0, 0.0, 0.0};
+    for (const Sample& sample : image.sampleList) {
         const size_t offset =
             static_cast<size_t>(top + sample.y) * static_cast<size_t>(region.width) +
             static_cast<size_t>(left + sample.x);
@@ -638,7 +638,7 @@ double TemplateMatcher::scoreAt(
             sxy[index] += value * target;
         }
     }
-    return robustScore(count, image.channels_, sx, sy, sxx, syy, sxy);
+    return robustScore(count, image.channelCount, sx, sy, sxx, syy, sxy);
 }
 
 int TemplateMatcher::gray(std::uint32_t pixel) {

@@ -18,13 +18,13 @@ struct SpoofedProp {
 };
 
 
-static int (*orig_system_property_get)(const char *name, char *value) = nullptr;
+static int (*originalSystemPropertyGet)(const char *name, char *value) = nullptr;
 
 
 
 
 
-static const char* blocked_files[] = {
+static const char* blockedFiles[] = {
     
     "/system/xbin/su",
     "/system/bin/su",
@@ -89,7 +89,7 @@ static const char* blocked_files[] = {
     nullptr
 };
 
-static const char* blocked_packages[] = {
+static const char* blockedPackages[] = {
     "com.noshufou.android.su",
     "com.noshufou.android.su.elite", 
     "eu.chainfire.supersu",
@@ -121,20 +121,20 @@ static const char* blocked_packages[] = {
     nullptr
 };
 
-static bool is_blocked_file(const char* path) {
+static bool isBlockedFile(const char* path) {
     if (!path) return false;
-    for (int i = 0; blocked_files[i]; ++i) {
-        if (strstr(path, blocked_files[i])) {
+    for (int i = 0; blockedFiles[i]; ++i) {
+        if (strstr(path, blockedFiles[i])) {
             return true;
         }
     }
     return false;
 }
 
-static bool is_blocked_package(const char* path) {
+static bool isBlockedPackage(const char* path) {
     if (!path) return false;
-    for (int i = 0; blocked_packages[i]; ++i) {
-        if (strstr(path, blocked_packages[i])) {
+    for (int i = 0; blockedPackages[i]; ++i) {
+        if (strstr(path, blockedPackages[i])) {
             return true;
         }
     }
@@ -142,92 +142,92 @@ static bool is_blocked_package(const char* path) {
 }
 
 
-static int (*orig_access)(const char *pathname, int mode) = nullptr;
-static int (*orig_stat)(const char *pathname, struct stat *buf) = nullptr;
-static int (*orig_lstat)(const char *pathname, struct stat *buf) = nullptr;
-static FILE* (*orig_fopen)(const char *pathname, const char *mode) = nullptr;
-static int (*orig_open)(const char *pathname, int flags, ...) = nullptr;
-static ssize_t (*orig_readlink)(const char *pathname, char *buf, size_t bufsiz) = nullptr;
-static DIR* (*orig_opendir)(const char *name) = nullptr;
+static int (*originalAccess)(const char *pathname, int mode) = nullptr;
+static int (*originalStat)(const char *pathname, struct stat *buf) = nullptr;
+static int (*originalLstat)(const char *pathname, struct stat *buf) = nullptr;
+static FILE* (*originalFopen)(const char *pathname, const char *mode) = nullptr;
+static int (*originalOpen)(const char *pathname, int flags, ...) = nullptr;
+static ssize_t (*originalReadlink)(const char *pathname, char *buf, size_t bufsiz) = nullptr;
+static DIR* (*originalOpendir)(const char *name) = nullptr;
 
 
 
-static bool is_safe_path(const char* path) {
+static bool isSafePath(const char* path) {
     if (!path) return false;
     if (strstr(path, "/proc/net/")) return true;
     if (strstr(path, "/dev/socket/")) return true;
     return false;
 }
 
-static int my_access(const char *pathname, int mode) {
-    if (pathname && !is_safe_path(pathname) && (is_blocked_file(pathname) || is_blocked_package(pathname))) {
+static int hookedAccess(const char *pathname, int mode) {
+    if (pathname && !isSafePath(pathname) && (isBlockedFile(pathname) || isBlockedPackage(pathname))) {
         errno = ENOENT;
         return -1;
     }
-    return orig_access ? orig_access(pathname, mode) : -1;
+    return originalAccess ? originalAccess(pathname, mode) : -1;
 }
 
-static int my_stat(const char *pathname, struct stat *buf) {
-    if (pathname && !is_safe_path(pathname) && (is_blocked_file(pathname) || is_blocked_package(pathname))) {
+static int hookedStat(const char *pathname, struct stat *buf) {
+    if (pathname && !isSafePath(pathname) && (isBlockedFile(pathname) || isBlockedPackage(pathname))) {
         errno = ENOENT;
         return -1;
     }
-    return orig_stat ? orig_stat(pathname, buf) : -1;
+    return originalStat ? originalStat(pathname, buf) : -1;
 }
 
-static int my_lstat(const char *pathname, struct stat *buf) {
-    if (pathname && !is_safe_path(pathname) && (is_blocked_file(pathname) || is_blocked_package(pathname))) {
+static int hookedLstat(const char *pathname, struct stat *buf) {
+    if (pathname && !isSafePath(pathname) && (isBlockedFile(pathname) || isBlockedPackage(pathname))) {
         errno = ENOENT;
         return -1;
     }
-    return orig_lstat ? orig_lstat(pathname, buf) : -1;
+    return originalLstat ? originalLstat(pathname, buf) : -1;
 }
 
-static FILE* my_fopen(const char *pathname, const char *mode) {
-    if (pathname && !is_safe_path(pathname) && (is_blocked_file(pathname) || is_blocked_package(pathname))) {
+static FILE* hookedFopen(const char *pathname, const char *mode) {
+    if (pathname && !isSafePath(pathname) && (isBlockedFile(pathname) || isBlockedPackage(pathname))) {
         errno = ENOENT;
         return nullptr;
     }
-    return orig_fopen ? orig_fopen(pathname, mode) : nullptr;
+    return originalFopen ? originalFopen(pathname, mode) : nullptr;
 }
 
-static int my_open(const char *pathname, int flags, ...) {
-    if (pathname && !is_safe_path(pathname) && (is_blocked_file(pathname) || is_blocked_package(pathname))) {
+static int hookedOpen(const char *pathname, int flags, ...) {
+    if (pathname && !isSafePath(pathname) && (isBlockedFile(pathname) || isBlockedPackage(pathname))) {
         errno = ENOENT;
         return -1;
     }
-    if (orig_open) {
+    if (originalOpen) {
         if (flags & O_CREAT) {
             va_list args;
             va_start(args, flags);
             mode_t mode = va_arg(args, mode_t);
             va_end(args);
-            return orig_open(pathname, flags, mode);
+            return originalOpen(pathname, flags, mode);
         } else {
-            return orig_open(pathname, flags);
+            return originalOpen(pathname, flags);
         }
     }
     return -1;
 }
 
-static ssize_t my_readlink(const char *pathname, char *buf, size_t bufsiz) {
-    if (pathname && !is_safe_path(pathname) && (is_blocked_file(pathname) || is_blocked_package(pathname))) {
+static ssize_t hookedReadlink(const char *pathname, char *buf, size_t bufsiz) {
+    if (pathname && !isSafePath(pathname) && (isBlockedFile(pathname) || isBlockedPackage(pathname))) {
         errno = ENOENT;
         return -1;
     }
-    return orig_readlink ? orig_readlink(pathname, buf, bufsiz) : -1;
+    return originalReadlink ? originalReadlink(pathname, buf, bufsiz) : -1;
 }
 
-static DIR* my_opendir(const char *name) {
-    if (name && !is_safe_path(name) && (is_blocked_file(name) || is_blocked_package(name))) {
+static DIR* hookedOpendir(const char *name) {
+    if (name && !isSafePath(name) && (isBlockedFile(name) || isBlockedPackage(name))) {
         errno = ENOENT;
         return nullptr;
     }
-    return orig_opendir ? orig_opendir(name) : nullptr;
+    return originalOpendir ? originalOpendir(name) : nullptr;
 }
 
 
-static void install_file_hooks() {
+static void installFileHooks() {
     void* handle = xdl_open("libc.so", XDL_DEFAULT);
     if (!handle) {
         LOGD("xdl_open failed for libc.so");
@@ -240,8 +240,8 @@ static void install_file_hooks() {
 }
 
 
-__attribute__((constructor)) void install_antidetection_hooks() {
+__attribute__((constructor)) void installAntidetectionHooks() {
     LOGD("Installing anti-detection hooks...");
-    install_file_hooks(); 
+    installFileHooks(); 
     LOGD("Anti-detection hooks installation complete");
 }

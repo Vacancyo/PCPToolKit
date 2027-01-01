@@ -9,16 +9,16 @@ import java.util.List;
 
 import com.pcptoolkit.sandbox.core.system.ServiceManager;
 import com.pcptoolkit.sandbox.core.system.user.SandboxUserInfo;
-import com.pcptoolkit.sandbox.core.system.user.IBUserManagerService;
+import com.pcptoolkit.sandbox.core.system.user.ISandboxUserManagerService;
 import com.pcptoolkit.sandbox.utils.Slog;
 
 
-public class SandboxUserManager extends SandboxServiceClient<IBUserManagerService> {
+public class SandboxUserManager extends SandboxServiceClient<ISandboxUserManagerService> {
     private static final String TAG = "SandboxUserManager";
-    private static final SandboxUserManager sUserManager = new SandboxUserManager();
+    private static final SandboxUserManager INSTANCE = new SandboxUserManager();
 
     public static SandboxUserManager get() {
-        return sUserManager;
+        return INSTANCE;
     }
 
     @Override
@@ -28,7 +28,7 @@ public class SandboxUserManager extends SandboxServiceClient<IBUserManagerServic
 
     public SandboxUserInfo createUser(int userId) {
         try {
-            IBUserManagerService service = getService();
+            ISandboxUserManagerService service = getService();
             if (service != null) {
                 return service.createUser(userId);
             } else {
@@ -39,7 +39,7 @@ public class SandboxUserManager extends SandboxServiceClient<IBUserManagerServic
             clearServiceCache();
             try {
                 Thread.sleep(100);
-                IBUserManagerService service = getService();
+                ISandboxUserManagerService service = getService();
                 if (service != null) {
                     return service.createUser(userId);
                 }
@@ -56,7 +56,7 @@ public class SandboxUserManager extends SandboxServiceClient<IBUserManagerServic
 
     public void deleteUser(int userId) {
         try {
-            IBUserManagerService service = getService();
+            ISandboxUserManagerService service = getService();
             if (service != null) {
                 service.deleteUser(userId);
             } else {
@@ -67,7 +67,7 @@ public class SandboxUserManager extends SandboxServiceClient<IBUserManagerServic
             clearServiceCache();
             try {
                 Thread.sleep(100);
-                IBUserManagerService service = getService();
+                ISandboxUserManagerService service = getService();
                 if (service != null) {
                     service.deleteUser(userId);
                 }
@@ -83,7 +83,7 @@ public class SandboxUserManager extends SandboxServiceClient<IBUserManagerServic
 
     public List<SandboxUserInfo> getUsers() {
         try {
-            IBUserManagerService service = getService();
+            ISandboxUserManagerService service = getService();
             if (service != null) {
                 return service.getUsers();
             } else {
@@ -94,7 +94,7 @@ public class SandboxUserManager extends SandboxServiceClient<IBUserManagerServic
             clearServiceCache();
             try {
                 Thread.sleep(100);
-                IBUserManagerService service = getService();
+                ISandboxUserManagerService service = getService();
                 if (service != null) {
                     return service.getUsers();
                 }

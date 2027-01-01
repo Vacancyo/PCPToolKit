@@ -1,13 +1,9 @@
-
-
-
-
 #include <jni.h>
 #include <stdio.h>
 #include "HexDump.h"
 #include "Log.h"
 
-void HexDump(char *buf, int len, int addr) {
+void hexDump(char *buf, int len, int addr) {
     int i, j, k;
     char binstr[80];
 

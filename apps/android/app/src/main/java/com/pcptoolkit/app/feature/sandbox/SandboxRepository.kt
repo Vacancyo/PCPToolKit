@@ -241,14 +241,14 @@ object SandboxRepository {
     /**
      * @brief 从沙箱当前用户中卸载应用。
      */
-    fun uninstall(packageName: String) {
-        runCatching {
-            PcpSandboxRuntime.uninstallPackage(packageName, SANDBOX_USER_ID)
-            if (preferences().getString(KEY_PRIMARY_PACKAGE, null) == packageName) {
-                preferences().edit().remove(KEY_PRIMARY_PACKAGE).apply()
-            }
+    fun uninstall(packageName: String): Boolean = runCatching {
+        PcpSandboxRuntime.uninstallPackage(packageName, SANDBOX_USER_ID)
+        if (PcpSandboxRuntime.isInstalled(packageName, SANDBOX_USER_ID)) return@runCatching false
+        if (preferences().getString(KEY_PRIMARY_PACKAGE, null) == packageName) {
+            preferences().edit().remove(KEY_PRIMARY_PACKAGE).apply()
         }
-    }
+        true
+    }.getOrDefault(false)
 
     private fun preferences() =
         PcpSandboxRuntime.getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

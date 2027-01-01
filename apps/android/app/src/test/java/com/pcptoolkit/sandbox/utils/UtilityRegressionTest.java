@@ -72,8 +72,8 @@ public class UtilityRegressionTest {
     }
 
     @Test public void md5OutputIsUnchanged() {
-        assertEquals("900150983cd24fb0d6963f7d28e17f72", Md5Utils.md5("abc"));
-        assertEquals("d41d8cd98f00b204e9800998ecf8427e", Md5Utils.md5(""));
-        assertNull(Md5Utils.md5(null));
+        assertEquals("900150983cd24fb0d6963f7d28e17f72", MD5Utils.md5("abc"));
+        assertEquals("d41d8cd98f00b204e9800998ecf8427e", MD5Utils.md5(""));
+        assertNull(MD5Utils.md5(null));
     }
 }

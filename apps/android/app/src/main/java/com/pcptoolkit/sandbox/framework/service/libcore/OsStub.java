@@ -17,15 +17,15 @@ import com.pcptoolkit.sandbox.reflection.utils.Reflector;
 
 public class OsStub extends ClassInvocationStub {
     public static final String TAG = "OsStub";
-    private Object mBase;
+    private Object base;
 
     public OsStub() {
-        mBase = MirrorLibcore.get().os();
+        base = MirrorLibcore.get().os();
     }
 
     @Override
     protected Object getWho() {
-        return mBase;
+        return base;
     }
 
     @Override
@@ -61,7 +61,7 @@ public class OsStub extends ClassInvocationStub {
     }
 
     @ProxyMethod("getuid")
-    public static class getuid extends MethodHook {
+    public static class Getuid extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -71,7 +71,7 @@ public class OsStub extends ClassInvocationStub {
     }
 
     @ProxyMethod("stat")
-    public static class stat extends MethodHook {
+    public static class Stat extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {

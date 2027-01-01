@@ -13,7 +13,7 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file RtonPage.kt
+ * @file RTONPage.kt
  * @brief RTON 转换与热更新 JSON 转换界面。
  *
  * 该代码文件实现输入来源、输出目录、进度和结果统计等转换交互界面，RTON 与热更新 JSON 共用。
@@ -74,12 +74,12 @@ import com.pcptoolkit.app.ui.PcpFileIcon
 import com.pcptoolkit.app.ui.PcpFileKind
 import com.pcptoolkit.app.ui.pcpFileKind
 
-private val SuccessColor = Color(0xFF177245)
-private val AccentColor = com.pcptoolkit.app.ui.PcpColors.Core1
+private val SUCCESS_COLOR = Color(0xFF177245)
+private val ACCENT_COLOR = com.pcptoolkit.app.ui.PcpColors.CORE_1
 
 /** 单个文件行的高度与其间的间隙。 */
-private val FileRowHeight = 62.dp
-private val FileRowGap = 6.dp
+private val FILE_ROW_HEIGHT = 62.dp
+private val FILE_ROW_GAP = 6.dp
 
 /**
  * @brief 判断扩展名是否属于按文本展示的文件。
@@ -111,7 +111,7 @@ private fun stageKey(stage: Stage): String = when (stage) {
  * @param vm 转换状态管理对象。
  */
 @Composable
-internal fun RtonPage(vm: ConvertViewModel) {
+internal fun RTONPage(vm: ConvertViewModel) {
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             vm.useFiles()
@@ -242,11 +242,11 @@ private fun SourceTab(
         modifier = modifier
             .clip(RoundedCornerShape(11.dp))
             .background(
-                if (selected) AccentColor.copy(alpha = 0.14f) else Color.Transparent
+                if (selected) ACCENT_COLOR.copy(alpha = 0.14f) else Color.Transparent
             )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 10.dp),
-        color = if (selected) AccentColor
+        color = if (selected) ACCENT_COLOR
         else MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -359,12 +359,12 @@ private fun InputBlockEmpty(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(AccentColor.copy(alpha = 0.12f)),
+                    .background(ACCENT_COLOR.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "+",
-                    color = AccentColor,
+                    color = ACCENT_COLOR,
                     fontSize = 25.sp
                 )
             }
@@ -434,7 +434,7 @@ private fun InputBlockFilled(
                         .fillMaxWidth()
                         .weight(1f)
                         .verticalScroll(rememberScrollState(), enabled = active),
-                    verticalArrangement = Arrangement.spacedBy(FileRowGap),
+                    verticalArrangement = Arrangement.spacedBy(FILE_ROW_GAP),
                     content = filled
                 )
             }
@@ -496,7 +496,7 @@ private fun FileInput(vm: ConvertViewModel, onPick: () -> Unit) {
 @Composable
 private fun FileRow(file: PickedFile, onRemove: () -> Unit) {
     Surface(
-        modifier = Modifier.height(FileRowHeight),
+        modifier = Modifier.height(FILE_ROW_HEIGHT),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(14.dp)
     ) {
@@ -606,7 +606,7 @@ private fun DirectoryInput(vm: ConvertViewModel, onPick: () -> Unit) {
                     else -> {
                         CountBadge(
                             "${t("rton.files_found")} ${vm.directoryFiles.size}",
-                            SuccessColor
+                            SUCCESS_COLOR
                         )
                         Spacer(Modifier.weight(1f))
                     }
@@ -664,7 +664,7 @@ private fun OutputFolderRow(
             }
             Text(
                 text = t("rton.change"),
-                color = AccentColor,
+                color = ACCENT_COLOR,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -756,7 +756,7 @@ private fun StageSummary(
 @Composable
 private fun CountBadge(
     text: String,
-    color: Color = AccentColor
+    color: Color = ACCENT_COLOR
 ) {
     Text(
         text = text,

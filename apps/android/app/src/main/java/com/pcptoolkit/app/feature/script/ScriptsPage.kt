@@ -81,6 +81,7 @@ import androidx.compose.ui.window.Dialog
 import com.pcptoolkit.app.feature.editor.ScriptTextEditorTarget
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
 import com.pcptoolkit.app.core.file.BookmarkStore
+import com.pcptoolkit.app.core.file.FileProperties
 import com.pcptoolkit.app.core.file.FileSelection
 import com.pcptoolkit.app.core.file.formatFileSize
 import com.pcptoolkit.app.core.file.formatModifiedTime
@@ -140,7 +141,7 @@ internal fun ScriptsPage(
     var pendingRename by remember { mutableStateOf<ScriptEntry?>(null) }
     var renameName by remember { mutableStateOf("") }
     var pendingExport by remember { mutableStateOf<List<ScriptEntry>?>(null) }
-    var pendingProperties by remember { mutableStateOf<ScriptProperties?>(null) }
+    var pendingProperties by remember { mutableStateOf<FileProperties?>(null) }
     var selection by remember { mutableStateOf(FileSelection()) }
     val bookmarkPrefs = remember(context) {
         context.getSharedPreferences("script_bookmarks", Context.MODE_PRIVATE)
@@ -669,7 +670,7 @@ private fun ScriptToolBar(
     }
     Surface(
         modifier = modifier,
-        color = PcpColors.Primary4,
+        color = PcpColors.PRIMARY_4,
         tonalElevation = 0.dp
     ) {
         Box(

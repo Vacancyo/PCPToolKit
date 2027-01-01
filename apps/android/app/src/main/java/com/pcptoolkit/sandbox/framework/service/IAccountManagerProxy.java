@@ -51,7 +51,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getPassword")
-    public static class getPassword extends MethodHook {
+    public static class GetPassword extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -60,7 +60,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getUserData")
-    public static class getUserData extends MethodHook {
+    public static class GetUserData extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -69,7 +69,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAuthenticatorTypes")
-    public static class getAuthenticatorTypes extends MethodHook {
+    public static class GetAuthenticatorTypes extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -78,7 +78,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAccountsForPackage")
-    public static class getAccountsForPackage extends MethodHook {
+    public static class GetAccountsForPackage extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -87,7 +87,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAccountsByTypeForPackage")
-    public static class getAccountsByTypeForPackage extends MethodHook {
+    public static class GetAccountsByTypeForPackage extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -96,7 +96,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAccountByTypeAndFeatures")
-    public static class getAccountByTypeAndFeatures extends MethodHook {
+    public static class GetAccountByTypeAndFeatures extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -106,7 +106,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAccountsByFeatures")
-    public static class getAccountsByFeatures extends MethodHook {
+    public static class GetAccountsByFeatures extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -116,7 +116,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAccountsAsUser")
-    public static class getAccountsAsUser extends MethodHook {
+    public static class GetAccountsAsUser extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -125,7 +125,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("addAccountExplicitly")
-    public static class addAccountExplicitly extends MethodHook {
+    public static class AddAccountExplicitly extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -134,7 +134,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("removeAccountAsUser")
-    public static class removeAccountAsUser extends MethodHook {
+    public static class RemoveAccountAsUser extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -144,7 +144,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("removeAccountExplicitly")
-    public static class removeAccountExplicitly extends MethodHook {
+    public static class RemoveAccountExplicitly extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -153,7 +153,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("copyAccountToUser")
-    public static class copyAccountToUser extends MethodHook {
+    public static class CopyAccountToUser extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -163,7 +163,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("invalidateAuthToken")
-    public static class invalidateAuthToken extends MethodHook {
+    public static class InvalidateAuthToken extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -173,7 +173,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("peekAuthToken")
-    public static class peekAuthToken extends MethodHook {
+    public static class PeekAuthToken extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -182,7 +182,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("setAuthToken")
-    public static class setAuthToken extends MethodHook {
+    public static class SetAuthToken extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -192,7 +192,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("setPassword")
-    public static class setPassword extends MethodHook {
+    public static class SetPassword extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -202,7 +202,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("clearPassword")
-    public static class clearPassword extends MethodHook {
+    public static class ClearPassword extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -212,7 +212,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("setUserData")
-    public static class setUserData extends MethodHook {
+    public static class SetUserData extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -222,7 +222,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("updateAppPermission")
-    public static class updateAppPermission extends MethodHook {
+    public static class UpdateAppPermission extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -232,7 +232,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAuthToken")
-    public static class getAuthToken extends MethodHook {
+    public static class GetAuthToken extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -247,7 +247,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("addAccount")
-    public static class addAccount extends MethodHook {
+    public static class AddAccount extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -262,7 +262,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("addAccountAsUser")
-    public static class addAccountAsUser extends MethodHook {
+    public static class AddAccountAsUser extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -277,7 +277,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("updateCredentials")
-    public static class updateCredentials extends MethodHook {
+    public static class UpdateCredentials extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -291,7 +291,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("editProperties")
-    public static class editProperties extends MethodHook {
+    public static class EditProperties extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -303,7 +303,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("confirmCredentialsAsUser")
-    public static class confirmCredentialsAsUser extends MethodHook {
+    public static class ConfirmCredentialsAsUser extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -316,7 +316,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("accountAuthenticated")
-    public static class accountAuthenticated extends MethodHook {
+    public static class AccountAuthenticated extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -326,7 +326,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAuthTokenLabel")
-    public static class getAuthTokenLabel extends MethodHook {
+    public static class GetAuthTokenLabel extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -338,7 +338,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getPackagesAndVisibilityForAccount")
-    public static class getPackagesAndVisibilityForAccount extends MethodHook {
+    public static class GetPackagesAndVisibilityForAccount extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -347,7 +347,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("addAccountExplicitlyWithVisibility")
-    public static class addAccountExplicitlyWithVisibility extends MethodHook {
+    public static class AddAccountExplicitlyWithVisibility extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -360,7 +360,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("setAccountVisibility")
-    public static class setAccountVisibility extends MethodHook {
+    public static class SetAccountVisibility extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -372,7 +372,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAccountVisibility")
-    public static class getAccountVisibility extends MethodHook {
+    public static class GetAccountVisibility extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -383,7 +383,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getAccountsAndVisibilityForPackage")
-    public static class getAccountsAndVisibilityForPackage extends MethodHook {
+    public static class GetAccountsAndVisibilityForPackage extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -394,7 +394,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("registerAccountListener")
-    public static class registerAccountListener extends MethodHook {
+    public static class RegisterAccountListener extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -406,7 +406,7 @@ public class IAccountManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("unregisterAccountListener")
-    public static class unregisterAccountListener extends MethodHook {
+    public static class UnregisterAccountListener extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {

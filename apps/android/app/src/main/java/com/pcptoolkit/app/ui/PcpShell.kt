@@ -140,7 +140,7 @@ import com.pcptoolkit.app.t
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val MenuHeadingColor = Color(0xFF5E5E5E)
+private val MENU_HEADING_COLOR = Color(0xFF5E5E5E)
 
 /**
  * @brief 应用主界面中的页面。
@@ -296,16 +296,16 @@ fun PcpShell(
                                     contentDescription = t("nav.menu")
                                 }
                             ) {
-                                PcpHamburgerIcon(PcpColors.Core2)
+                                PcpHamburgerIcon(PcpColors.PRIMARY_2)
                             }
                         },
                         actions = {
                             if (page == PcpPage.HOME) {
                                 HomeActionButton(t("nav.announcement"), {}) {
-                                    PcpAnnouncementIcon(PcpColors.Core2)
+                                    PcpAnnouncementIcon(PcpColors.PRIMARY_2)
                                 }
                                 HomeActionButton(t("nav.more"), { moreMenuOpen = !moreMenuOpen }) {
-                                    PcpMoreIcon(PcpColors.Core2)
+                                    PcpMoreIcon(PcpColors.PRIMARY_2)
                                 }
                             }
                         }
@@ -596,7 +596,7 @@ private fun TopBarMenu(
     Surface(
         modifier = Modifier.width(172.dp),
         shape = RoundedCornerShape(percent = 5),
-        color = PcpColors.Primary1,
+        color = PcpColors.PRIMARY_1,
         tonalElevation = 0.dp,
         shadowElevation = 10.dp
     ) {
@@ -661,13 +661,13 @@ private fun SideMenu(
 ) {
     Surface(
         modifier = modifier,
-        color = PcpColors.Primary1,
+        color = PcpColors.PRIMARY_1,
         tonalElevation = 0.dp
     ) {
         Column(
             Modifier.fillMaxSize()
         ) {
-            Surface(color = PcpColors.Primary2) {
+            Surface(color = PcpColors.CORE_2) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -684,12 +684,12 @@ private fun SideMenu(
                             painter = painterResource(R.drawable.pcp_logo_dark),
                             contentDescription = null,
                             modifier = Modifier.size(36.dp),
-                            colorFilter = ColorFilter.tint(PcpColors.Core2)
+                            colorFilter = ColorFilter.tint(PcpColors.PRIMARY_2)
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = "PCPToolKit",
-                            color = PcpColors.Core2,
+                            color = PcpColors.PRIMARY_2,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
@@ -697,7 +697,7 @@ private fun SideMenu(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "v${BuildConfig.VERSION_NAME}",
-                            color = PcpColors.Core2,
+                            color = PcpColors.PRIMARY_2,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1
                         )
@@ -792,7 +792,7 @@ private fun MenuSection(
                 Text(
                     text = title,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    color = MenuHeadingColor,
+                    color = MENU_HEADING_COLOR,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )

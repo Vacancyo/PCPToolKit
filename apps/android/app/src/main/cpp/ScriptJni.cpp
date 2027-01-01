@@ -13,12 +13,12 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file ScriptJni.cpp
+ * @file ScriptJNI.cpp
  * @brief 脚本执行 JNI 桥。
  *
  * 该代码文件把脚本宿主回调、脚本执行和错误上报能力暴露给 Kotlin。
  */
-#include "JniUtils.h"
+#include "JNIUtils.h"
 #include "script/Error.h"
 #include "script/Parser.h"
 #include "script/Runtime.h"
@@ -83,7 +83,7 @@ public:
 /**
  * @brief 把 Java 宿主对象适配为脚本运行时宿主。
  */
-class JniHost final : public pcp::script::Host {
+class JNIHost final : public pcp::script::Host {
 public:
 
     /**
@@ -91,73 +91,73 @@ public:
      * @param env JNI 环境指针。
      * @param host 实现脚本宿主回调的 Java 对象。
      */
-    JniHost(JNIEnv* env, jobject host) : env_(env), host_(host) {
-        if (!host_) {
-            valid_ = false;
+    JNIHost(JNIEnv* env, jobject host) : jniEnv(env), scriptHost(host) {
+        if (!scriptHost) {
+            hostValid = false;
             return;
         }
-        jclass cls = env_->GetObjectClass(host_);
+        jclass cls = jniEnv->GetObjectClass(scriptHost);
         if (!cls) {
-            valid_ = false;
+            hostValid = false;
             return;
         }
-        cls_ = cls;
-        cancelledMethod_ = env_->GetMethodID(cls_, "isCancelled", "()Z");
-        nowMethod_ = env_->GetMethodID(cls_, "nowMillis", "()J");
-        logMethod_ = env_->GetMethodID(cls_, "log", "(Ljava/lang/String;)V");
-        sleepMethod_ = env_->GetMethodID(cls_, "sleep", "(J)V");
-        tapMethod_ = env_->GetMethodID(cls_, "tap", "(DD)V");
-        swipeMethod_ = env_->GetMethodID(cls_, "swipe", "(DDDDJ)V");
-        matchMethod_ = env_->GetMethodID(
-            cls_,
+        hostClass = cls;
+        cancelledMethod = jniEnv->GetMethodID(hostClass, "isCancelled", "()Z");
+        nowMethod = jniEnv->GetMethodID(hostClass, "nowMillis", "()J");
+        logMethod = jniEnv->GetMethodID(hostClass, "log", "(Ljava/lang/String;)V");
+        sleepMethod = jniEnv->GetMethodID(hostClass, "sleep", "(J)V");
+        tapMethod = jniEnv->GetMethodID(hostClass, "tap", "(DD)V");
+        swipeMethod = jniEnv->GetMethodID(hostClass, "swipe", "(DDDDJ)V");
+        matchMethod = jniEnv->GetMethodID(
+            hostClass,
             "match",
             "(Ljava/lang/String;ZDDDDDJJ)Lcom/pcptoolkit/app/feature/script/MatchResult;"
         );
-        matchAllMethod_ = env_->GetMethodID(
-            cls_,
+        matchAllMethod = jniEnv->GetMethodID(
+            hostClass,
             "matchAll",
             "(Ljava/lang/String;ZDDDDDJJ)[D"
         );
-        speedMethod_ = env_->GetMethodID(cls_, "setSpeed", "(D)V");
-        writeMethod_ = env_->GetMethodID(
-            cls_,
+        speedMethod = jniEnv->GetMethodID(hostClass, "setSpeed", "(D)V");
+        writeMethod = jniEnv->GetMethodID(
+            hostClass,
             "writeTextFile",
             "(Ljava/lang/String;Ljava/lang/String;)V"
         );
-        folderMethod_ = env_->GetMethodID(cls_, "makeFolder", "(Ljava/lang/String;)V");
-        deleteMethod_ = env_->GetMethodID(cls_, "removePath", "(Ljava/lang/String;Z)V");
-        jclass resultClass = env_->FindClass("com/pcptoolkit/app/feature/script/MatchResult");
+        folderMethod = jniEnv->GetMethodID(hostClass, "makeFolder", "(Ljava/lang/String;)V");
+        deleteMethod = jniEnv->GetMethodID(hostClass, "removePath", "(Ljava/lang/String;Z)V");
+        jclass resultClass = jniEnv->FindClass("com/pcptoolkit/app/feature/script/MatchResult");
         if (!resultClass) {
-            valid_ = false;
+            hostValid = false;
             return;
         }
-        resultClass_ = resultClass;
-        foundMethod_ = env_->GetMethodID(resultClass_, "getFound", "()Z");
-        leftMethod_ = env_->GetMethodID(resultClass_, "getLeft", "()D");
-        topMethod_ = env_->GetMethodID(resultClass_, "getTop", "()D");
-        widthMethod_ = env_->GetMethodID(resultClass_, "getWidth", "()D");
-        heightMethod_ = env_->GetMethodID(resultClass_, "getHeight", "()D");
-        scoreMethod_ = env_->GetMethodID(resultClass_, "getScore", "()D");
-        statusMethod_ = env_->GetMethodID(resultClass_, "getStatus", "()I");
-        valid_ = cancelledMethod_ && nowMethod_ && logMethod_ && sleepMethod_ &&
-                 tapMethod_ && swipeMethod_ && matchMethod_ && foundMethod_ &&
-                 leftMethod_ && topMethod_ && widthMethod_ && heightMethod_ &&
-                 scoreMethod_ && statusMethod_ && matchAllMethod_ && writeMethod_ && folderMethod_ &&
-                 deleteMethod_ && speedMethod_;
+        visionResultClass = resultClass;
+        foundMethod = jniEnv->GetMethodID(visionResultClass, "getFound", "()Z");
+        leftMethod = jniEnv->GetMethodID(visionResultClass, "getLeft", "()D");
+        topMethod = jniEnv->GetMethodID(visionResultClass, "getTop", "()D");
+        widthMethod = jniEnv->GetMethodID(visionResultClass, "getWidth", "()D");
+        heightMethod = jniEnv->GetMethodID(visionResultClass, "getHeight", "()D");
+        scoreMethod = jniEnv->GetMethodID(visionResultClass, "getScore", "()D");
+        statusMethod = jniEnv->GetMethodID(visionResultClass, "getStatus", "()I");
+        hostValid = cancelledMethod && nowMethod && logMethod && sleepMethod &&
+                 tapMethod && swipeMethod && matchMethod && foundMethod &&
+                 leftMethod && topMethod && widthMethod && heightMethod &&
+                 scoreMethod && statusMethod && matchAllMethod && writeMethod && folderMethod &&
+                 deleteMethod && speedMethod;
     }
 
     /**
      * @brief 判断 JNI 宿主是否初始化成功。
      * @return 初始化成功返回 true。
      */
-    bool valid() const { return valid_; }
+    bool valid() const { return hostValid; }
 
     /**
      * @brief 查询 Java 宿主是否已请求取消。
      * @return 已请求取消返回 true。
      */
     bool cancelled() const override {
-        const jboolean result = env_->CallBooleanMethod(host_, cancelledMethod_);
+        const jboolean result = jniEnv->CallBooleanMethod(scriptHost, cancelledMethod);
         check();
         return result == JNI_TRUE;
     }
@@ -167,7 +167,7 @@ public:
      * @return 当前毫秒时间。
      */
     int64_t nowMillis() const override {
-        const jlong result = env_->CallLongMethod(host_, nowMethod_);
+        const jlong result = jniEnv->CallLongMethod(scriptHost, nowMethod);
         check();
         return static_cast<int64_t>(result);
     }
@@ -177,9 +177,9 @@ public:
      * @param message 日志文本。
      */
     void log(std::string_view message) override {
-        jstring value = jni::toJString(env_, std::string(message));
-        env_->CallVoidMethod(host_, logMethod_, value);
-        env_->DeleteLocalRef(value);
+        jstring value = jni::toJString(jniEnv, std::string(message));
+        jniEnv->CallVoidMethod(scriptHost, logMethod, value);
+        jniEnv->DeleteLocalRef(value);
         check();
     }
 
@@ -188,7 +188,7 @@ public:
      * @param milliseconds 休眠毫秒数。
      */
     void sleep(int64_t milliseconds) override {
-        env_->CallVoidMethod(host_, sleepMethod_, static_cast<jlong>(milliseconds));
+        jniEnv->CallVoidMethod(scriptHost, sleepMethod, static_cast<jlong>(milliseconds));
         check();
     }
 
@@ -198,7 +198,7 @@ public:
      * @param y 归一化纵坐标。
      */
     void tap(double x, double y) override {
-        env_->CallVoidMethod(host_, tapMethod_, static_cast<jdouble>(x), static_cast<jdouble>(y));
+        jniEnv->CallVoidMethod(scriptHost, tapMethod, static_cast<jdouble>(x), static_cast<jdouble>(y));
         check();
     }
 
@@ -211,9 +211,9 @@ public:
      * @param durationMillis 滑动持续时间，单位为毫秒。
      */
     void swipe(double x1, double y1, double x2, double y2, int64_t durationMillis) override {
-        env_->CallVoidMethod(
-            host_,
-            swipeMethod_,
+        jniEnv->CallVoidMethod(
+            scriptHost,
+            swipeMethod,
             static_cast<jdouble>(x1),
             static_cast<jdouble>(y1),
             static_cast<jdouble>(x2),
@@ -238,10 +238,10 @@ public:
         int64_t budgetMillis,
         int64_t requestId
     ) override {
-        jstring path = jni::toJString(env_, std::string(templateText));
-        jobject result = env_->CallObjectMethod(
-            host_,
-            matchMethod_,
+        jstring path = jni::toJString(jniEnv, std::string(templateText));
+        jobject result = jniEnv->CallObjectMethod(
+            scriptHost,
+            matchMethod,
             path,
             static_cast<jboolean>(color ? JNI_TRUE : JNI_FALSE),
             static_cast<jdouble>(region.left),
@@ -252,19 +252,19 @@ public:
             static_cast<jlong>(budgetMillis),
             static_cast<jlong>(requestId)
         );
-        env_->DeleteLocalRef(path);
+        jniEnv->DeleteLocalRef(path);
         check();
         if (!result) throw JavaCallbackException("Java match returned no result");
 
         pcp::script::MatchResult value;
-        value.found = env_->CallBooleanMethod(result, foundMethod_) == JNI_TRUE;
-        value.left = env_->CallDoubleMethod(result, leftMethod_);
-        value.top = env_->CallDoubleMethod(result, topMethod_);
-        value.width = env_->CallDoubleMethod(result, widthMethod_);
-        value.height = env_->CallDoubleMethod(result, heightMethod_);
-        value.score = env_->CallDoubleMethod(result, scoreMethod_);
-        value.status = env_->CallIntMethod(result, statusMethod_);
-        env_->DeleteLocalRef(result);
+        value.found = jniEnv->CallBooleanMethod(result, foundMethod) == JNI_TRUE;
+        value.left = jniEnv->CallDoubleMethod(result, leftMethod);
+        value.top = jniEnv->CallDoubleMethod(result, topMethod);
+        value.width = jniEnv->CallDoubleMethod(result, widthMethod);
+        value.height = jniEnv->CallDoubleMethod(result, heightMethod);
+        value.score = jniEnv->CallDoubleMethod(result, scoreMethod);
+        value.status = jniEnv->CallIntMethod(result, statusMethod);
+        jniEnv->DeleteLocalRef(result);
         check();
         return value;
     }
@@ -273,7 +273,7 @@ public:
      * @brief 请求 Java 宿主修改运行速度。
      */
     void setSpeed(double speed) override {
-        env_->CallVoidMethod(host_, speedMethod_, static_cast<jdouble>(speed));
+        jniEnv->CallVoidMethod(scriptHost, speedMethod, static_cast<jdouble>(speed));
         check();
     }
 
@@ -281,11 +281,11 @@ public:
      * @brief 请求 Java 宿主写入文本文件。
      */
     void writeTextFile(std::string_view path, std::string_view text) override {
-        jstring target = jni::toJString(env_, std::string(path));
-        jstring body = jni::toJString(env_, std::string(text));
-        env_->CallVoidMethod(host_, writeMethod_, target, body);
-        env_->DeleteLocalRef(target);
-        env_->DeleteLocalRef(body);
+        jstring target = jni::toJString(jniEnv, std::string(path));
+        jstring body = jni::toJString(jniEnv, std::string(text));
+        jniEnv->CallVoidMethod(scriptHost, writeMethod, target, body);
+        jniEnv->DeleteLocalRef(target);
+        jniEnv->DeleteLocalRef(body);
         check();
     }
 
@@ -293,9 +293,9 @@ public:
      * @brief 请求 Java 宿主创建文件夹。
      */
     void makeFolder(std::string_view path) override {
-        jstring target = jni::toJString(env_, std::string(path));
-        env_->CallVoidMethod(host_, folderMethod_, target);
-        env_->DeleteLocalRef(target);
+        jstring target = jni::toJString(jniEnv, std::string(path));
+        jniEnv->CallVoidMethod(scriptHost, folderMethod, target);
+        jniEnv->DeleteLocalRef(target);
         check();
     }
 
@@ -303,14 +303,14 @@ public:
      * @brief 请求 Java 宿主删除文件或文件夹。
      */
     void removePath(std::string_view path, bool folder) override {
-        jstring target = jni::toJString(env_, std::string(path));
-        env_->CallVoidMethod(
-            host_,
-            deleteMethod_,
+        jstring target = jni::toJString(jniEnv, std::string(path));
+        jniEnv->CallVoidMethod(
+            scriptHost,
+            deleteMethod,
             target,
             static_cast<jboolean>(folder ? JNI_TRUE : JNI_FALSE)
         );
-        env_->DeleteLocalRef(target);
+        jniEnv->DeleteLocalRef(target);
         check();
     }
 
@@ -325,10 +325,10 @@ public:
         int64_t budgetMillis,
         int64_t requestId
     ) override {
-        jstring path = jni::toJString(env_, std::string(templateText));
-        jdoubleArray result = static_cast<jdoubleArray>(env_->CallObjectMethod(
-            host_,
-            matchAllMethod_,
+        jstring path = jni::toJString(jniEnv, std::string(templateText));
+        jdoubleArray result = static_cast<jdoubleArray>(jniEnv->CallObjectMethod(
+            scriptHost,
+            matchAllMethod,
             path,
             static_cast<jboolean>(color ? JNI_TRUE : JNI_FALSE),
             static_cast<jdouble>(region.left),
@@ -339,18 +339,18 @@ public:
             static_cast<jlong>(budgetMillis),
             static_cast<jlong>(requestId)
         ));
-        env_->DeleteLocalRef(path);
+        jniEnv->DeleteLocalRef(path);
         check();
         if (!result) return {};
 
-        const jsize length = env_->GetArrayLength(result);
+        const jsize length = jniEnv->GetArrayLength(result);
         if (length <= 0 || length % 5 != 0) {
-            env_->DeleteLocalRef(result);
+            jniEnv->DeleteLocalRef(result);
             return {};
         }
         std::vector<jdouble> values(static_cast<size_t>(length));
-        env_->GetDoubleArrayRegion(result, 0, length, values.data());
-        env_->DeleteLocalRef(result);
+        jniEnv->GetDoubleArrayRegion(result, 0, length, values.data());
+        jniEnv->DeleteLocalRef(result);
         check();
 
         std::vector<pcp::script::MatchResult> matches;
@@ -363,7 +363,7 @@ public:
                 values[offset + 2],
                 values[offset + 3],
                 values[offset + 4],
-                static_cast<int>(pcp::script::MatchStatus::Found)
+                static_cast<int>(pcp::script::MatchStatus::FOUND)
             });
         }
         return matches;
@@ -375,38 +375,38 @@ private:
      * @brief 检查 Java 回调是否产生异常。
      */
     void check() const {
-        if (env_->ExceptionCheck()) {
+        if (jniEnv->ExceptionCheck()) {
             throw JavaCallbackException(
-                takeJavaException(env_, "Java callback failed")
+                takeJavaException(jniEnv, "Java callback failed")
             );
         }
     }
 
-    JNIEnv* env_;
-    jobject host_;
-    jclass cls_ = nullptr;
-    bool valid_ = true;
+    JNIEnv* jniEnv;
+    jobject scriptHost;
+    jclass hostClass = nullptr;
+    bool hostValid = true;
 
-    jmethodID cancelledMethod_ = nullptr;
-    jmethodID nowMethod_ = nullptr;
-    jmethodID logMethod_ = nullptr;
-    jmethodID sleepMethod_ = nullptr;
-    jmethodID tapMethod_ = nullptr;
-    jmethodID swipeMethod_ = nullptr;
-    jmethodID matchMethod_ = nullptr;
-    jmethodID matchAllMethod_ = nullptr;
-    jmethodID speedMethod_ = nullptr;
-    jmethodID writeMethod_ = nullptr;
-    jmethodID folderMethod_ = nullptr;
-    jmethodID deleteMethod_ = nullptr;
-    jclass resultClass_ = nullptr;
-    jmethodID foundMethod_ = nullptr;
-    jmethodID leftMethod_ = nullptr;
-    jmethodID topMethod_ = nullptr;
-    jmethodID widthMethod_ = nullptr;
-    jmethodID heightMethod_ = nullptr;
-    jmethodID scoreMethod_ = nullptr;
-    jmethodID statusMethod_ = nullptr;
+    jmethodID cancelledMethod = nullptr;
+    jmethodID nowMethod = nullptr;
+    jmethodID logMethod = nullptr;
+    jmethodID sleepMethod = nullptr;
+    jmethodID tapMethod = nullptr;
+    jmethodID swipeMethod = nullptr;
+    jmethodID matchMethod = nullptr;
+    jmethodID matchAllMethod = nullptr;
+    jmethodID speedMethod = nullptr;
+    jmethodID writeMethod = nullptr;
+    jmethodID folderMethod = nullptr;
+    jmethodID deleteMethod = nullptr;
+    jclass visionResultClass = nullptr;
+    jmethodID foundMethod = nullptr;
+    jmethodID leftMethod = nullptr;
+    jmethodID topMethod = nullptr;
+    jmethodID widthMethod = nullptr;
+    jmethodID heightMethod = nullptr;
+    jmethodID scoreMethod = nullptr;
+    jmethodID statusMethod = nullptr;
 };
 
 }  // namespace
@@ -432,7 +432,7 @@ Java_com_pcptoolkit_app_feature_script_ScriptEngine_executeNative(
         return jni::toJString(env, "Script source and host are required");
     }
     try {
-        JniHost jniHost(env, host);
+        JNIHost jniHost(env, host);
         if (!jniHost.valid()) {
             if (env->ExceptionCheck()) {
                 return jni::toJString(

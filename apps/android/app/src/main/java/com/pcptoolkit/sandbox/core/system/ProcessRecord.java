@@ -2,21 +2,20 @@ package com.pcptoolkit.sandbox.core.system;
 
 import android.content.pm.ApplicationInfo;
 import android.os.Binder;
-import android.os.ConditionVariable;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.os.Process;
 
-import java.util.Arrays;
 
-import com.pcptoolkit.sandbox.core.IBActivityThread;
+import com.pcptoolkit.sandbox.core.ISandboxActivityThread;
 import com.pcptoolkit.sandbox.entity.AppConfig;
 import com.pcptoolkit.sandbox.proxy.ProxyManifest;
 
 public class ProcessRecord extends Binder {
+    final java.util.concurrent.CountDownLatch initializationComplete = new java.util.concurrent.CountDownLatch(1);
     public final ApplicationInfo info;
     final public String processName;
-    public IBActivityThread bActivityThread;
+    public ISandboxActivityThread bActivityThread;
     public IInterface appThread;
     public int uid;
     public int pid;
@@ -25,7 +24,6 @@ public class ProcessRecord extends Binder {
     public int callingBUid;
     public int userId;
 
-    public ConditionVariable initLock = new ConditionVariable();
     /** 是否已完成 provider 初始化并持有有效 client Binder。 */
     public volatile boolean attached = false;
     /** 是否已从进程注册表移除（死亡或主动停止）。 */
@@ -40,11 +38,6 @@ public class ProcessRecord extends Binder {
 
     public int getCallingBUid() {
         return callingBUid;
-    }
-
-    @Override
-    public int hashCode() {
-        return Arrays.hashCode(new Object[]{processName, pid, buid, bpid, uid, pid, userId});
     }
 
     public String getProviderAuthority() {

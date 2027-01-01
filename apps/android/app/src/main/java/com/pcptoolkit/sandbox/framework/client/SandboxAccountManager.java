@@ -10,14 +10,14 @@ import java.util.Map;
 
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.core.system.ServiceManager;
-import com.pcptoolkit.sandbox.core.system.accounts.IBAccountManagerService;
+import com.pcptoolkit.sandbox.core.system.accounts.ISandboxAccountManagerService;
 
 
-public class SandboxAccountManager extends SandboxServiceClient<IBAccountManagerService> {
-    private static final SandboxAccountManager sBAccountManager = new SandboxAccountManager();
+public class SandboxAccountManager extends SandboxServiceClient<ISandboxAccountManagerService> {
+    private static final SandboxAccountManager INSTANCE = new SandboxAccountManager();
 
     public static SandboxAccountManager get() {
-        return sBAccountManager;
+        return INSTANCE;
     }
 
     @Override

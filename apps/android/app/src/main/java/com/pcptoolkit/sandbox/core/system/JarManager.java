@@ -24,55 +24,53 @@ public class JarManager {
     private static final long MAX_RETRY_DELAY = JarConfig.MAX_RETRY_DELAY_MS;
     
     
-    private final ConcurrentHashMap<String, File> mJarCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, String> mJarHashes = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, JarConfig.JarDefinition> mJarDefinitions = new ConcurrentHashMap<>();
-    private final AtomicBoolean mIsInitialized = new AtomicBoolean(false);
-    private final AtomicBoolean mIsInitializing = new AtomicBoolean(false);
+    private final ConcurrentHashMap<String, File> jarCache = new ConcurrentHashMap<>();
+    private final AtomicBoolean isInitialized = new AtomicBoolean(false);
+    private final AtomicBoolean isInitializing = new AtomicBoolean(false);
     
-    private static volatile JarManager sInstance;
+    private static volatile JarManager instance;
     
     public static JarManager getInstance() {
-        if (sInstance == null) {
+        if (instance == null) {
             synchronized (JarManager.class) {
-                if (sInstance == null) {
-                    sInstance = new JarManager();
+                if (instance == null) {
+                    instance = new JarManager();
                 }
             }
         }
-        return sInstance;
+        return instance;
     }
     
     private JarManager() {}
     
     
     public void initializeAsync() {
-        if (mIsInitialized.get() || mIsInitializing.getAndSet(true)) {
+        if (isInitialized.get() || isInitializing.getAndSet(true)) {
             return;
         }
         
         new Thread(() -> {
             try {
                 initializeJarEnvironment();
-                mIsInitialized.set(true);
+                isInitialized.set(true);
                 Log.i(TAG, "JAR environment initialized successfully");
             } catch (Exception e) {
                 Log.e(TAG, "Failed to initialize JAR environment", e);
             } finally {
-                mIsInitializing.set(false);
+                isInitializing.set(false);
             }
         }, "JarManager-Init").start();
     }
     
     
     public void initializeSync() {
-        if (mIsInitialized.get()) {
+        if (isInitialized.get()) {
             return;
         }
         
         try {
             initializeJarEnvironment();
-            mIsInitialized.set(true);
+            isInitialized.set(true);
             Log.i(TAG, "JAR environment initialized successfully");
         } catch (Exception e) {
             Log.e(TAG, "Failed to initialize JAR environment", e);
@@ -82,17 +80,17 @@ public class JarManager {
     
     
     public boolean isReady() {
-        return mIsInitialized.get();
+        return isInitialized.get();
     }
     
     
     public File getJarFile(String jarName) {
-        if (!mIsInitialized.get()) {
+        if (!isInitialized.get()) {
             Log.w(TAG, "JAR environment not initialized, attempting sync initialization");
             initializeSync();
         }
         
-        File jarFile = mJarCache.get(jarName);
+        File jarFile = jarCache.get(jarName);
         if (jarFile != null && jarFile.exists()) {
             return jarFile;
         }
@@ -107,9 +105,6 @@ public class JarManager {
     }
     
     
-    public File getJunitJar() {
-        return getJarFile("junit.jar");
-    }
     
     
     private void initializeJarEnvironment() {
@@ -137,9 +132,7 @@ public class JarManager {
     private void processJarFile(Context context, JarConfig.JarDefinition jarDef) throws IOException {
         String jarName = jarDef.getAssetName();
         Log.d(TAG, "Processing JAR file: " + jarName + " (" + jarDef.getDescription() + ")");
-        
-        
-        mJarDefinitions.put(jarName, jarDef);
+
         
         
         File targetFile = getTargetFile(jarDef);
@@ -150,7 +143,7 @@ public class JarManager {
         
         if (targetFile.exists() && isFileValid(targetFile, jarDef)) {
             Log.d(TAG, "JAR file already exists and is valid: " + jarName);
-            mJarCache.put(jarName, targetFile);
+            jarCache.put(jarName, targetFile);
             return;
         }
         
@@ -162,7 +155,7 @@ public class JarManager {
             throw new IOException("JAR file verification failed: " + jarName);
         }
         
-        mJarCache.put(jarName, targetFile);
+        jarCache.put(jarName, targetFile);
         Log.d(TAG, "Successfully processed JAR file: " + jarName);
     }
     
@@ -224,12 +217,7 @@ public class JarManager {
         }
         
         
-        if (JarConfig.ENABLE_FILE_HASHING) {
-            String fileHash = JarUtils.calculateFileHash(file);
-            if (fileHash != null) {
-                mJarHashes.put(jarDef.getAssetName(), fileHash);
-            }
-        }
+
         
         return true;
     }
@@ -242,7 +230,7 @@ public class JarManager {
         
         for (JarConfig.JarDefinition jarDef : REQUIRED_JARS) {
             String jarName = jarDef.getAssetName();
-            File jarFile = mJarCache.get(jarName);
+            File jarFile = jarCache.get(jarName);
             if (jarFile == null || !jarFile.exists()) {
                 if (jarDef.isRequired()) {
                     Log.e(TAG, "Required JAR file missing: " + jarName);
@@ -262,31 +250,9 @@ public class JarManager {
     
     
     public void clearCache() {
-        mJarCache.clear();
-        mJarHashes.clear();
-        mJarDefinitions.clear();
+        jarCache.clear();
         Log.d(TAG, "JAR cache cleared");
     }
     
     
-    public String getCacheStats() {
-        return String.format("JAR Cache Stats - Files: %d, Hashes: %d, Definitions: %d, Initialized: %s", 
-                mJarCache.size(), mJarHashes.size(), mJarDefinitions.size(), mIsInitialized.get());
-    }
-    
-    
-    public String getJarInfo(String jarName) {
-        File jarFile = mJarCache.get(jarName);
-        JarConfig.JarDefinition jarDef = mJarDefinitions.get(jarName);
-        String hash = mJarHashes.get(jarName);
-        
-        if (jarFile == null || jarDef == null) {
-            return "JAR not found: " + jarName;
-        }
-        
-        return String.format("JAR: %s, Size: %d bytes, Hash: %s, Required: %s", 
-                jarName, jarFile.length(), 
-                hash != null ? hash.substring(0, Math.min(8, hash.length())) + "..." : "N/A",
-                jarDef.isRequired());
-    }
 }

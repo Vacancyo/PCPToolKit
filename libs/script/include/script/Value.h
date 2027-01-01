@@ -37,11 +37,11 @@ public:
      * @brief 脚本运行时值的类型。
      */
     enum class Kind {
-        Number,
-        Bool,
-        String,
-        Image,
-        Array
+        NUMBER,
+        BOOL,
+        STRING,
+        IMAGE,
+        ARRAY
     };
 
     /**
@@ -84,52 +84,52 @@ public:
      * @brief 获取值类型。
      * @return 值类型。
      */
-    Kind kind() const { return kind_; }
+    Kind kind() const { return valueKind; }
 
     /**
      * @brief 获取数字内容。
      * @return 数字内容。
      */
-    double number() const { return number_; }
+    double number() const { return numberValue; }
 
     /**
      * @brief 获取布尔内容。
      * @return 布尔内容。
      */
-    bool boolean() const { return boolean_; }
+    bool boolean() const { return booleanValue; }
 
     /**
      * @brief 获取字符串内容。
      * @return 字符串内容。
      */
-    const std::string& string() const { return text_; }
+    const std::string& string() const { return stringValue; }
 
     /**
      * @brief 获取图像名。
      * @return 图像名。
      */
-    const std::string& imageName() const { return imageName_; }
+    const std::string& imageName() const { return imageKey; }
 
     /**
      * @brief 获取编码后的模板文本。
      * @return 模板文本。
      */
-    const std::string& templateText() const { return templateText_; }
+    const std::string& templateText() const { return encodedTemplate; }
 
     /**
      * @brief 获取数组元素。
      * @return 数组元素。
      */
-    const std::vector<Value>& items() const { return *items_; }
+    const std::vector<Value>& items() const { return *arrayItems; }
 
 private:
-    Kind kind_ = Kind::Bool;
-    double number_ = 0.0;
-    bool boolean_ = false;
-    std::string text_;
-    std::string imageName_;
-    std::string templateText_;
-    std::shared_ptr<const std::vector<Value>> items_;
+    Kind valueKind = Kind::BOOL;
+    double numberValue = 0.0;
+    bool booleanValue = false;
+    std::string stringValue;
+    std::string imageKey;
+    std::string encodedTemplate;
+    std::shared_ptr<const std::vector<Value>> arrayItems;
 };
 
 /**

@@ -47,6 +47,10 @@ public class SystemCallProvider extends ContentProvider {
             Slog.d(TAG, "call: " + method + ", " + extras);
             if ("VM".equals(method)) {
                 Bundle bundle = new Bundle();
+                if (!SandboxSystem.getSystem().isReady()) {
+                    bundle.putString("error", "Sandbox system not ready");
+                    return bundle;
+                }
                 if (extras != null) {
                     String name = extras.getString("_B_|_server_name_");
                     Slog.d(TAG, "Requesting service: " + name);

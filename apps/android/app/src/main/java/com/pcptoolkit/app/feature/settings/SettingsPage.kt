@@ -49,7 +49,7 @@ import com.pcptoolkit.app.ui.PcpSwitch
 import com.pcptoolkit.app.ui.PcpTextField
 import kotlinx.coroutines.launch
 
-private val SettingsHeadingColor = Color(0xFF187BDE)
+private val SETTINGS_HEADING_COLOR = Color(0xFF187BDE)
 
 /**
  * @brief 显示设置页面。
@@ -247,7 +247,7 @@ private fun SettingsSection(
         ) {
             Text(
                 text = title,
-                color = SettingsHeadingColor,
+                color = SETTINGS_HEADING_COLOR,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium
             )
@@ -469,7 +469,7 @@ private fun LanguagePicker(
                 .padding(horizontal = 24.dp)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) },
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -516,7 +516,7 @@ private fun LanguagePicker(
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("common.cancel"),
-                            color = PcpColors.Core1
+                            color = PcpColors.CORE_1
                         )
                     }
                 }
@@ -537,7 +537,7 @@ internal fun RestartRequiredDialog(onDismiss: () -> Unit) {
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -565,7 +565,7 @@ internal fun RestartRequiredDialog(onDismiss: () -> Unit) {
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("settings.restart_required_close"),
-                            color = PcpColors.Core1
+                            color = PcpColors.CORE_1
                         )
                     }
                 }

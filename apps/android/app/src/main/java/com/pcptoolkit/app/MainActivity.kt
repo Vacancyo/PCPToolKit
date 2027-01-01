@@ -39,7 +39,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import com.pcptoolkit.app.core.native.NativeBridge
 import com.pcptoolkit.app.feature.rton.ConvertViewModel
-import com.pcptoolkit.app.feature.rton.RtonPage
+import com.pcptoolkit.app.feature.rton.RTONPage
 import com.pcptoolkit.app.ui.PcpColors
 import com.pcptoolkit.app.ui.PcpShell
 
@@ -97,30 +97,30 @@ val LANGS = listOf(
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = PcpColorScheme,
+        colorScheme = pcpColorScheme,
         content = content
     )
 }
 
-private val PcpColorScheme = lightColorScheme(
-    primary = PcpColors.Core1,
-    onPrimary = PcpColors.Core2,
-    primaryContainer = PcpColors.Secondary1,
-    onPrimaryContainer = PcpColors.Primary3,
-    secondary = PcpColors.Primary2,
-    onSecondary = PcpColors.Core2,
-    secondaryContainer = PcpColors.Secondary1,
-    onSecondaryContainer = PcpColors.Primary3,
-    background = PcpColors.Primary1,
-    onBackground = PcpColors.Primary3,
-    surface = PcpColors.Primary4,
-    onSurface = PcpColors.Primary3,
-    surfaceVariant = PcpColors.Primary1,
-    onSurfaceVariant = PcpColors.Secondary2,
+private val pcpColorScheme = lightColorScheme(
+    primary = PcpColors.CORE_1,
+    onPrimary = PcpColors.PRIMARY_2,
+    primaryContainer = PcpColors.SECONDARY_1,
+    onPrimaryContainer = PcpColors.PRIMARY_3,
+    secondary = PcpColors.CORE_2,
+    onSecondary = PcpColors.PRIMARY_2,
+    secondaryContainer = PcpColors.SECONDARY_1,
+    onSecondaryContainer = PcpColors.PRIMARY_3,
+    background = PcpColors.PRIMARY_1,
+    onBackground = PcpColors.PRIMARY_3,
+    surface = PcpColors.PRIMARY_4,
+    onSurface = PcpColors.PRIMARY_3,
+    surfaceVariant = PcpColors.PRIMARY_1,
+    onSurfaceVariant = PcpColors.SECONDARY_2,
     surfaceTint = androidx.compose.ui.graphics.Color.Transparent,
-    outline = PcpColors.Secondary2,
-    error = PcpColors.Secondary3,
-    onError = PcpColors.Core2
+    outline = PcpColors.SECONDARY_2,
+    error = PcpColors.SECONDARY_3,
+    onError = PcpColors.PRIMARY_2
 )
 
 /**
@@ -159,7 +159,7 @@ fun Screen(vm: ConvertViewModel, hotVm: ConvertViewModel, prefs: SharedPreferenc
         onLanguageChange = { code ->
             prefs.edit { putString("lang", code) }
         },
-        rtonContent = { RtonPage(vm) },
-        hotUpdateContent = { RtonPage(hotVm) }
+        rtonContent = { RTONPage(vm) },
+        hotUpdateContent = { RTONPage(hotVm) }
     )
 }

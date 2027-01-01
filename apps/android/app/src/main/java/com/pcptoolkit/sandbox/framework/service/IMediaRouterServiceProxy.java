@@ -8,7 +8,7 @@ import com.pcptoolkit.sandbox.mirror.android.media.MirrorIMediaRouterServiceStub
 import com.pcptoolkit.sandbox.mirror.android.os.MirrorServiceManager;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
-import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.utils.MethodParameterUtils;
 
 
@@ -33,8 +33,8 @@ public class IMediaRouterServiceProxy extends BinderInvocationStub {
         return false;
     }
 
-    @ProxyMethod("registerClientAsUser")
-    public static class registerClientAsUser extends MethodHook {
+    @ProxyMethods({"registerClientAsUser", "registerRouter2"})
+    public static class RegisterMediaRouter extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
@@ -43,13 +43,4 @@ public class IMediaRouterServiceProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("registerRouter2")
-    public static class registerRouter2 extends MethodHook {
-
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            MethodParameterUtils.replaceFirstAppPkg(args);
-            return method.invoke(who, args);
-        }
-    }
 }

@@ -11,7 +11,7 @@ import android.os.RemoteException;
 
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.core.system.ServiceManager;
-import com.pcptoolkit.sandbox.core.system.am.IBActivityManagerService;
+import com.pcptoolkit.sandbox.core.system.am.ISandboxActivityManagerService;
 import com.pcptoolkit.sandbox.core.system.am.GameTaskStateCode;
 import com.pcptoolkit.sandbox.core.system.am.BringGameTaskCode;
 import com.pcptoolkit.sandbox.entity.AppConfig;
@@ -22,12 +22,12 @@ import com.pcptoolkit.sandbox.entity.am.RunningServiceInfo;
 import com.pcptoolkit.sandbox.utils.Slog;
 
 
-public class SandboxActivityManager extends SandboxServiceClient<IBActivityManagerService> {
+public class SandboxActivityManager extends SandboxServiceClient<ISandboxActivityManagerService> {
     private static final String TAG = "SandboxActivityManager";
-    private static final SandboxActivityManager sActivityManager = new SandboxActivityManager();
+    private static final SandboxActivityManager INSTANCE = new SandboxActivityManager();
 
     public static SandboxActivityManager get() {
-        return sActivityManager;
+        return INSTANCE;
     }
 
     @Override
@@ -41,7 +41,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
         
         while (retryCount < maxRetries) {
             try {
-                IBActivityManagerService service = getService();
+                ISandboxActivityManagerService service = getService();
                 if (service != null) {
                     AppConfig result = service.initProcess(packageName, processName, userId);
                     if (result != null) {
@@ -54,7 +54,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
                 }
             } catch (DeadObjectException e) {
                 Slog.w(TAG, "ActivityManager service died during initProcess, clearing cache and retrying " + (retryCount + 1) + "/" + maxRetries, e);
-                clearServiceCache();
+                clearDeadServiceCache();
                 try {
                     Thread.sleep(100);
                 } catch (InterruptedException ie) {
@@ -77,7 +77,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void restartProcess(String packageName, String processName, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.restartProcess(packageName, processName, userId);
             }
@@ -88,7 +88,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void setGameSpeed(float speed) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.setGameSpeed(speed);
             }
@@ -108,7 +108,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
         
         while (retryCount < maxRetries) {
             try {
-                IBActivityManagerService service = getService();
+                ISandboxActivityManagerService service = getService();
                 if (service != null) {
                     service.startActivity(intent, userId);
                     return true;
@@ -124,7 +124,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
                 }
             } catch (DeadObjectException e) {
                 Slog.w(TAG, "ActivityManager service died, clearing cache and retrying " + (retryCount + 1) + "/" + maxRetries);
-                clearServiceCache(); 
+                clearDeadServiceCache();
                 try {
                     Thread.sleep(100); 
                 } catch (InterruptedException ie) {
@@ -149,13 +149,13 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
     public int queryGameTaskState(String packageName, int userId) {
         for (int retry = 0; retry < 2; retry++) {
             try {
-                IBActivityManagerService service = getService();
+                ISandboxActivityManagerService service = getService();
                 if (service == null) {
                     return GameTaskStateCode.UNKNOWN;
                 }
                 return service.queryGameTaskState(packageName, userId);
             } catch (DeadObjectException e) {
-                clearServiceCache();
+                clearDeadServiceCache();
                 try {
                     Thread.sleep(80);
                 } catch (InterruptedException ie) {
@@ -177,13 +177,13 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
     public int bringGameTaskToFront(String packageName, int userId) {
         for (int retry = 0; retry < 2; retry++) {
             try {
-                IBActivityManagerService service = getService();
+                ISandboxActivityManagerService service = getService();
                 if (service == null) {
                     return BringGameTaskCode.UNKNOWN;
                 }
                 return service.bringGameTaskToFront(packageName, userId);
             } catch (DeadObjectException e) {
-                clearServiceCache();
+                clearDeadServiceCache();
                 try {
                     Thread.sleep(80);
                 } catch (InterruptedException ie) {
@@ -207,7 +207,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
         
         while (retryCount < maxRetries) {
             try {
-                IBActivityManagerService service = getService();
+                ISandboxActivityManagerService service = getService();
                 if (service != null) {
                     return service.startActivityAms(userId, intent, resolvedType, resultTo, resultWho, requestCode, flags, options);
                 } else {
@@ -215,7 +215,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
                 }
             } catch (DeadObjectException e) {
                 Slog.w(TAG, "ActivityManager service died, clearing cache and retrying " + (retryCount + 1) + "/" + maxRetries);
-                clearServiceCache();
+                clearDeadServiceCache();
                 try {
                     Thread.sleep(100);
                 } catch (InterruptedException ie) {
@@ -238,7 +238,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public int startActivities(int userId, Intent[] intent, String[] resolvedType, IBinder resultTo, Bundle options) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 return service.startActivities(userId, intent, resolvedType, resultTo, options);
             }
@@ -254,7 +254,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
         
         while (retryCount < maxRetries) {
             try {
-                IBActivityManagerService service = getService();
+                ISandboxActivityManagerService service = getService();
                 if (service != null) {
                     return service.startService(intent, resolvedType, requireForeground, userId);
                 } else {
@@ -262,7 +262,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
                 }
             } catch (DeadObjectException e) {
                 Slog.w(TAG, "ActivityManager service died, clearing cache and retrying " + (retryCount + 1) + "/" + maxRetries);
-                clearServiceCache();
+                clearDeadServiceCache();
                 try {
                     Thread.sleep(100);
                 } catch (InterruptedException ie) {
@@ -285,7 +285,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public int stopService(Intent intent, String resolvedType, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 return service.stopService(intent, resolvedType, userId);
             }
@@ -297,7 +297,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public Intent bindService(Intent service, IBinder binder, String resolvedType, int userId) {
         try {
-            IBActivityManagerService serviceManager = getService();
+            ISandboxActivityManagerService serviceManager = getService();
             if (serviceManager != null) {
                 return serviceManager.bindService(service, binder, resolvedType, userId);
             }
@@ -309,7 +309,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void unbindService(IBinder binder, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.unbindService(binder, userId);
             }
@@ -320,7 +320,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void stopServiceToken(ComponentName componentName, IBinder token, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.stopServiceToken(componentName, token, userId);
             }
@@ -331,7 +331,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void onStartCommand(Intent proxyIntent, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.onStartCommand(proxyIntent, userId);
             }
@@ -342,7 +342,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public UnbindRecord onServiceUnbind(Intent proxyIntent, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 return service.onServiceUnbind(proxyIntent, userId);
             }
@@ -354,7 +354,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void onServiceDestroy(Intent proxyIntent, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.onServiceDestroy(proxyIntent, userId);
             }
@@ -365,7 +365,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public IBinder acquireContentProviderClient(ProviderInfo providerInfo) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 return service.acquireContentProviderClient(providerInfo);
             } else {
@@ -373,7 +373,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
             }
         } catch (DeadObjectException e) {
             Slog.w(TAG, "ActivityManager service died during acquireContentProviderClient, clearing cache", e);
-            clearServiceCache();
+            clearDeadServiceCache();
         } catch (RemoteException e) {
             Slog.e(TAG, "RemoteException in acquireContentProviderClient", e);
         } catch (Exception e) {
@@ -384,7 +384,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public Intent sendBroadcast(Intent intent, String resolvedType, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 return service.sendBroadcast(intent, resolvedType, userId);
             }
@@ -396,7 +396,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public IBinder peekService(Intent intent, String resolvedType, int userId) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 return service.peekService(intent, resolvedType, userId);
             }
@@ -408,7 +408,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void onActivityCreated(int taskId, IBinder token, IBinder activityRecord) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.onActivityCreated(taskId, token, activityRecord);
             }
@@ -419,7 +419,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void onActivityResumed(IBinder token) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.onActivityResumed(token);
             }
@@ -430,7 +430,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void onActivityDestroyed(IBinder token) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.onActivityDestroyed(token);
             }
@@ -441,7 +441,7 @@ public class SandboxActivityManager extends SandboxServiceClient<IBActivityManag
 
     public void onFinishActivity(IBinder token) {
         try {
-            IBActivityManagerService service = getService();
+            ISandboxActivityManagerService service = getService();
             if (service != null) {
                 service.onFinishActivity(token);
             }

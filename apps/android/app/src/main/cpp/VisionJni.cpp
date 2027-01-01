@@ -13,7 +13,7 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file VisionJni.cpp
+ * @file VisionJNI.cpp
  * @brief 图像匹配 JNI 桥。
  *
  * 该代码文件把 Kotlin 像素数组转换为模板匹配所需图像，提供编解码、批量多尺度接口
@@ -21,7 +21,7 @@
  */
 #include "script/TemplateCodec.h"
 
-#include "JniUtils.h"
+#include "JNIUtils.h"
 
 #include <jni.h>
 #include <atomic>
@@ -38,27 +38,27 @@
 
 namespace {
 
-constexpr int64_t kMaxPixels = 16'777'216;
-constexpr int kMaxDimension = 8192;
-constexpr int kMaxTextChars = 2'000'001;
-constexpr int kMaxCandidateSizes = 256;
-constexpr int kMaxResultsLimit = 1024;
+constexpr int64_t MAX_PIXELS = 16'777'216;
+constexpr int MAX_DIMENSION = 8192;
+constexpr int MAX_TEXT_CHARS = 2'000'001;
+constexpr int MAX_CANDIDATE_SIZES = 256;
+constexpr int MAX_RESULTS_LIMIT = 1024;
 
 /**
  * @brief 会话级原子取消标志表。
  */
-std::mutex gSessionMutex;
-std::atomic<jlong> gNextSession{1};
-std::unordered_map<jlong, std::shared_ptr<std::atomic<bool>>> gSessions;
+std::mutex sessionMutex;
+std::atomic<jlong> nextSession{1};
+std::unordered_map<jlong, std::shared_ptr<std::atomic<bool>>> sessions;
 
 /**
  * @brief 获取会话取消标志的共享引用，防止搜索过程中被并发释放。
  */
 std::shared_ptr<std::atomic<bool>> sessionFlag(jlong session) {
     if (session == 0) return nullptr;
-    std::lock_guard<std::mutex> lock(gSessionMutex);
-    const auto it = gSessions.find(session);
-    return it == gSessions.end() ? nullptr : it->second;
+    std::lock_guard<std::mutex> lock(sessionMutex);
+    const auto it = sessions.find(session);
+    return it == sessions.end() ? nullptr : it->second;
 }
 
 /**
@@ -66,7 +66,7 @@ std::shared_ptr<std::atomic<bool>> sessionFlag(jlong session) {
  */
 bool validPixels(int width, int height, jlong length, int64_t cap) {
     if (width <= 0 || height <= 0 || length < 0 || cap <= 0) return false;
-    if (width > kMaxDimension || height > kMaxDimension) return false;
+    if (width > MAX_DIMENSION || height > MAX_DIMENSION) return false;
     const int64_t count = static_cast<int64_t>(width) * static_cast<int64_t>(height);
     return count <= cap && count <= length;
 }
@@ -83,7 +83,7 @@ bool toPixels(
 ) {
     if (!array) return false;
     const jsize length = env->GetArrayLength(array);
-    if (!validPixels(width, height, static_cast<jlong>(length), kMaxPixels)) return false;
+    if (!validPixels(width, height, static_cast<jlong>(length), MAX_PIXELS)) return false;
     const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
     out.resize(count);
     env->GetIntArrayRegion(
@@ -197,7 +197,7 @@ JNIEXPORT jintArray JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_
         JNIEnv* env, jclass, jstring text) {
     try {
         std::string value;
-        if (!toUtf8Limited(env, text, kMaxTextChars, value)) return nullptr;
+        if (!toUtf8Limited(env, text, MAX_TEXT_CHARS, value)) return nullptr;
         int width = 0;
         int height = 0;
         int referenceHeight = 0;
@@ -243,24 +243,24 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_searchMulti(
 ) {
     try {
         std::string text;
-        if (!toUtf8Limited(env, templateText, kMaxTextChars, text)) {
-            return statusArray(env, pcp::script::VisionStatusCode::InvalidTemplate);
+        if (!toUtf8Limited(env, templateText, MAX_TEXT_CHARS, text)) {
+            return statusArray(env, pcp::script::VisionStatusCode::INVALID_TEMPLATE);
         }
         if (!std::isfinite(threshold) || threshold < 0.0 || threshold > 1.0 ||
-            budgetMillis < 0 || maxResults < 0 || maxResults > kMaxResultsLimit) {
-            return statusArray(env, pcp::script::VisionStatusCode::InvalidRoi);
+            budgetMillis < 0 || maxResults < 0 || maxResults > MAX_RESULTS_LIMIT) {
+            return statusArray(env, pcp::script::VisionStatusCode::INVALID_ROI);
         }
         std::vector<std::uint32_t> screenData;
         if (!toPixels(env, screenPixels, screenWidth, screenHeight, screenData)) {
-            return statusArray(env, pcp::script::VisionStatusCode::InvalidRoi);
+            return statusArray(env, pcp::script::VisionStatusCode::INVALID_ROI);
         }
         if (!candidateSizes) {
-            return statusArray(env, pcp::script::VisionStatusCode::InvalidRoi);
+            return statusArray(env, pcp::script::VisionStatusCode::INVALID_ROI);
         }
         const jsize sizeArrayLength = env->GetArrayLength(candidateSizes);
         if (sizeArrayLength <= 0 || (sizeArrayLength & 1) != 0 ||
-            sizeArrayLength / 2 > kMaxCandidateSizes) {
-            return statusArray(env, pcp::script::VisionStatusCode::InvalidRoi);
+            sizeArrayLength / 2 > MAX_CANDIDATE_SIZES) {
+            return statusArray(env, pcp::script::VisionStatusCode::INVALID_ROI);
         }
         std::vector<jint> rawSizes(static_cast<size_t>(sizeArrayLength));
         env->GetIntArrayRegion(
@@ -271,7 +271,7 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_searchMulti(
         );
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
-            return statusArray(env, pcp::script::VisionStatusCode::InvalidRoi);
+            return statusArray(env, pcp::script::VisionStatusCode::INVALID_ROI);
         }
         std::vector<std::pair<int, int>> sizes;
         sizes.reserve(static_cast<size_t>(sizeArrayLength / 2));
@@ -317,7 +317,7 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_searchMulti(
         return toJavaDoubles(env, values);
     } catch (...) {
         if (env->ExceptionCheck()) env->ExceptionClear();
-        return statusArray(env, pcp::script::VisionStatusCode::NativeError);
+        return statusArray(env, pcp::script::VisionStatusCode::NATIVE_ERROR);
     }
 }
 
@@ -326,10 +326,10 @@ Java_com_pcptoolkit_app_feature_script_ScriptVision_searchMulti(
  */
 JNIEXPORT jlong JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_createSession(
         JNIEnv*, jclass) {
-    const jlong id = gNextSession.fetch_add(1, std::memory_order_relaxed);
+    const jlong id = nextSession.fetch_add(1, std::memory_order_relaxed);
     auto flag = std::make_shared<std::atomic<bool>>(false);
-    std::lock_guard<std::mutex> lock(gSessionMutex);
-    gSessions.emplace(id, std::move(flag));
+    std::lock_guard<std::mutex> lock(sessionMutex);
+    sessions.emplace(id, std::move(flag));
     return id;
 }
 
@@ -348,8 +348,8 @@ JNIEXPORT void JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_cance
 JNIEXPORT void JNICALL Java_com_pcptoolkit_app_feature_script_ScriptVision_releaseSession(
         JNIEnv*, jclass, jlong session) {
     if (session == 0) return;
-    std::lock_guard<std::mutex> lock(gSessionMutex);
-    gSessions.erase(session);
+    std::lock_guard<std::mutex> lock(sessionMutex);
+    sessions.erase(session);
 }
 
 }  // extern "C"

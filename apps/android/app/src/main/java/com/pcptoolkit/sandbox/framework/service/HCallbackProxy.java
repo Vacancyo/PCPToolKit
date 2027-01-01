@@ -40,8 +40,8 @@ import com.pcptoolkit.sandbox.compat.android.BuildCompat;
 
 public class HCallbackProxy implements IInjectHook, Handler.Callback {
     public static final String TAG = "HCallbackStub";
-    private Handler.Callback mOtherCallback;
-    private AtomicBoolean mBeing = new AtomicBoolean(false);
+    private Handler.Callback otherCallback;
+    private AtomicBoolean being = new AtomicBoolean(false);
 
     private Handler.Callback getHCallback() {
         return MirrorHandler.get(getH()).mCallback();
@@ -54,9 +54,9 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
 
     @Override
     public void injectHook() {
-        mOtherCallback = getHCallback();
-        if (mOtherCallback != null && (mOtherCallback == this || mOtherCallback.getClass().getName().equals(this.getClass().getName()))) {
-            mOtherCallback = null;
+        otherCallback = getHCallback();
+        if (otherCallback != null && (otherCallback == this || otherCallback.getClass().getName().equals(this.getClass().getName()))) {
+            otherCallback = null;
         }
         MirrorHandler.get(getH())._set_mCallback(this);
     }
@@ -69,7 +69,7 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
 
     @Override
     public boolean handleMessage(@NonNull Message msg) {
-        if (!mBeing.getAndSet(true)) {
+        if (!being.getAndSet(true)) {
             try {
                 if (BuildCompat.isPie()) {
                     if (msg.what == MirrorActivityThreadH.get().EXECUTE_TRANSACTION()) {
@@ -89,12 +89,12 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
                 if (msg.what == MirrorActivityThreadH.get().CREATE_SERVICE()) {
                     return handleCreateService(msg.obj);
                 }
-                if (mOtherCallback != null) {
-                    return mOtherCallback.handleMessage(msg);
+                if (otherCallback != null) {
+                    return otherCallback.handleMessage(msg);
                 }
                 return false;
             } finally {
-                mBeing.set(false);
+                being.set(false);
             }
         }
         return false;
@@ -143,14 +143,20 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
             return false;
 
         ProxyActivityRecord stubRecord = ProxyActivityRecord.create(intent);
-        ActivityInfo activityInfo = stubRecord.mActivityInfo;
+        ActivityInfo activityInfo = stubRecord.activityInfo;
         if (activityInfo != null) {
             if (SandboxActivityThread.getAppConfig() == null) {
-                SandboxEngine.getSandboxActivityManager().restartProcess(activityInfo.packageName, activityInfo.processName, stubRecord.mUserId);
+                SandboxEngine.getSandboxActivityManager().restartProcess(activityInfo.packageName, activityInfo.processName, stubRecord.userId);
 
-                Intent launchIntentForPackage = SandboxEngine.getSandboxPackageManager().getLaunchIntentForPackage(activityInfo.packageName, stubRecord.mUserId);
+                if (SandboxActivityThread.getAppConfig() == null) {
+                    throw new IllegalStateException("Proxy process restart did not initialize the guest");
+                }
+                Intent launchIntentForPackage = SandboxEngine.getSandboxPackageManager().getLaunchIntentForPackage(activityInfo.packageName, stubRecord.userId);
+                if (launchIntentForPackage == null) {
+                    throw new IllegalStateException("Proxy restart has no valid launch activity");
+                }
                 intent.setExtrasClassLoader(this.getClass().getClassLoader());
-                ProxyActivityRecord.saveStub(intent, launchIntentForPackage, stubRecord.mActivityInfo, stubRecord.mActivityRecord, stubRecord.mUserId);
+                ProxyActivityRecord.saveStub(intent, launchIntentForPackage, stubRecord.activityInfo, stubRecord.activityRecord, stubRecord.userId);
                 if (BuildCompat.isPie()) {
                     LaunchActivityItemContext launchActivityItemContext = MirrorLaunchActivityItem.get(r);
                     launchActivityItemContext._set_mIntent(intent);
@@ -166,33 +172,36 @@ public class HCallbackProxy implements IInjectHook, Handler.Callback {
             if (!SandboxActivityThread.currentActivityThread().isInit()) {
                 SandboxActivityThread.currentActivityThread().bindApplication(activityInfo.packageName,
                         activityInfo.processName);
+                if (!SandboxActivityThread.currentActivityThread().isInit()) {
+                    throw new IllegalStateException("Guest application did not finish binding");
+                }
                 return true;
             }
 
             int taskId = MirrorIActivityManager.get(MirrorActivityManagerNative.get().getDefault()).getTaskForActivity(token, false);
-            SandboxEngine.getSandboxActivityManager().onActivityCreated(taskId, token, stubRecord.mActivityRecord);
+            SandboxEngine.getSandboxActivityManager().onActivityCreated(taskId, token, stubRecord.activityRecord);
 
             ClassLoader guestClassLoader = SandboxActivityThread.getApplication().getClassLoader();
             stubRecord.restoreTargetExtras(guestClassLoader);
             if(BuildCompat.isTiramisu()){
                 LaunchActivityItemContext launchActivityItemContext = MirrorLaunchActivityItem.get(r);
-                launchActivityItemContext._set_mIntent(stubRecord.mTarget);
+                launchActivityItemContext._set_mIntent(stubRecord.target);
                 launchActivityItemContext._set_mInfo(activityInfo);
             } else if (BuildCompat.isS()) {
                 Object record = MirrorActivityThread.get(SandboxEngine.mainThread()).getLaunchingActivity(token);
                 ActivityThreadActivityClientRecordContext clientRecordContext = MirrorActivityThreadActivityClientRecord.get(record);
-                clientRecordContext._set_intent(stubRecord.mTarget);
+                clientRecordContext._set_intent(stubRecord.target);
                 clientRecordContext._set_activityInfo(activityInfo);
                 clientRecordContext._set_packageInfo(SandboxActivityThread.currentActivityThread().getPackageInfo());
 
                 checkActivityClient();
             } else if (BuildCompat.isPie()) {
                 LaunchActivityItemContext launchActivityItemContext = MirrorLaunchActivityItem.get(r);
-                launchActivityItemContext._set_mIntent(stubRecord.mTarget);
+                launchActivityItemContext._set_mIntent(stubRecord.target);
                 launchActivityItemContext._set_mInfo(activityInfo);
             } else {
                 ActivityThreadActivityClientRecordContext clientRecordContext = MirrorActivityThreadActivityClientRecord.get(r);
-                clientRecordContext._set_intent(stubRecord.mTarget);
+                clientRecordContext._set_intent(stubRecord.target);
                 clientRecordContext._set_activityInfo(activityInfo);
             }
         }

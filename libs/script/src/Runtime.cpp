@@ -40,7 +40,7 @@ namespace {
  * @return 字符串内容。
  */
 std::string string(const Value& value, int line) {
-    if (value.kind() != Value::Kind::String) {
+    if (value.kind() != Value::Kind::STRING) {
         throw ScriptRuntimeError("Expected a string", line);
     }
     return value.string();
@@ -58,9 +58,9 @@ bool compareValues(const std::string& op, const Value& left, const Value& right,
 
 bool compareValues(const std::string& op, const Value& left, const Value& right, int line) {
     int comparison = 0;
-    if (left.kind() == Value::Kind::Number && right.kind() == Value::Kind::Number) {
+    if (left.kind() == Value::Kind::NUMBER && right.kind() == Value::Kind::NUMBER) {
         comparison = left.number() < right.number() ? -1 : (left.number() > right.number() ? 1 : 0);
-    } else if (left.kind() == Value::Kind::String && right.kind() == Value::Kind::String) {
+    } else if (left.kind() == Value::Kind::STRING && right.kind() == Value::Kind::STRING) {
         comparison = left.string().compare(right.string());
         comparison = comparison < 0 ? -1 : (comparison > 0 ? 1 : 0);
     } else {
@@ -80,19 +80,19 @@ bool compareValues(const std::string& op, const Value& left, const Value& right,
  * @return 包含返回 true。
  */
 bool containsValue(const Value& container, const Value& needle, int line) {
-    if (container.kind() == Value::Kind::Array) {
+    if (container.kind() == Value::Kind::ARRAY) {
         for (const Value& item : container.items()) {
             if (item == needle) return true;
         }
         return false;
     }
-    if (container.kind() == Value::Kind::String && needle.kind() == Value::Kind::String) {
+    if (container.kind() == Value::Kind::STRING && needle.kind() == Value::Kind::STRING) {
         return container.string().find(needle.string()) != std::string::npos;
     }
     throw ScriptRuntimeError("'in' expects an array or a string on the right", line);
 }
 
-const std::unordered_set<std::string> kBuiltIns{
+const std::unordered_set<std::string> BUILT_INS{
     "FOUND",
     "MATCH_COUNT",
     "MATCHES",
@@ -106,22 +106,22 @@ const std::unordered_set<std::string> kBuiltIns{
 };
 
 /** 脚本时长参数上限，避免转 int64 或 deadline 加法溢出。 */
-constexpr int64_t kMaxDurationMillis = std::numeric_limits<int32_t>::max();
+constexpr int64_t MAX_DURATION_MILLIS = std::numeric_limits<int32_t>::max();
 
 /**
  * @brief 判断状态是否为不可重试的永久错误。
  */
 bool isPermanentStatus(int status) {
     switch (static_cast<MatchStatus>(status)) {
-        case MatchStatus::InvalidTemplate:
-        case MatchStatus::DecodeFailed:
-        case MatchStatus::InvalidRoi:
-        case MatchStatus::TemplateTooLarge:
-        case MatchStatus::ServiceUnavailable:
-        case MatchStatus::SecureWindow:
-        case MatchStatus::NativeError:
+        case MatchStatus::INVALID_TEMPLATE:
+        case MatchStatus::DECODE_FAILED:
+        case MatchStatus::INVALID_ROI:
+        case MatchStatus::TEMPLATE_TOO_LARGE:
+        case MatchStatus::SERVICE_UNAVAILABLE:
+        case MatchStatus::SECURE_WINDOW:
+        case MatchStatus::NATIVE_ERROR:
             return true;
-        case MatchStatus::Cancelled:
+        case MatchStatus::CANCELLED:
             throw ScriptCancelled();
         default:
             return false;
@@ -130,7 +130,7 @@ bool isPermanentStatus(int status) {
 
 }  // namespace
 
-ScriptRuntime::ScriptRuntime(Host& host) : host_(host) {}
+ScriptRuntime::ScriptRuntime(Host& host) : runtimeHost(host) {}
 
 void ScriptRuntime::execute(const Program& program) {
     executeBlock(program.statements);
@@ -140,14 +140,14 @@ ScriptRuntime::Flow ScriptRuntime::executeBlock(const Block& statements) {
     for (const auto& statement : statements) {
         checkCancelled();
         const Flow flow = executeStatement(*statement);
-        if (flow != Flow::Normal) return flow;
+        if (flow != Flow::NORMAL) return flow;
     }
-    return Flow::Normal;
+    return Flow::NORMAL;
 }
 
 ScriptRuntime::Flow ScriptRuntime::executeStatement(const Statement& statement) {
     switch (statement.kind()) {
-        case StatementKind::Define: {
+        case StatementKind::DEFINE: {
             const auto& define = static_cast<const DefineStatement&>(statement);
             if (isBuiltIn(define.name)) {
                 throw ScriptRuntimeError(
@@ -155,10 +155,10 @@ ScriptRuntime::Flow ScriptRuntime::executeStatement(const Statement& statement) 
                     define.line
                 );
             }
-            variables_[define.name] = Value::image(define.name, define.text);
-            return Flow::Normal;
+            variables[define.name] = Value::image(define.name, define.text);
+            return Flow::NORMAL;
         }
-        case StatementKind::Let: {
+        case StatementKind::LET: {
             const auto& let = static_cast<const LetStatement&>(statement);
             if (isBuiltIn(let.name)) {
                 throw ScriptRuntimeError(
@@ -166,50 +166,50 @@ ScriptRuntime::Flow ScriptRuntime::executeStatement(const Statement& statement) 
                     let.line
                 );
             }
-            variables_[let.name] = evaluate(*let.expression);
-            return Flow::Normal;
+            variables[let.name] = evaluate(*let.expression);
+            return Flow::NORMAL;
         }
-        case StatementKind::Assign: {
+        case StatementKind::ASSIGN: {
             const auto& assign = static_cast<const AssignStatement&>(statement);
             assignValue(*assign.target, evaluate(*assign.value));
-            return Flow::Normal;
+            return Flow::NORMAL;
         }
-        case StatementKind::Speed: {
+        case StatementKind::SPEED: {
             const auto& speed = static_cast<const SpeedStatement&>(statement);
             const double value = number(evaluate(*speed.value), speed.value->line);
             if (!std::isfinite(value) || value < 0.0) {
                 throw ScriptRuntimeError("Speed must not be negative", speed.line);
             }
-            host_.setSpeed(value);
-            return Flow::Normal;
+            runtimeHost.setSpeed(value);
+            return Flow::NORMAL;
         }
-        case StatementKind::File: {
+        case StatementKind::FILE: {
             executeFile(static_cast<const FileStatement&>(statement));
-            return Flow::Normal;
+            return Flow::NORMAL;
         }
-        case StatementKind::Print: {
+        case StatementKind::PRINT: {
             const auto& print = static_cast<const PrintStatement&>(statement);
-            host_.log(displayText(evaluate(*print.expression)));
-            return Flow::Normal;
+            runtimeHost.log(displayText(evaluate(*print.expression)));
+            return Flow::NORMAL;
         }
-        case StatementKind::Wait: {
+        case StatementKind::WAIT: {
             const auto& wait = static_cast<const WaitStatement&>(statement);
             const double milliseconds = number(evaluate(*wait.milliseconds), wait.line);
-            host_.sleep(duration(milliseconds, wait.line, "wait"));
-            return Flow::Normal;
+            runtimeHost.sleep(duration(milliseconds, wait.line, "wait"));
+            return Flow::NORMAL;
         }
-        case StatementKind::Vision: {
+        case StatementKind::VISION: {
             executeVision(static_cast<const VisionStatement&>(statement));
-            return Flow::Normal;
+            return Flow::NORMAL;
         }
-        case StatementKind::Tap: {
+        case StatementKind::TAP: {
             const auto& tap = static_cast<const TapStatement&>(statement);
             const double x = unit(evaluate(*tap.x), tap.x->line);
             const double y = unit(evaluate(*tap.y), tap.y->line);
-            host_.tap(x, y);
-            return Flow::Normal;
+            runtimeHost.tap(x, y);
+            return Flow::NORMAL;
         }
-        case StatementKind::Swipe: {
+        case StatementKind::SWIPE: {
             const auto& swipe = static_cast<const SwipeStatement&>(statement);
             const double x1 = unit(evaluate(*swipe.x1), swipe.x1->line);
             const double y1 = unit(evaluate(*swipe.y1), swipe.y1->line);
@@ -220,10 +220,10 @@ ScriptRuntime::Flow ScriptRuntime::executeStatement(const Statement& statement) 
                 swipe.line,
                 "swipe"
             );
-            host_.swipe(x1, y1, x2, y2, durationMillis);
-            return Flow::Normal;
+            runtimeHost.swipe(x1, y1, x2, y2, durationMillis);
+            return Flow::NORMAL;
         }
-        case StatementKind::If: {
+        case StatementKind::IF: {
             const auto& ifStatement = static_cast<const IfStatement&>(statement);
             for (const auto& branch : ifStatement.branches) {
                 if (truthy(evaluate(*branch.condition))) {
@@ -231,31 +231,31 @@ ScriptRuntime::Flow ScriptRuntime::executeStatement(const Statement& statement) 
                 }
             }
             if (ifStatement.elseBody) return executeBlock(*ifStatement.elseBody);
-            return Flow::Normal;
+            return Flow::NORMAL;
         }
-        case StatementKind::For:
+        case StatementKind::FOR:
             return executeFor(static_cast<const ForStatement&>(statement));
-        case StatementKind::While:
+        case StatementKind::WHILE:
             return executeWhile(static_cast<const WhileStatement&>(statement));
-        case StatementKind::Break:
-            if (loopDepth_ == 0) {
+        case StatementKind::BREAK:
+            if (loopDepth == 0) {
                 throw ScriptRuntimeError("'break' outside a loop", statement.line);
             }
-            return Flow::Break;
-        case StatementKind::Continue:
-            if (loopDepth_ == 0) {
+            return Flow::BREAK;
+        case StatementKind::CONTINUE:
+            if (loopDepth == 0) {
                 throw ScriptRuntimeError("'continue' outside a loop", statement.line);
             }
-            return Flow::Continue;
-        case StatementKind::Stop:
-            return Flow::Stop;
+            return Flow::CONTINUE;
+        case StatementKind::STOP:
+            return Flow::STOP;
     }
-    return Flow::Normal;
+    return Flow::NORMAL;
 }
 
 void ScriptRuntime::executeVision(const VisionStatement& statement) {
     const Value image = evaluate(*statement.image);
-    if (image.kind() != Value::Kind::Image) {
+    if (image.kind() != Value::Kind::IMAGE) {
         throw ScriptRuntimeError("Expected an image object", statement.image->line);
     }
 
@@ -272,7 +272,7 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
     }
 
     NormalizedRect rect;
-    if (statement.mode == VisionRegionMode::Rect) {
+    if (statement.mode == VisionRegionMode::RECT) {
         if (values[2] <= 0.0 || values[3] <= 0.0) {
             throw ScriptRuntimeError(
                 "Rectangle width and height must be positive",
@@ -289,10 +289,10 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
         }
         rect = {values[0], values[1], values[2], values[3]};
     }
-    constexpr double kBoundaryEpsilon = 1e-9;
-    if (rect.right > 1.0 + kBoundaryEpsilon ||
-        rect.bottom > 1.0 + kBoundaryEpsilon) {
-        if (statement.mode == VisionRegionMode::Rect) {
+    constexpr double BOUNDARY_EPSILON = 1e-9;
+    if (rect.right > 1.0 + BOUNDARY_EPSILON ||
+        rect.bottom > 1.0 + BOUNDARY_EPSILON) {
+        if (statement.mode == VisionRegionMode::RECT) {
             throw ScriptRuntimeError(
                 "Rectangle extends outside the screen; rect uses x y width height. "
                 "Use coord for x y right bottom.",
@@ -307,10 +307,10 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
     rect.right = std::min(rect.right, 1.0);
     rect.bottom = std::min(rect.bottom, 1.0);
 
-    constexpr double kDefaultThreshold = 0.82;
+    constexpr double DEFAULT_THRESHOLD = 0.82;
     const double threshold = statement.threshold
         ? number(evaluate(*statement.threshold), statement.threshold->line)
-        : kDefaultThreshold;
+        : DEFAULT_THRESHOLD;
     if (!std::isfinite(threshold) || threshold < 0.0 || threshold > 1.0) {
         throw ScriptRuntimeError(
             "Match threshold must be between 0 and 1",
@@ -318,15 +318,15 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
         );
     }
 
-    const int64_t requestId = ++visionRequestId_;
+    const int64_t requestId = ++visionRequestId;
     if (statement.findAll) {
         if (!statement.timeout) {
-            auto results = host_.matchAll(
+            auto results = runtimeHost.matchAll(
                 image.templateText(),
                 statement.color,
                 rect,
                 threshold,
-                kSingleAttemptBudgetMillis,
+                SINGLE_ATTEMPT_BUDGET_MILLIS,
                 requestId
             );
             checkCancelled();
@@ -339,12 +339,12 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
             "match_all timeout"
         );
         if (timeout <= 0) {
-            auto results = host_.matchAll(
+            auto results = runtimeHost.matchAll(
                 image.templateText(),
                 statement.color,
                 rect,
                 threshold,
-                kSingleAttemptBudgetMillis,
+                SINGLE_ATTEMPT_BUDGET_MILLIS,
                 requestId
             );
             checkCancelled();
@@ -364,12 +364,12 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
 
     MatchResult result;
     if (!statement.timeout) {
-        result = host_.match(
+        result = runtimeHost.match(
             image.templateText(),
             statement.color,
             rect,
             threshold,
-            kSingleAttemptBudgetMillis,
+            SINGLE_ATTEMPT_BUDGET_MILLIS,
             requestId
         );
         checkCancelled();
@@ -380,12 +380,12 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
             "match timeout"
         );
         if (timeout <= 0) {
-            result = host_.match(
+            result = runtimeHost.match(
                 image.templateText(),
                 statement.color,
                 rect,
                 threshold,
-                kSingleAttemptBudgetMillis,
+                SINGLE_ATTEMPT_BUDGET_MILLIS,
                 requestId
             );
             checkCancelled();
@@ -400,7 +400,7 @@ void ScriptRuntime::executeVision(const VisionStatement& statement) {
             );
         }
     }
-    if (result.status == static_cast<int>(MatchStatus::Cancelled)) throw ScriptCancelled();
+    if (result.status == static_cast<int>(MatchStatus::CANCELLED)) throw ScriptCancelled();
     applyMatch(result);
 }
 
@@ -415,7 +415,7 @@ std::vector<MatchResult> ScriptRuntime::matchAllWithTimeout(
     return pollUntil(
         timeout,
         [&](int64_t budget) {
-            return host_.matchAll(templateText, color, rect, threshold, budget, requestId);
+            return runtimeHost.matchAll(templateText, color, rect, threshold, budget, requestId);
         },
         [](const std::vector<MatchResult>& results) { return !results.empty(); },
         [](const std::vector<MatchResult>&) { return false; }
@@ -433,7 +433,7 @@ MatchResult ScriptRuntime::matchWithTimeout(
     return pollUntil(
         timeout,
         [&](int64_t budget) {
-            return host_.match(templateText, color, rect, threshold, budget, requestId);
+            return runtimeHost.match(templateText, color, rect, threshold, budget, requestId);
         },
         [](const MatchResult& result) { return result.found; },
         [](const MatchResult& result) { return isPermanentStatus(result.status); }
@@ -449,21 +449,21 @@ void ScriptRuntime::applyMatch(const MatchResult& result) {
 }
 
 void ScriptRuntime::applyMatches(std::vector<MatchResult> matches) {
-    matches_ = std::move(matches);
-    const MatchResult result = matches_.empty() ? MatchResult{} : matches_.front();
-    found_ = result.found;
+    matchResults = std::move(matches);
+    const MatchResult result = matchResults.empty() ? MatchResult{} : matchResults.front();
+    matchFound = result.found;
     if (result.found) {
-        matchLeft_ = result.left;
-        matchTop_ = result.top;
-        matchWidth_ = result.width;
-        matchHeight_ = result.height;
-        matchScore_ = result.score;
+        matchLeft = result.left;
+        matchTop = result.top;
+        matchWidth = result.width;
+        matchHeight = result.height;
+        matchScore = result.score;
     } else {
-        matchLeft_ = 0.0;
-        matchTop_ = 0.0;
-        matchWidth_ = 0.0;
-        matchHeight_ = 0.0;
-        matchScore_ = 0.0;
+        matchLeft = 0.0;
+        matchTop = 0.0;
+        matchWidth = 0.0;
+        matchHeight = 0.0;
+        matchScore = 0.0;
     }
 }
 
@@ -475,83 +475,83 @@ ScriptRuntime::Flow ScriptRuntime::executeFor(const ForStatement& statement) {
         );
     }
     const Value iterable = evaluate(*statement.iterable);
-    if (iterable.kind() != Value::Kind::Array) {
+    if (iterable.kind() != Value::Kind::ARRAY) {
         throw ScriptRuntimeError("'for' expects an array", statement.iterable->line);
     }
 
-    ++loopDepth_;
+    ++loopDepth;
     try {
         for (const Value& item : iterable.items()) {
             checkCancelled();
-            variables_[statement.variable] = item;
+            variables[statement.variable] = item;
             const Flow flow = executeBlock(statement.body);
-            if (flow == Flow::Break) break;
-            if (flow == Flow::Stop) {
-                --loopDepth_;
-                return Flow::Stop;
+            if (flow == Flow::BREAK) break;
+            if (flow == Flow::STOP) {
+                --loopDepth;
+                return Flow::STOP;
             }
         }
     } catch (...) {
-        --loopDepth_;
+        --loopDepth;
         throw;
     }
-    --loopDepth_;
-    return Flow::Normal;
+    --loopDepth;
+    return Flow::NORMAL;
 }
 
 ScriptRuntime::Flow ScriptRuntime::executeWhile(const WhileStatement& statement) {
-    ++loopDepth_;
+    ++loopDepth;
     try {
         while (truthy(evaluate(*statement.condition))) {
             checkCancelled();
             const Flow flow = executeBlock(statement.body);
-            if (flow == Flow::Break) break;
-            if (flow == Flow::Stop) {
-                --loopDepth_;
-                return Flow::Stop;
+            if (flow == Flow::BREAK) break;
+            if (flow == Flow::STOP) {
+                --loopDepth;
+                return Flow::STOP;
             }
         }
     } catch (...) {
-        --loopDepth_;
+        --loopDepth;
         throw;
     }
-    --loopDepth_;
-    return Flow::Normal;
+    --loopDepth;
+    return Flow::NORMAL;
 }
 
 Value ScriptRuntime::evaluate(const Expr& expression) {
     switch (expression.kind()) {
-        case ExprKind::Literal:
+        case ExprKind::LITERAL:
             return static_cast<const LiteralExpr&>(expression).value;
-        case ExprKind::Variable:
+        case ExprKind::VARIABLE:
             return readVariable(static_cast<const VariableExpr&>(expression));
-        case ExprKind::Chain:
+        case ExprKind::CHAIN:
             return evaluateChain(static_cast<const ChainExpr&>(expression));
-        case ExprKind::Call:
+        case ExprKind::CALL:
             return evaluateCall(static_cast<const CallExpr&>(expression));
-        case ExprKind::Image: {
+        case ExprKind::IMAGE: {
             const auto& image = static_cast<const ImageExpr&>(expression);
-            const auto it = variables_.find(image.name);
-            if (it == variables_.end() || it->second.kind() != Value::Kind::Image) {
+            const auto it = variables.find(image.name);
+            if (it == variables.end() || it->second.kind() != Value::Kind::IMAGE) {
                 throw ScriptRuntimeError("Undefined image object: &" + image.name, image.line);
             }
             return it->second;
         }
-        case ExprKind::Array: {
+        case ExprKind::ARRAY: {
             const auto& array = static_cast<const ArrayExpr&>(expression);
             std::vector<Value> items;
             items.reserve(array.items.size());
             for (const auto& item : array.items) items.push_back(evaluate(*item));
             return Value::array(std::move(items));
         }
-        case ExprKind::Unary:
+        case ExprKind::UNARY:
             return evaluateUnary(static_cast<const UnaryExpr&>(expression));
-        case ExprKind::Binary:
+        case ExprKind::BINARY:
             return evaluateBinary(static_cast<const BinaryExpr&>(expression));
-        case ExprKind::Index: {
+        case ExprKind::INDEX: {
             const auto& index = static_cast<const IndexExpr&>(expression);
             const Value target = evaluate(*index.target);
-            if (target.kind() != Value::Kind::Array) {
+            if (target.kind() != Value::Kind::ARRAY) {
                 throw ScriptRuntimeError("Index target must be an array", index.line);
             }
             const long long position = static_cast<long long>(
@@ -569,22 +569,22 @@ Value ScriptRuntime::evaluate(const Expr& expression) {
 
 Value ScriptRuntime::readVariable(const VariableExpr& expression) {
     if (auto builtin = builtIn(expression.name)) return *builtin;
-    const auto it = variables_.find(expression.name);
-    if (it == variables_.end()) {
+    const auto it = variables.find(expression.name);
+    if (it == variables.end()) {
         throw ScriptRuntimeError("Unknown variable $" + expression.name, expression.line);
     }
     return it->second;
 }
 
 std::optional<Value> ScriptRuntime::builtIn(const std::string& name) const {
-    if (name == "FOUND") return Value::boolean(found_);
+    if (name == "FOUND") return Value::boolean(matchFound);
     if (name == "MATCH_COUNT") {
-        return Value::number(static_cast<double>(matches_.size()));
+        return Value::number(static_cast<double>(matchResults.size()));
     }
     if (name == "MATCHES") {
         std::vector<Value> values;
-        values.reserve(matches_.size());
-        for (const auto& match : matches_) {
+        values.reserve(matchResults.size());
+        for (const auto& match : matchResults) {
             values.push_back(Value::array({
                 Value::number(match.left),
                 Value::number(match.top),
@@ -595,18 +595,18 @@ std::optional<Value> ScriptRuntime::builtIn(const std::string& name) const {
         }
         return Value::array(std::move(values));
     }
-    if (name == "MATCH_X") return Value::number(matchLeft_);
-    if (name == "MATCH_Y") return Value::number(matchTop_);
-    if (name == "MATCH_CX") return Value::number(matchLeft_ + matchWidth_ / 2.0);
-    if (name == "MATCH_CY") return Value::number(matchTop_ + matchHeight_ / 2.0);
-    if (name == "MATCH_W") return Value::number(matchWidth_);
-    if (name == "MATCH_H") return Value::number(matchHeight_);
-    if (name == "MATCH_SCORE") return Value::number(matchScore_);
+    if (name == "MATCH_X") return Value::number(matchLeft);
+    if (name == "MATCH_Y") return Value::number(matchTop);
+    if (name == "MATCH_CX") return Value::number(matchLeft + matchWidth / 2.0);
+    if (name == "MATCH_CY") return Value::number(matchTop + matchHeight / 2.0);
+    if (name == "MATCH_W") return Value::number(matchWidth);
+    if (name == "MATCH_H") return Value::number(matchHeight);
+    if (name == "MATCH_SCORE") return Value::number(matchScore);
     return std::nullopt;
 }
 
 bool ScriptRuntime::isBuiltIn(const std::string& name) const {
-    return kBuiltIns.count(name) != 0;
+    return BUILT_INS.count(name) != 0;
 }
 
 Value ScriptRuntime::evaluateUnary(const UnaryExpr& expression) {
@@ -621,9 +621,9 @@ std::string ScriptRuntime::sandboxPath(const std::string& path, int line) const 
     if (path.empty() || path.front() != '/') {
         throw ScriptRuntimeError("Path must start with '/'", line);
     }
-    static const char* kRoots[] = {"/data/app", "/data/user/0", "/storage/emulated/0"};
+    static const char* ROOTS[] = {"/data/app", "/data/user/0", "/storage/emulated/0"};
     bool allowed = false;
-    for (const char* root : kRoots) {
+    for (const char* root : ROOTS) {
         const size_t length = std::string(root).size();
         if (path.compare(0, length, root) != 0) continue;
         if (path.size() == length || path[length] == '/') {
@@ -657,25 +657,25 @@ void ScriptRuntime::executeFile(const FileStatement& statement) {
         statement.path->line
     );
     switch (statement.action) {
-        case FileAction::CreateFile: {
+        case FileAction::CREATE_FILE: {
             const std::string text = string(evaluate(*statement.text), statement.text->line);
-            host_.writeTextFile(path, text);
+            runtimeHost.writeTextFile(path, text);
             return;
         }
-        case FileAction::CreateFolder:
-            host_.makeFolder(path);
+        case FileAction::CREATE_FOLDER:
+            runtimeHost.makeFolder(path);
             return;
-        case FileAction::DeleteFile:
-            host_.removePath(path, false);
+        case FileAction::DELETE_FILE:
+            runtimeHost.removePath(path, false);
             return;
-        case FileAction::DeleteFolder:
-            host_.removePath(path, true);
+        case FileAction::DELETE_FOLDER:
+            runtimeHost.removePath(path, true);
             return;
     }
 }
 
 void ScriptRuntime::assignValue(const Expr& target, const Value& value) {
-    if (target.kind() == ExprKind::Variable) {
+    if (target.kind() == ExprKind::VARIABLE) {
         const auto& variable = static_cast<const VariableExpr&>(target);
         if (isBuiltIn(variable.name)) {
             throw ScriptRuntimeError(
@@ -683,15 +683,15 @@ void ScriptRuntime::assignValue(const Expr& target, const Value& value) {
                 variable.line
             );
         }
-        if (variables_.find(variable.name) == variables_.end()) {
+        if (variables.find(variable.name) == variables.end()) {
             throw ScriptRuntimeError("Undefined variable $" + variable.name, variable.line);
         }
-        variables_[variable.name] = value;
+        variables[variable.name] = value;
         return;
     }
-    if (target.kind() == ExprKind::Index) {
+    if (target.kind() == ExprKind::INDEX) {
         const auto& index = static_cast<const IndexExpr&>(target);
-        if (index.target->kind() != ExprKind::Variable) {
+        if (index.target->kind() != ExprKind::VARIABLE) {
             throw ScriptRuntimeError("Only $var[index] can be assigned", index.line);
         }
         const auto& variable = static_cast<const VariableExpr&>(*index.target);
@@ -701,8 +701,8 @@ void ScriptRuntime::assignValue(const Expr& target, const Value& value) {
                 variable.line
             );
         }
-        const auto found = variables_.find(variable.name);
-        if (found == variables_.end() || found->second.kind() != Value::Kind::Array) {
+        const auto found = variables.find(variable.name);
+        if (found == variables.end() || found->second.kind() != Value::Kind::ARRAY) {
             throw ScriptRuntimeError("$" + variable.name + " is not an array", variable.line);
         }
         const int position = static_cast<int>(number(evaluate(*index.index), index.index->line));
@@ -711,7 +711,7 @@ void ScriptRuntime::assignValue(const Expr& target, const Value& value) {
             throw ScriptRuntimeError("Array index out of range", index.index->line);
         }
         items[static_cast<size_t>(position)] = value;
-        variables_[variable.name] = Value::array(std::move(items));
+        variables[variable.name] = Value::array(std::move(items));
         return;
     }
     throw ScriptRuntimeError("Invalid assignment target", target.line);
@@ -738,8 +738,8 @@ Value ScriptRuntime::evaluateCall(const CallExpr& expression) {
             throw ScriptRuntimeError("len expects exactly 1 argument", expression.line);
         }
         const Value value = evaluate(*expression.args[0]);
-        if (value.kind() == Value::Kind::Array) return Value::number(value.items().size());
-        if (value.kind() == Value::Kind::String) return Value::number(value.string().size());
+        if (value.kind() == Value::Kind::ARRAY) return Value::number(value.items().size());
+        if (value.kind() == Value::Kind::STRING) return Value::number(value.string().size());
         throw ScriptRuntimeError("len expects an array or a string", expression.line);
     }
     if (expression.name == "range") {
@@ -762,16 +762,16 @@ Value ScriptRuntime::evaluateCall(const CallExpr& expression) {
             if (values.size() == 3) step = values[2];
         }
         if (step == 0.0) throw ScriptRuntimeError("range step cannot be zero", expression.line);
-        constexpr size_t kLimit = 1'000'000;
+        constexpr size_t LIMIT = 1'000'000;
         std::vector<Value> items;
         if (step > 0.0) {
             for (double value = start; value < end; value += step) {
-                if (items.size() >= kLimit) break;
+                if (items.size() >= LIMIT) break;
                 items.push_back(Value::number(value));
             }
         } else {
             for (double value = start; value > end; value += step) {
-                if (items.size() >= kLimit) break;
+                if (items.size() >= LIMIT) break;
                 items.push_back(Value::number(value));
             }
         }
@@ -793,13 +793,13 @@ Value ScriptRuntime::evaluateBinary(const BinaryExpr& expression) {
     const Value left = evaluate(*expression.left);
     const Value right = evaluate(*expression.right);
     if (expression.op == "+") {
-        if (left.kind() == Value::Kind::String || right.kind() == Value::Kind::String) {
+        if (left.kind() == Value::Kind::STRING || right.kind() == Value::Kind::STRING) {
             return Value::string(displayText(left) + displayText(right));
         }
-        if (left.kind() == Value::Kind::Number && right.kind() == Value::Kind::Number) {
+        if (left.kind() == Value::Kind::NUMBER && right.kind() == Value::Kind::NUMBER) {
             return Value::number(left.number() + right.number());
         }
-        if (left.kind() == Value::Kind::Array && right.kind() == Value::Kind::Array) {
+        if (left.kind() == Value::Kind::ARRAY && right.kind() == Value::Kind::ARRAY) {
             std::vector<Value> items = left.items();
             items.insert(items.end(), right.items().begin(), right.items().end());
             return Value::array(std::move(items));
@@ -827,7 +827,7 @@ Value ScriptRuntime::evaluateBinary(const BinaryExpr& expression) {
 }
 
 double ScriptRuntime::number(const Value& value, int line) const {
-    if (value.kind() != Value::Kind::Number) throw ScriptRuntimeError("Expected a number", line);
+    if (value.kind() != Value::Kind::NUMBER) throw ScriptRuntimeError("Expected a number", line);
     return value.number();
 }
 
@@ -841,14 +841,14 @@ double ScriptRuntime::unit(const Value& value, int line) const {
 
 int64_t ScriptRuntime::duration(double value, int line, std::string_view label) const {
     if (!std::isfinite(value) || value < 0.0 ||
-        value > static_cast<double>(kMaxDurationMillis)) {
+        value > static_cast<double>(MAX_DURATION_MILLIS)) {
         throw ScriptRuntimeError(std::string(label) + " must be a non-negative duration", line);
     }
     return static_cast<int64_t>(value);
 }
 
 void ScriptRuntime::checkCancelled() const {
-    if (host_.cancelled()) throw ScriptCancelled();
+    if (runtimeHost.cancelled()) throw ScriptCancelled();
 }
 
 }  // namespace pcp::script

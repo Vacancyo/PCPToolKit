@@ -14,26 +14,26 @@ import com.pcptoolkit.sandbox.reflection.utils.ClassUtils;
 public class ReflectionProxy {
 
     private static final ClassName REFLECTION = ClassName.get("com.pcptoolkit.sandbox.reflection", "SandboxReflection");
-    private final ReflectionInfo mReflection;
+    private final ReflectionInfo reflection;
 
-    private final ClassName mContextInterface;
-    private final ClassName mStaticInterface;
-    private final String mPackageName;
+    private final ClassName contextInterface;
+    private final ClassName staticInterface;
+    private final String packageName;
 
     public ReflectionProxy(String packageName, ReflectionInfo reflection) {
-        mReflection = reflection;
-        mPackageName = packageName;
-        String finalClass = mReflection.getClassName()
+        this.reflection = reflection;
+        this.packageName = packageName;
+        String finalClass = reflection.getClassName()
                 .replace(packageName + ".", "")
                 .replace(".", "");
 
-        mContextInterface = ClassName.get(ClassUtils.getPackage(finalClass), ClassUtils.getName(finalClass + "Context"));
-        mStaticInterface = ClassName.get(ClassUtils.getPackage(finalClass), ClassUtils.getName(finalClass + "Static"));
+        contextInterface = ClassName.get(ClassUtils.getPackage(finalClass), ClassUtils.getName(finalClass + "Context"));
+        staticInterface = ClassName.get(ClassUtils.getPackage(finalClass), ClassUtils.getName(finalClass + "Static"));
     }
 
     public JavaFile generateJavaCode() {
-        String finalClass = "Mirror" + mReflection.getClassName()
-                .replace(mPackageName + ".", "")
+        String finalClass = "Mirror" + reflection.getClassName()
+                .replace(packageName + ".", "")
                 .replace(".", "");
 
         
@@ -45,17 +45,17 @@ public class ReflectionProxy {
                 .addMethod(generaCallerMethod(false))
                 .addMethod(generaIsLoadMethod())
                 .build();
-        return JavaFile.builder(mPackageName, reflection).build();
+        return JavaFile.builder(packageName, reflection).build();
     }
 
     private MethodSpec generaNotCallerMethod(boolean withException) {
         MethodSpec.Builder builder = MethodSpec.methodBuilder("get" + (withException ? "WithException" : ""))
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(mStaticInterface);
+                .returns(staticInterface);
         String statement = "return $T.create($T.class, null, $L)";
         builder.addStatement(statement,
                 REFLECTION,
-                mStaticInterface,
+                staticInterface,
                 withException
         );
         return builder.build();
@@ -65,12 +65,12 @@ public class ReflectionProxy {
         MethodSpec.Builder builder = MethodSpec.methodBuilder("get" + (withException ? "WithException" : ""))
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                 .addParameter(ClassName.get("java.lang", "Object"), "caller", Modifier.FINAL)
-                .returns(mContextInterface);
+                .returns(contextInterface);
 
         String statement = "return $T.create($T.class, caller, $L)";
         builder.addStatement(statement,
                 REFLECTION,
-                mContextInterface,
+                contextInterface,
                 withException
         );
         return builder.build();
@@ -83,7 +83,7 @@ public class ReflectionProxy {
 
         String statement = "return com.pcptoolkit.sandbox.reflection.utils.ClassUtil.classReady($T.class)";
         builder.addStatement(statement,
-                mContextInterface
+                contextInterface
         );
         return builder.build();
     }

@@ -151,9 +151,6 @@ class ScalePreferenceCache(private val maxEntries: Int = 128) {
     fun get(key: ScaleCacheKey): Double? = map[key]?.scale
 
     @Synchronized
-    fun preference(key: ScaleCacheKey): ScalePreference? = map[key]
-
-    @Synchronized
     fun store(key: ScaleCacheKey, scale: Double) {
         if (!scale.isFinite() || scale <= 0.0) return
         map.remove(key)

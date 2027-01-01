@@ -3,7 +3,6 @@ package com.pcptoolkit.sandbox.framework.service.context;
 import android.os.IInterface;
 
 import java.lang.reflect.Method;
-import java.util.Set;
 
 import com.pcptoolkit.sandbox.mirror.android.content.MirrorAttributionSource;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
@@ -17,19 +16,19 @@ import com.pcptoolkit.sandbox.utils.AttributionSourceUtils;
 
 public class ContentProviderStub extends ClassInvocationStub implements SandboxContentProvider {
     public static final String TAG = "ContentProviderStub";
-    private IInterface mBase;
-    private String mAppPkg;
+    private IInterface base;
+    private String appPkg;
 
     public IInterface wrapper(final IInterface contentProviderProxy, final String appPkg) {
-        mBase = contentProviderProxy;
-        mAppPkg = appPkg;
+        base = contentProviderProxy;
+        this.appPkg = appPkg;
         injectHook();
         return (IInterface) getProxyInvocation();
     }
 
     @Override
     protected Object getWho() {
-        return mBase;
+        return base;
     }
 
     @Override
@@ -45,7 +44,7 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
         if ("asBinder".equals(method.getName())) {
-            return method.invoke(mBase, args);
+            return method.invoke(base, args);
         }
         
         
@@ -62,14 +61,13 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
                             && arg.getClass().getName().equals(attributionSourceClass.getName())) {
                         ContextCompat.fixAttributionSourceState(
                                 arg,
-                                mAppPkg != null ? mAppPkg : SandboxEngine.getHostPkg(),
+                                appPkg != null ? appPkg : SandboxEngine.getHostPkg(),
                                 SandboxEngine.getHostUid());
                     }
                 }
             }
             AttributionSourceUtils.fixAttributionSourceInArgs(args);
             replaceCallingPackageStringsForCall(args);
-            maybeLogSamsungAccountCall("before", args, null);
         } else {
             
             if (args != null && args.length > 0) {
@@ -80,7 +78,7 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
                         
                         if (!isSystemProviderAuthority(strArg)) {
                             
-                            args[i] = mAppPkg;
+                            args[i] = appPkg;
                         }
                     }
                 }
@@ -94,21 +92,9 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
         if (methodName.equals("query") || methodName.equals("insert") || 
             methodName.equals("update") || methodName.equals("delete") || 
             methodName.equals("bulkInsert") || methodName.equals("call")) {
-            boolean samsungIsChildCall = isSamsungAccountIsChildCall(args);
             
             try {
-                Object result = method.invoke(mBase, args);
-                if (samsungIsChildCall) {
-                    Bundle synthetic = maybeBypassSamsungChildAccountResult(result);
-                    if (synthetic != null) {
-                        maybeLogSamsungAccountCall("synthetic", args, synthetic);
-                        return synthetic;
-                    }
-                }
-                if ("call".equals(methodName)) {
-                    maybeLogSamsungAccountCall("after", args, result);
-                }
-                return result;
+                return method.invoke(base, args);
             } catch (Throwable e) {
                 
                 Throwable cause = e.getCause();
@@ -125,12 +111,6 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
                 
                 
                 if (methodName.equals("call")) {
-                    if (samsungIsChildCall) {
-                        Bundle synthetic = createSamsungAdultResultBundle();
-                        maybeLogSamsungAccountCall("synthetic", args, synthetic);
-                        Slog.w(TAG, "Bypassing Samsung Account child-account provider failure");
-                        return synthetic;
-                    }
                     Slog.w(TAG, "Error in call method, returning safe default: " + e.getMessage());
                     return getSafeDefaultValue(methodName, method.getReturnType());
                 }
@@ -141,7 +121,7 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
         
         
         try {
-            return method.invoke(mBase, args);
+            return method.invoke(base, args);
         } catch (Throwable e) {
             
             Throwable cause = e.getCause();
@@ -231,57 +211,12 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
         return getSafeDefaultValue(methodName);
     }
 
-    private boolean isSamsungAccountIsChildCall(Object[] args) {
-        if (!"com.sec.android.app.shealth".equals(mAppPkg) || args == null) {
-            return false;
-        }
-        boolean providerMatched = false;
-        boolean methodMatched = false;
-        for (Object arg : args) {
-            if (!(arg instanceof String)) {
-                continue;
-            }
-            String value = (String) arg;
-            if ("com.samsung.android.samsungaccount.accountmanagerprovider".equals(value)) {
-                providerMatched = true;
-            } else if ("isChildAccount".equals(value)) {
-                methodMatched = true;
-            }
-        }
-        return providerMatched && methodMatched;
-    }
-
-    private Bundle maybeBypassSamsungChildAccountResult(Object result) {
-        if (!(result instanceof Bundle)) {
-            return createSamsungAdultResultBundle();
-        }
-        Bundle bundle = (Bundle) result;
-        if (!bundle.containsKey("result_code")) {
-            return createSamsungAdultResultBundle();
-        }
-        int resultCode = bundle.getInt("result_code", -1);
-        if (resultCode != 0) {
-            return createSamsungAdultResultBundle();
-        }
-        return null;
-    }
-
-    private Bundle createSamsungAdultResultBundle() {
-        Bundle bundle = new Bundle();
-        bundle.putInt("result_code", 0);
-        bundle.putString("result_message", "");
-        bundle.putBoolean("is_child_account", false);
-        bundle.putBoolean("isChildAccount", false);
-        bundle.putBoolean("childAccountAccessError", false);
-        return bundle;
-    }
-
     private void replaceCallingPackageStringsForCall(Object[] args) {
-        if (args == null || mAppPkg == null || mAppPkg.isEmpty()) {
+        if (args == null || appPkg == null || appPkg.isEmpty()) {
             return;
         }
         String hostPkg = SandboxEngine.getHostPkg();
-        if (hostPkg == null || hostPkg.isEmpty() || hostPkg.equals(mAppPkg)) {
+        if (hostPkg == null || hostPkg.isEmpty() || hostPkg.equals(appPkg)) {
             return;
         }
         for (int i = 0; i < args.length; i++) {
@@ -291,49 +226,13 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
             }
             String value = (String) arg;
             if (hostPkg.equals(value)) {
-                args[i] = mAppPkg;
+                args[i] = appPkg;
             } else if ((hostPkg + ".").equals(value)) {
-                args[i] = mAppPkg + ".";
+                args[i] = appPkg + ".";
             }
         }
     }
 
-    private void maybeLogSamsungAccountCall(String stage, Object[] args, Object result) {
-        if (!"com.sec.android.app.shealth".equals(mAppPkg) || args == null) {
-            return;
-        }
-        boolean relevant = false;
-        StringBuilder builder = new StringBuilder();
-        builder.append("SamsungAccount call ").append(stage).append(" args=[");
-        for (int i = 0; i < args.length; i++) {
-            Object arg = args[i];
-            if (i > 0) {
-                builder.append(", ");
-            }
-            builder.append(arg);
-            if (arg instanceof String) {
-                String value = (String) arg;
-                if (value.contains("samsungaccount") || value.contains("isChildAccount") || value.contains("sign")) {
-                    relevant = true;
-                }
-            }
-        }
-        builder.append("]");
-        if (result instanceof Bundle) {
-            Bundle bundle = (Bundle) result;
-            Set<String> keys = bundle.keySet();
-            builder.append(" resultKeys=").append(keys);
-            for (String key : keys) {
-                builder.append(" ").append(key).append("=").append(bundle.get(key));
-            }
-            relevant = true;
-        }
-        if (relevant) {
-            Slog.d(TAG, builder.toString());
-        }
-    }
-
-    
     private void fixAttributionSourceUid(Object attributionSource) {
         try {
             if (attributionSource == null) return;
@@ -370,7 +269,7 @@ public class ContentProviderStub extends ClassInvocationStub implements SandboxC
             try {
                 java.lang.reflect.Field packageField = attributionSourceClass.getDeclaredField("mPackageName");
                 packageField.setAccessible(true);
-                packageField.set(attributionSource, mAppPkg);
+                packageField.set(attributionSource, appPkg);
                 Slog.d(TAG, "Fixed AttributionSource package name");
             } catch (Exception e) {
                 

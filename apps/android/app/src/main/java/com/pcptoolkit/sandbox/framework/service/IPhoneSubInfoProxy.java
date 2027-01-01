@@ -128,7 +128,7 @@ public class IPhoneSubInfoProxy extends ClassInvocationStub {
 
 
     @ProxyMethod("getLine1NumberForSubscriber")
-    public static class getLine1NumberForSubscriber extends MethodHook {
+    public static class GetLine1NumberForSubscriber extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return null;

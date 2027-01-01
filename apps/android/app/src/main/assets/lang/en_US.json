@@ -213,6 +213,7 @@
   "sandbox.package_mismatch": "The selected APK does not match the current package.",
   "sandbox.unsupported_package": "Does not support importing this package.",
   "sandbox.uninstall": "Uninstall",
+    "sandbox.uninstall_failed": "Uninstall failed, please try again",
   "sandbox.uninstall_title": "Uninstall from sandbox",
   "sandbox.uninstall_message": "The app's sandbox data will also be deleted.",
   "sandbox.install_success": "Imported into sandbox",

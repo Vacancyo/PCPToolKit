@@ -1,10 +1,8 @@
 package com.pcptoolkit.sandbox.media;
 
 import android.content.ContentValues;
-import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
-import android.database.SQLException;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
@@ -15,9 +13,7 @@ import android.text.TextUtils;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -35,30 +31,20 @@ public final class SandboxMediaStore {
     private static final int DATABASE_VERSION = 1;
 
     private static final Object DB_LOCK = new Object();
-    private static SQLiteDatabase sDatabase;
+    private static SQLiteDatabase database;
 
     private SandboxMediaStore() {
     }
 
-    public static File getImagesRoot(int userId) {
+    private static File getImagesRoot(int userId) {
         return new File(SandboxEnvironment.getExternalUserDir(userId), SandboxMediaContract.ROOT_IMAGES);
     }
 
-    public static File getVideosRoot(int userId) {
+    private static File getVideosRoot(int userId) {
         return new File(SandboxEnvironment.getExternalUserDir(userId), SandboxMediaContract.ROOT_VIDEOS);
     }
 
-    public static List<SandboxMediaEntry> listMediaEntries(int userId) {
-        ensureFresh(userId, MediaStore.Files.FileColumns.MEDIA_TYPE_NONE);
-        synchronized (DB_LOCK) {
-            return queryEntriesLocked(getDatabaseLocked(),
-                    SandboxMediaContract.COL_USER_ID + "=?",
-                    new String[]{String.valueOf(userId)},
-                    SandboxMediaContract.COL_DATE_MODIFIED + " DESC, " + SandboxMediaContract.COL_ID + " DESC");
-        }
-    }
-
-    public static SandboxMediaEntry getEntry(int userId, long id) {
+    private static SandboxMediaEntry getEntry(int userId, long id) {
         ensureFresh(userId, MediaStore.Files.FileColumns.MEDIA_TYPE_NONE);
         synchronized (DB_LOCK) {
             List<SandboxMediaEntry> entries = queryEntriesLocked(
@@ -69,46 +55,6 @@ public final class SandboxMediaStore {
             );
             return entries.isEmpty() ? null : entries.get(0);
         }
-    }
-
-    public static SandboxMediaEntry importMedia(Context context, int userId, Uri sourceUri, String mimeHint) throws IOException {
-        if (sourceUri == null) {
-            throw new IOException("Missing source URI");
-        }
-        ensureRoots(userId);
-        String resolvedMime = context.getContentResolver().getType(sourceUri);
-        if (TextUtils.isEmpty(resolvedMime)) {
-            resolvedMime = mimeHint;
-        }
-        String displayName = queryDisplayName(context, sourceUri);
-        if (TextUtils.isEmpty(displayName)) {
-            displayName = "shared_" + System.currentTimeMillis();
-        }
-        if (TextUtils.isEmpty(resolvedMime)) {
-            resolvedMime = guessMimeFromName(displayName);
-        }
-        int mediaType = SandboxMediaContract.mediaTypeForMime(resolvedMime);
-        if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_NONE) {
-            throw new IOException("Only images and videos are supported");
-        }
-
-        File targetDir = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
-                ? getVideosRoot(userId)
-                : getImagesRoot(userId);
-        if (!targetDir.exists()) {
-            FileUtils.mkdirs(targetDir);
-        }
-
-        String safeName = buildSafeDisplayName(displayName, resolvedMime, mediaType);
-        File target = uniqueFile(targetDir, safeName);
-        InputStream inputStream = context.getContentResolver().openInputStream(sourceUri);
-        if (inputStream == null) {
-            throw new IOException("Unable to open source URI");
-        }
-        FileUtils.copyFile(inputStream, target);
-        SandboxMediaEntry entry = upsertFile(userId, target, mediaType, resolvedMime);
-        refreshStoredState(userId, entry.getMediaType());
-        return entry;
     }
 
     public static void rescanUser(int userId) {
@@ -141,12 +87,12 @@ public final class SandboxMediaStore {
                         orderBy
                 );
             } catch (Throwable firstError) {
-                Slog.w(TAG, "Media query fallback for projection/selection: " + firstError.getMessage());
+                Slog.w(TAG, "Media query fallback for projection/selection");
                 try {
                     List<SandboxMediaEntry> entries = queryEntriesLocked(database, finalSelection, finalSelectionArgs, null);
                     return buildCompatCursor(projection, entries);
                 } catch (Throwable secondError) {
-                    Slog.w(TAG, "Media query broad fallback: " + secondError.getMessage());
+                    Slog.w(TAG, "Media query broad fallback");
                     String broadSelection = buildSelection(uri, userId, mediaType, null);
                     List<SandboxMediaEntry> entries = queryEntriesLocked(database, broadSelection, null, null);
                     return buildCompatCursor(projection, entries);
@@ -288,7 +234,8 @@ public final class SandboxMediaStore {
                     ? values.getAsInteger(SandboxMediaContract.COL_MEDIA_TYPE)
                     : SandboxMediaContract.mediaTypeForMime(values.getAsString(SandboxMediaContract.COL_MIME_TYPE));
         }
-        if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_NONE) {
+        if (mediaType != MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
+                && mediaType != MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) {
             throw new IOException("Unsupported media type");
         }
         ensureRoots(userId);
@@ -303,10 +250,13 @@ public final class SandboxMediaStore {
         }
         String safeName = buildSafeDisplayName(displayName, mimeType, mediaType);
         String relativePath = normalizeRelativePath(values.getAsString(SandboxMediaContract.COL_RELATIVE_PATH), mediaType);
-        File targetDir = resolveTargetDir(userId, relativePath, mediaType);
+        File targetDir = new File(SandboxEnvironment.getExternalUserDir(userId), relativePath);
+        if (!isSafeMediaPath(userId, targetDir, true)) {
+            throw new IOException("Invalid media directory");
+        }
         FileUtils.mkdirs(targetDir);
         File targetFile = uniqueFile(targetDir, safeName);
-        if (!targetFile.exists() && !targetFile.createNewFile()) {
+        if (!isSafeMediaPath(userId, targetFile, false) || !targetFile.createNewFile()) {
             throw new IOException("Failed to create media file");
         }
 
@@ -357,12 +307,22 @@ public final class SandboxMediaStore {
     }
 
     public static int update(int userId, Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+        ContentValues metadata = new ContentValues(values);
+        metadata.remove(SandboxMediaContract.COL_ID);
+        metadata.remove(SandboxMediaContract.COL_USER_ID);
+        metadata.remove(SandboxMediaContract.COL_MEDIA_TYPE);
+        metadata.remove(SandboxMediaContract.COL_DATA);
+        metadata.remove(SandboxMediaContract.COL_CANONICAL_PATH);
+        metadata.remove(SandboxMediaContract.COL_ROOT_PATH);
+        if (metadata.size() == 0) {
+            return 0;
+        }
         int mediaType = resolveMediaType(uri);
         synchronized (DB_LOCK) {
             SQLiteDatabase database = getDatabaseLocked();
             String finalSelection = buildSelection(uri, userId, mediaType, selection);
             String[] finalSelectionArgs = buildSelectionArgs(uri, userId, selectionArgs);
-            int updated = database.update(SandboxMediaContract.TABLE_MEDIA, values, finalSelection, finalSelectionArgs);
+            int updated = database.update(SandboxMediaContract.TABLE_MEDIA, metadata, finalSelection, finalSelectionArgs);
             if (updated > 0) {
                 refreshStoredState(userId, mediaType);
             }
@@ -377,10 +337,18 @@ public final class SandboxMediaStore {
             String finalSelection = buildSelection(uri, userId, mediaType, selection);
             String[] finalSelectionArgs = buildSelectionArgs(uri, userId, selectionArgs);
             List<SandboxMediaEntry> entries = queryEntriesLocked(database, finalSelection, finalSelectionArgs, null);
+            int deleted = 0;
             for (SandboxMediaEntry entry : entries) {
-                FileUtils.deleteDir(entry.getFilePath());
+                File file = new File(entry.getFilePath());
+                // Never recursively delete a directory or follow an invalid backing path.
+                if (!isSafeMediaPath(userId, file, false)
+                        || (file.exists() && (!file.isFile() || !file.delete()))) {
+                    continue;
+                }
+                deleted += database.delete(SandboxMediaContract.TABLE_MEDIA,
+                        SandboxMediaContract.COL_USER_ID + "=? AND " + SandboxMediaContract.COL_ID + "=?",
+                        new String[]{String.valueOf(userId), String.valueOf(entry.getId())});
             }
-            int deleted = database.delete(SandboxMediaContract.TABLE_MEDIA, finalSelection, finalSelectionArgs);
             if (deleted > 0) {
                 refreshStoredState(userId, mediaType);
             }
@@ -394,8 +362,8 @@ public final class SandboxMediaStore {
             throw new IOException("Media entry not found");
         }
         File file = new File(entry.getFilePath());
-        if (!file.exists()) {
-            throw new IOException("Media file is missing");
+        if (!isSafeMediaPath(userId, file, false) || !file.isFile()) {
+            throw new IOException("Media file is missing or outside the gallery");
         }
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode));
     }
@@ -428,6 +396,7 @@ public final class SandboxMediaStore {
     }
 
     private static void maybeRescanRootLocked(SQLiteDatabase database, int userId, int mediaType, File root) {
+        if (!isSafeMediaPath(userId, root, true)) return;
         ensureRootExists(root);
         RootState currentState = RootState.compute(root);
         RootState storedState = loadStoredStateLocked(database, userId, root.getAbsolutePath());
@@ -437,14 +406,14 @@ public final class SandboxMediaStore {
     }
 
     private static void scanRootLocked(SQLiteDatabase database, int userId, int mediaType, File root) {
+        if (!isSafeMediaPath(userId, root, true)) return;
         ensureRootExists(root);
         List<File> files = collectMediaFiles(root, mediaType);
         Set<String> seenCanonicalPaths = new HashSet<>();
         database.beginTransaction();
         try {
             for (File file : files) {
-                SandboxMediaEntry entry = upsertFileLocked(database, userId, file, mediaType, null);
-                seenCanonicalPaths.add(entry.getCanonicalPath());
+                seenCanonicalPaths.add(upsertFileLocked(database, userId, file, mediaType));
             }
             cleanupMissingRowsLocked(database, userId, root.getAbsolutePath(), seenCanonicalPaths);
             saveRootStateLocked(database, userId, root.getAbsolutePath(), RootState.compute(root));
@@ -478,17 +447,11 @@ public final class SandboxMediaStore {
         }
     }
 
-    private static SandboxMediaEntry upsertFile(int userId, File file, int mediaType, String forcedMimeType) {
-        synchronized (DB_LOCK) {
-            return upsertFileLocked(getDatabaseLocked(), userId, file, mediaType, forcedMimeType);
-        }
-    }
-
-    private static SandboxMediaEntry upsertFileLocked(SQLiteDatabase database, int userId, File file, int mediaType, String forcedMimeType) {
+    private static String upsertFileLocked(SQLiteDatabase database, int userId, File file, int mediaType) {
         ensureRootExists(file.getParentFile());
         String canonicalPath = canonicalPath(file);
         String relativePath = buildRelativePath(userId, file, mediaType);
-        MediaMetadata metadata = readMetadata(file, mediaType, forcedMimeType);
+        MediaMetadata metadata = readMetadata(file, mediaType);
         long nowSeconds = Math.max(1L, file.lastModified() / 1000L);
 
         ContentValues values = new ContentValues();
@@ -515,7 +478,6 @@ public final class SandboxMediaStore {
                 : getImagesRoot(userId).getAbsolutePath());
 
         Long existingId = findRowIdByCanonicalPathLocked(database, userId, canonicalPath);
-        long rowId;
         if (existingId != null) {
             database.update(
                     SandboxMediaContract.TABLE_MEDIA,
@@ -523,32 +485,10 @@ public final class SandboxMediaStore {
                     SandboxMediaContract.COL_ID + "=?",
                     new String[]{String.valueOf(existingId)}
             );
-            rowId = existingId;
         } else {
-            rowId = database.insertOrThrow(SandboxMediaContract.TABLE_MEDIA, null, values);
+            database.insertOrThrow(SandboxMediaContract.TABLE_MEDIA, null, values);
         }
-        return new SandboxMediaEntry(
-                rowId,
-                userId,
-                mediaType,
-                file.getName(),
-                titleFromDisplayName(file.getName()),
-                metadata.mimeType,
-                file.length(),
-                nowSeconds,
-                nowSeconds,
-                file.lastModified(),
-                relativePath,
-                bucketDisplayName(relativePath),
-                bucketId(relativePath),
-                metadata.width,
-                metadata.height,
-                metadata.duration,
-                0,
-                file.getAbsolutePath(),
-                canonicalPath,
-                values.getAsString(SandboxMediaContract.COL_ROOT_PATH)
-        );
+        return canonicalPath;
     }
 
     private static List<SandboxMediaEntry> queryEntriesLocked(SQLiteDatabase database, String selection, String[] selectionArgs, String sortOrder) {
@@ -684,23 +624,29 @@ public final class SandboxMediaStore {
         synchronized (DB_LOCK) {
             SQLiteDatabase database = getDatabaseLocked();
             if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE || mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_NONE) {
-                saveRootStateLocked(database, userId, getImagesRoot(userId).getAbsolutePath(), RootState.compute(getImagesRoot(userId)));
+                refreshRootStateLocked(database, userId, getImagesRoot(userId));
             }
             if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO || mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_NONE) {
-                saveRootStateLocked(database, userId, getVideosRoot(userId).getAbsolutePath(), RootState.compute(getVideosRoot(userId)));
+                refreshRootStateLocked(database, userId, getVideosRoot(userId));
             }
         }
     }
 
+    private static void refreshRootStateLocked(SQLiteDatabase database, int userId, File root) {
+        if (isSafeMediaPath(userId, root, true)) {
+            saveRootStateLocked(database, userId, root.getAbsolutePath(), RootState.compute(root));
+        }
+    }
+
     private static SQLiteDatabase getDatabaseLocked() {
-        if (sDatabase != null && sDatabase.isOpen()) {
-            return sDatabase;
+        if (database != null && database.isOpen()) {
+            return database;
         }
         SandboxEnvironment.load();
         File databaseFile = new File(SandboxEnvironment.getSystemDir(), DATABASE_NAME);
-        sDatabase = SQLiteDatabase.openOrCreateDatabase(databaseFile, null);
-        ensureSchemaLocked(sDatabase);
-        return sDatabase;
+        database = SQLiteDatabase.openOrCreateDatabase(databaseFile, null);
+        ensureSchemaLocked(database);
+        return database;
     }
 
     private static void ensureSchemaLocked(SQLiteDatabase database) {
@@ -757,8 +703,16 @@ public final class SandboxMediaStore {
     }
 
     private static void ensureRoots(int userId) {
-        ensureRootExists(getImagesRoot(userId));
-        ensureRootExists(getVideosRoot(userId));
+        File images = getImagesRoot(userId);
+        File videos = getVideosRoot(userId);
+        if (isSafeMediaPath(userId, images, true)) ensureRootExists(images);
+        if (isSafeMediaPath(userId, videos, true)) ensureRootExists(videos);
+    }
+
+    private static boolean isSafeMediaPath(int userId, File file, boolean allowRoot) {
+        File external = SandboxEnvironment.getExternalUserDir(userId);
+        return SandboxMediaPaths.isInside(external, SandboxMediaContract.ROOT_IMAGES, file, allowRoot)
+                || SandboxMediaPaths.isInside(external, SandboxMediaContract.ROOT_VIDEOS, file, allowRoot);
     }
 
     private static void ensureRootExists(File root) {
@@ -789,6 +743,7 @@ public final class SandboxMediaStore {
                 continue;
             }
             for (File child : children) {
+                if (!SandboxMediaPaths.isDirectChild(current, child)) continue;
                 if (child.isDirectory()) {
                     stack.push(child);
                 } else if (child.isFile()) {
@@ -800,26 +755,6 @@ public final class SandboxMediaStore {
             }
         }
         return files;
-    }
-
-    private static String queryDisplayName(Context context, Uri uri) {
-        try (Cursor cursor = context.getContentResolver().query(uri,
-                new String[]{MediaStore.MediaColumns.DISPLAY_NAME},
-                null,
-                null,
-                null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                return cursor.getString(0);
-            }
-        } catch (Exception e) {
-            Slog.w(TAG, "Failed to query display name: " + e.getMessage());
-        }
-        String lastSegment = uri.getLastPathSegment();
-        if (TextUtils.isEmpty(lastSegment)) {
-            return null;
-        }
-        int slash = lastSegment.lastIndexOf('/');
-        return slash >= 0 ? lastSegment.substring(slash + 1) : lastSegment;
     }
 
     private static String guessMimeFromName(String displayName) {
@@ -842,7 +777,7 @@ public final class SandboxMediaStore {
     private static String buildSafeDisplayName(String displayName, String mimeType, int mediaType) {
         String cleaned = TextUtils.isEmpty(displayName) ? "media_" + System.currentTimeMillis() : displayName.trim();
         cleaned = cleaned.replaceAll("[\\\\/:*?\"<>|]+", "_");
-        if (TextUtils.isEmpty(cleaned)) {
+        if (TextUtils.isEmpty(cleaned) || ".".equals(cleaned) || "..".equals(cleaned)) {
             cleaned = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                     ? "video_" + System.currentTimeMillis()
                     : "image_" + System.currentTimeMillis();
@@ -893,16 +828,11 @@ public final class SandboxMediaStore {
         if (!normalized.endsWith("/")) {
             normalized = normalized + "/";
         }
-        if (!normalized.startsWith(SandboxMediaContract.ROOT_IMAGES)
-                && !normalized.startsWith(SandboxMediaContract.ROOT_VIDEOS)) {
+        // Keep each media type in the root scanned for that type.
+        if (!normalized.startsWith(fallback)) {
             return fallback;
         }
         return normalized;
-    }
-
-    private static File resolveTargetDir(int userId, String relativePath, int mediaType) {
-        String normalized = normalizeRelativePath(relativePath, mediaType);
-        return new File(SandboxEnvironment.getExternalUserDir(userId), normalized);
     }
 
     private static String buildRelativePath(int userId, File file, int mediaType) {
@@ -936,9 +866,9 @@ public final class SandboxMediaStore {
         return bucketDisplayName(relativePath).toLowerCase(Locale.ROOT).hashCode();
     }
 
-    private static MediaMetadata readMetadata(File file, int mediaType, String forcedMimeType) {
+    private static MediaMetadata readMetadata(File file, int mediaType) {
         MediaMetadata metadata = new MediaMetadata();
-        metadata.mimeType = !TextUtils.isEmpty(forcedMimeType) ? forcedMimeType : SandboxMediaContract.inferMimeType(file);
+        metadata.mimeType = SandboxMediaContract.inferMimeType(file);
         if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE) {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
@@ -955,7 +885,7 @@ public final class SandboxMediaStore {
             metadata.height = parseInt(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
             metadata.duration = parseLong(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
         } catch (Exception e) {
-            Slog.w(TAG, "Failed to read video metadata for " + file.getName() + ": " + e.getMessage());
+            Slog.w(TAG, "Failed to read video metadata");
         } finally {
             try {
                 retriever.release();
@@ -1029,6 +959,7 @@ public final class SandboxMediaStore {
                     continue;
                 }
                 for (File child : children) {
+                    if (!SandboxMediaPaths.isDirectChild(current, child)) continue;
                     if (child.isDirectory()) {
                         stack.push(child);
                     } else if (child.isFile()) {

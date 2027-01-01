@@ -83,8 +83,6 @@
 
 首次构建需要联网下载 Gradle 和 Android 依赖。
 
-沙箱引擎、反射运行库、JNI 与 IPC 已并入 PCP Android 应用模块，统一使用 com.pcptoolkit.sandbox 命名空间，无需单独构建 Bcore。详见[沙箱集成说明](docs/SANDBOX_INTEGRATION.md)。
-
 ### 构建 Android 应用
 
 Windows：

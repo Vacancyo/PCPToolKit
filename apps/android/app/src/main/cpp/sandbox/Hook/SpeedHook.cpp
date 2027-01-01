@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <dlfcn.h>
 #include <mutex>
+#include <limits>
 #include <string>
 #include <sys/time.h>
 #include <time.h>
@@ -25,18 +26,30 @@ using ClockGettime = int (*)(clockid_t, timespec *);
 using Gettimeofday = int (*)(timeval *, struct timezone *);
 using ChronoNow = int64_t (*)();
 
-std::atomic<double> gSpeed{1.0};
-std::atomic<bool> gChronoHooksInstalled{false};
-std::mutex gOffsetMutex;
-int64_t gMonotonicOffsetNs = 0;
-int64_t gRealtimeOffsetNs = 0;
-ClockGettime gOriginalClockGettime = nullptr;
-Gettimeofday gOriginalGettimeofday = nullptr;
-std::atomic<uintptr_t> gGameTextStart{0};
-std::atomic<uintptr_t> gGameTextEnd{0};
+std::atomic<bool> chronoHooksInstalled{false};
+// One version protects the rate and all clock anchors. Every field is atomic:
+// a plain-field seqlock would still be a C++ data race.
+enum ClockDomain { MONOTONIC, MONOTONIC_RAW, BOOTTIME, REALTIME, DOMAIN_COUNT };
+struct ClockAnchor {
+    std::atomic<int64_t> raw{0};
+    std::atomic<int64_t> value{0};
+};
+struct ClockSnapshot {
+    double speed;
+    int64_t raw;
+    int64_t value;
+};
+std::atomic<uint64_t> clockVersion{0};
+std::atomic<double> currentGameSpeed{1.0};
+ClockAnchor anchors[DOMAIN_COUNT];
+std::mutex speedMutex;
+ClockGettime originalClockGettime = nullptr;
+Gettimeofday originalGettimeofday = nullptr;
+std::atomic<uintptr_t> gameTextStart{0};
+std::atomic<uintptr_t> gameTextEnd{0};
 
 void cacheGameLibraryRange() {
-    if (gGameTextStart.load(std::memory_order_acquire) != 0) return;
+    if (gameTextStart.load(std::memory_order_acquire) != 0) return;
     void *handle = xdl_open(TARGET_LIBRARY, XDL_DEFAULT);
     if (handle == nullptr) return;
 
@@ -58,108 +71,114 @@ void cacheGameLibraryRange() {
         end = std::max(end, segmentEnd);
     }
     if (start < end) {
-        gGameTextStart.store(start, std::memory_order_release);
-        gGameTextEnd.store(end, std::memory_order_release);
+        gameTextStart.store(start, std::memory_order_release);
+        gameTextEnd.store(end, std::memory_order_release);
     }
 }
 
 bool isGameLibraryCaller(void *returnAddress) {
     uintptr_t address = reinterpret_cast<uintptr_t>(returnAddress);
-    uintptr_t start = gGameTextStart.load(std::memory_order_acquire);
-    uintptr_t end = gGameTextEnd.load(std::memory_order_acquire);
+    uintptr_t start = gameTextStart.load(std::memory_order_acquire);
+    uintptr_t end = gameTextEnd.load(std::memory_order_acquire);
     return start != 0 && address >= start && address < end;
 }
 
-int64_t scaleValue(int64_t raw, double speed, int64_t offset) {
-    if (std::fabs(speed - 1.0) < 0.0001) {
-        return raw + offset;
+int64_t scaleValue(int64_t raw, const ClockSnapshot &state) {
+    if (state.speed == 1.0 && state.raw == state.value) return raw;
+    // Subtract before multiplying, including for CLOCK_REALTIME (epoch ns).
+    const long double scaled = static_cast<long double>(state.value) +
+            (static_cast<long double>(raw) - state.raw) * state.speed;
+    if (scaled <= 0) return 0;
+    if (scaled >= static_cast<long double>(std::numeric_limits<int64_t>::max())) {
+        return std::numeric_limits<int64_t>::max();
     }
-    return static_cast<int64_t>(
-            static_cast<long double>(raw) * speed + static_cast<long double>(offset)
-    );
+    return static_cast<int64_t>(scaled);
 }
 
-int64_t currentRawNanoseconds(clockid_t clockId) {
+ClockSnapshot loadClock(ClockDomain domain) {
+    return {currentGameSpeed.load(), anchors[domain].raw.load(), anchors[domain].value.load()};
+}
+
+bool currentRawNanoseconds(clockid_t clockId, int64_t &raw) {
     timespec value{};
-    if (gOriginalClockGettime != nullptr) {
-        gOriginalClockGettime(clockId, &value);
-    } else {
-        clock_gettime(clockId, &value);
+    int result = originalClockGettime != nullptr
+            ? originalClockGettime(clockId, &value)
+            : clock_gettime(clockId, &value);
+    if (result != 0) return false;
+    raw = static_cast<int64_t>(value.tv_sec) * 1000000000LL + value.tv_nsec;
+    return true;
+}
+
+int64_t scaledNow(clockid_t clockId, ClockDomain domain) {
+    for (;;) {
+        const uint64_t version = clockVersion.load();
+        if (version & 1) continue;
+        int64_t raw = 0;
+        if (!currentRawNanoseconds(clockId, raw)) return 0;
+        const ClockSnapshot state = loadClock(domain);
+        if (clockVersion.load() == version) return scaleValue(raw, state);
     }
-    return static_cast<int64_t>(value.tv_sec) * 1000000000LL + value.tv_nsec;
-}
-
-int64_t currentMonotonicNanoseconds() {
-    return currentRawNanoseconds(CLOCK_MONOTONIC);
-}
-
-int64_t currentRealtimeNanoseconds() {
-    return currentRawNanoseconds(CLOCK_REALTIME);
-}
-
-void scaleTimespec(timespec *value, int64_t offset) {
-    if (value == nullptr) return;
-    int64_t raw = static_cast<int64_t>(value->tv_sec) * 1000000000LL + value->tv_nsec;
-    int64_t scaled = scaleValue(raw, gSpeed.load(std::memory_order_relaxed), offset);
-    if (scaled < 0) scaled = 0;
-    value->tv_sec = static_cast<time_t>(scaled / 1000000000LL);
-    value->tv_nsec = static_cast<long>(scaled % 1000000000LL);
 }
 
 int hookedClockGettime(clockid_t clockId, timespec *value) {
-    int result = gOriginalClockGettime != nullptr
-                 ? gOriginalClockGettime(clockId, value)
-                 : clock_gettime(clockId, value);
-    if (result != 0 || value == nullptr) {
+    ClockGettime original = originalClockGettime != nullptr ? originalClockGettime : clock_gettime;
+    ClockDomain domain;
+    if (!isGameLibraryCaller(__builtin_return_address(0)) || value == nullptr) {
+        return original(clockId, value);
+    }
+    switch (clockId) {
+        case CLOCK_MONOTONIC: domain = MONOTONIC; break;
+        case CLOCK_MONOTONIC_RAW: domain = MONOTONIC_RAW; break;
+        case CLOCK_BOOTTIME: domain = BOOTTIME; break;
+        case CLOCK_REALTIME:
+        case CLOCK_REALTIME_COARSE: domain = REALTIME; break;
+        default: return original(clockId, value);
+    }
+    for (;;) {
+        const uint64_t version = clockVersion.load();
+        if (version & 1) continue;
+        const int result = original(clockId, value);
+        if (result != 0) return result;
+        const ClockSnapshot state = loadClock(domain);
+        if (clockVersion.load() != version) continue;
+        const int64_t raw = static_cast<int64_t>(value->tv_sec) * 1000000000LL + value->tv_nsec;
+        const int64_t scaled = scaleValue(raw, state);
+        value->tv_sec = static_cast<time_t>(scaled / 1000000000LL);
+        value->tv_nsec = static_cast<long>(scaled % 1000000000LL);
         return result;
     }
-    if (!isGameLibraryCaller(__builtin_return_address(0))) return result;
-    if (clockId == CLOCK_MONOTONIC || clockId == CLOCK_MONOTONIC_RAW ||
-        clockId == CLOCK_BOOTTIME) {
-        scaleTimespec(value, gMonotonicOffsetNs);
-    } else if (clockId == CLOCK_REALTIME || clockId == CLOCK_REALTIME_COARSE) {
-        scaleTimespec(value, gRealtimeOffsetNs);
-    }
-    return result;
 }
 
 int hookedGettimeofday(timeval *value, struct timezone *timezoneValue) {
-    int result = gOriginalGettimeofday != nullptr
-                 ? gOriginalGettimeofday(value, timezoneValue)
-                 : gettimeofday(value, timezoneValue);
-    if (result != 0 || value == nullptr) {
+    if (value == nullptr || !isGameLibraryCaller(__builtin_return_address(0))) {
+        return originalGettimeofday != nullptr
+                ? originalGettimeofday(value, timezoneValue)
+                : gettimeofday(value, timezoneValue);
+    }
+    for (;;) {
+        const uint64_t version = clockVersion.load();
+        if (version & 1) continue;
+        const int result = originalGettimeofday != nullptr
+                ? originalGettimeofday(value, timezoneValue)
+                : gettimeofday(value, timezoneValue);
+        if (result != 0) return result;
+        const ClockSnapshot state = loadClock(REALTIME);
+        if (clockVersion.load() != version) continue;
+        const int64_t raw = static_cast<int64_t>(value->tv_sec) * 1000000000LL +
+                            static_cast<int64_t>(value->tv_usec) * 1000LL;
+        const int64_t scaled = scaleValue(raw, state);
+        value->tv_sec = static_cast<time_t>(scaled / 1000000000LL);
+        value->tv_usec = static_cast<suseconds_t>((scaled % 1000000000LL) / 1000LL);
         return result;
     }
-    if (!isGameLibraryCaller(__builtin_return_address(0))) {
-        return result;
-    }
-    int64_t raw = static_cast<int64_t>(value->tv_sec) * 1000000000LL +
-                  static_cast<int64_t>(value->tv_usec) * 1000LL;
-    int64_t scaled = scaleValue(
-            raw,
-            gSpeed.load(std::memory_order_relaxed),
-            gRealtimeOffsetNs
-    );
-    if (scaled < 0) scaled = 0;
-    value->tv_sec = static_cast<time_t>(scaled / 1000000000LL);
-    value->tv_usec = static_cast<suseconds_t>((scaled % 1000000000LL) / 1000LL);
-    return result;
 }
 
 int64_t hookedSteadyClockNow() {
-    return scaleValue(
-            currentMonotonicNanoseconds(),
-            gSpeed.load(std::memory_order_relaxed),
-            gMonotonicOffsetNs
-    );
+    return scaledNow(CLOCK_MONOTONIC, MONOTONIC);
 }
 
 int64_t hookedSystemClockNow() {
-    return scaleValue(
-            currentRealtimeNanoseconds(),
-            gSpeed.load(std::memory_order_relaxed),
-            gRealtimeOffsetNs
-    );
+    return scaledNow(CLOCK_REALTIME, REALTIME);
 }
 
 void hookChronoSymbol(
@@ -189,27 +208,27 @@ void SpeedHook::init(JNIEnv *env) {
         ALOGE("SpeedHook: failed to open libc.so");
         return;
     }
-    if (gOriginalClockGettime == nullptr) {
+    if (originalClockGettime == nullptr) {
         void *target = xdl_sym(libc, "clock_gettime", nullptr);
         if (target == nullptr) {
             ALOGE("SpeedHook: clock_gettime not found");
         } else if (DobbyHook(target, reinterpret_cast<void *>(hookedClockGettime),
-                             reinterpret_cast<void **>(&gOriginalClockGettime)) == 0) {
+                             reinterpret_cast<void **>(&originalClockGettime)) == 0) {
         } else {
             ALOGE("SpeedHook: failed to hook clock_gettime");
         }
     }
-    if (gOriginalGettimeofday == nullptr) {
+    if (originalGettimeofday == nullptr) {
         void *target = xdl_sym(libc, "gettimeofday", nullptr);
         if (target == nullptr) {
             ALOGE("SpeedHook: gettimeofday not found");
         } else if (DobbyHook(target, reinterpret_cast<void *>(hookedGettimeofday),
-                             reinterpret_cast<void **>(&gOriginalGettimeofday)) == 0) {
+                             reinterpret_cast<void **>(&originalGettimeofday)) == 0) {
         } else {
             ALOGE("SpeedHook: failed to hook gettimeofday");
         }
     }
-    if (gGameTextStart.load(std::memory_order_acquire) != 0) {
+    if (gameTextStart.load(std::memory_order_acquire) != 0) {
         onLibraryLoaded(TARGET_LIBRARY);
     }
 }
@@ -220,12 +239,12 @@ void SpeedHook::onLibraryLoaded(const char *name) {
     }
     cacheGameLibraryRange();
     bool expected = false;
-    if (!gChronoHooksInstalled.compare_exchange_strong(expected, true)) {
+    if (!chronoHooksInstalled.compare_exchange_strong(expected, true)) {
         return;
     }
     void *handle = xdl_open(TARGET_LIBRARY, XDL_DEFAULT);
     if (handle == nullptr) {
-        gChronoHooksInstalled.store(false);
+        chronoHooksInstalled.store(false);
         ALOGE("SpeedHook: failed to open %s", TARGET_LIBRARY);
         return;
     }
@@ -248,20 +267,36 @@ void SpeedHook::onLibraryLoaded(const char *name) {
 void SpeedHook::setSpeed(float speed) {
     if (!std::isfinite(speed)) speed = 1.0f;
     double nextSpeed = std::max(0.05, std::min(10.0, static_cast<double>(speed)));
+    std::lock_guard<std::mutex> lock(speedMutex);
     cacheGameLibraryRange();
-    if (std::fabs(nextSpeed - 1.0) >= 0.0001 &&
-        (gOriginalClockGettime == nullptr || gOriginalGettimeofday == nullptr)) {
+    if (nextSpeed != 1.0 &&
+        (originalClockGettime == nullptr || originalGettimeofday == nullptr)) {
         init(nullptr);
     }
-    std::lock_guard<std::mutex> lock(gOffsetMutex);
-    double previousSpeed = gSpeed.load(std::memory_order_relaxed);
-    int64_t rawMonotonic = currentMonotonicNanoseconds();
-    int64_t rawRealtime = currentRealtimeNanoseconds();
-    int64_t currentMonotonic = scaleValue(rawMonotonic, previousSpeed, gMonotonicOffsetNs);
-    int64_t currentRealtime = scaleValue(rawRealtime, previousSpeed, gRealtimeOffsetNs);
-    gMonotonicOffsetNs = currentMonotonic -
-                         static_cast<int64_t>(static_cast<long double>(rawMonotonic) * nextSpeed);
-    gRealtimeOffsetNs = currentRealtime -
-                        static_cast<int64_t>(static_cast<long double>(rawRealtime) * nextSpeed);
-    gSpeed.store(nextSpeed, std::memory_order_relaxed);
+    if (currentGameSpeed.load() == nextSpeed) return;
+
+    // Each clock has its own origin (BOOTTIME and MONOTONIC_RAW need not
+    // equal MONOTONIC). Readers retry across the short anchor update, including
+    // the real-clock samples, so no reader pairs a new rate with an old sample.
+    const clockid_t clocks[DOMAIN_COUNT] = {
+            CLOCK_MONOTONIC, CLOCK_MONOTONIC_RAW, CLOCK_BOOTTIME, CLOCK_REALTIME
+    };
+    int64_t raw[DOMAIN_COUNT]{};
+    int64_t value[DOMAIN_COUNT]{};
+    // Sequentially consistent atomics keep each reader on one complete version.
+    clockVersion.fetch_add(1);
+    for (int i = 0; i < DOMAIN_COUNT; ++i) {
+        if (!currentRawNanoseconds(clocks[i], raw[i])) {
+            clockVersion.fetch_add(1);
+            ALOGE("SpeedHook: failed to sample clock %d", clocks[i]);
+            return;
+        }
+        value[i] = scaleValue(raw[i], loadClock(static_cast<ClockDomain>(i)));
+    }
+    for (int i = 0; i < DOMAIN_COUNT; ++i) {
+        anchors[i].raw.store(raw[i]);
+        anchors[i].value.store(value[i]);
+    }
+    currentGameSpeed.store(nextSpeed);
+    clockVersion.fetch_add(1);
 }

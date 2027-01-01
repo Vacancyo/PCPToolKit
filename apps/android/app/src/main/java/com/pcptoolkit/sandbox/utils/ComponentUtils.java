@@ -4,7 +4,6 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ComponentInfo;
-import android.content.pm.ProviderInfo;
 
 import java.util.Objects;
 
@@ -26,9 +25,7 @@ public class ComponentUtils {
 
     public static boolean isSelf(Intent[] intent) {
         for (Intent intent1 : intent) {
-            if (!isSelf(intent1)) {
-                return false;
-            }
+            if (!isSelf(intent1)) return false;
         }
         return true;
     }
@@ -44,44 +41,20 @@ public class ComponentUtils {
         return info.applicationInfo.taskAffinity;
     }
 
-    public static String getFirstAuthority(ProviderInfo info) {
-        if (info == null) {
-            return null;
-        }
-        String[] authorities = info.authority.split(";");
-        return authorities.length == 0 ? info.authority : authorities[0];
-    }
-
     public static boolean intentFilterEquals(Intent a, Intent b) {
-        if (a != null && b != null) {
-            if (!Objects.equals(a.getAction(), b.getAction())) {
-                return false;
-            }
-            if (!Objects.equals(a.getData(), b.getData())) {
-                return false;
-            }
-            if (!Objects.equals(a.getType(), b.getType())) {
-                return false;
-            }
-            Object pkgA = a.getPackage();
-            if (pkgA == null && a.getComponent() != null) {
-                pkgA = a.getComponent().getPackageName();
-            }
-            String pkgB = b.getPackage();
-            if (pkgB == null && b.getComponent() != null) {
-                pkgB = b.getComponent().getPackageName();
-            }
-            if (!Objects.equals(pkgA, pkgB)) {
-                return false;
-            }
-            if (!Objects.equals(a.getComponent(), b.getComponent())) {
-                return false;
-            }
-            if (!Objects.equals(a.getCategories(), b.getCategories())) {
-                return false;
-            }
-        }
-        return true;
+        if (a == null || b == null) return true;
+        if (!Objects.equals(a.getAction(), b.getAction())) return false;
+        if (!Objects.equals(a.getData(), b.getData())) return false;
+        if (!Objects.equals(a.getType(), b.getType())) return false;
+        Object pkgA = a.getPackage();
+        ComponentName compA = a.getComponent();
+        if (pkgA == null && compA != null) pkgA = compA.getPackageName();
+        String pkgB = b.getPackage();
+        ComponentName compB = b.getComponent();
+        if (pkgB == null && compB != null) pkgB = compB.getPackageName();
+        if (!Objects.equals(pkgA, pkgB)) return false;
+        if (!Objects.equals(compA, compB)) return false;
+        return Objects.equals(a.getCategories(), b.getCategories());
     }
 
     public static String getProcessName(ComponentInfo componentInfo) {

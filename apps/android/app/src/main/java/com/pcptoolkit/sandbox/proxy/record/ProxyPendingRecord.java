@@ -7,25 +7,25 @@ import com.pcptoolkit.sandbox.utils.IntentExtrasCodec;
 
 
 public class ProxyPendingRecord {
-    public int mUserId;
-    public Intent mTarget;
-    public byte[] mTargetExtras;
+    public int userId;
+    public Intent target;
+    public byte[] targetExtras;
 
     public ProxyPendingRecord(Intent target, int userId) {
-        mUserId = userId;
-        mTarget = target;
+        this.userId = userId;
+        this.target = target;
     }
 
     public void restoreTargetExtras(ClassLoader classLoader) {
-        if (mTarget == null || mTargetExtras == null) {
+        if (target == null || targetExtras == null) {
             return;
         }
-        Bundle extras = IntentExtrasCodec.decode(mTargetExtras, classLoader);
+        Bundle extras = IntentExtrasCodec.decode(targetExtras, classLoader);
         if (extras != null) {
-            mTarget.replaceExtras(extras);
-            mTarget.setExtrasClassLoader(classLoader);
+            target.replaceExtras(extras);
+            target.setExtrasClassLoader(classLoader);
         }
-        mTargetExtras = null;
+        targetExtras = null;
     }
 
     public static void saveStub(Intent shadow, Intent target, int userId) {
@@ -41,15 +41,15 @@ public class ProxyPendingRecord {
         int userId = intent.getIntExtra("_B_|_P_user_id_", 0);
         Intent target = intent.getParcelableExtra("_B_|_P_target_");
         ProxyPendingRecord record = new ProxyPendingRecord(target, userId);
-        record.mTargetExtras = intent.getByteArrayExtra("_B_|_P_target_extras_");
+        record.targetExtras = intent.getByteArrayExtra("_B_|_P_target_extras_");
         return record;
     }
 
     @Override
     public String toString() {
         return "ProxyPendingActivityRecord{" +
-                "mUserId=" + mUserId +
-                ", mTarget=" + mTarget +
+                "mUserId=" + userId +
+                ", mTarget=" + target +
                 '}';
     }
 }

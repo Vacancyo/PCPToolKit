@@ -32,9 +32,9 @@ namespace pcp::hotupdate {
 
 namespace {
 
-constexpr int kBlock = 24;                     ///< 分组字节数（192 位）
-constexpr std::uint32_t kZlibMagic = 0xDEADFED4;  ///< PopCap zlib 魔数
-const char* kDefaultKey = "com_popcap_pvz2_magento_product_2013_05_05";
+constexpr int BLOCK = 24;                     ///< 分组字节数（192 位）
+constexpr std::uint32_t ZLIB_MAGIC = 0xDEADFED4;  ///< PopCap zlib 魔数
+const char* DEFAULT_KEY = "com_popcap_pvz2_magento_product_2013_05_05";
 
 /**
  * @brief 由密钥字符串生成 32 字节密钥。
@@ -45,7 +45,7 @@ const char* kDefaultKey = "com_popcap_pvz2_magento_product_2013_05_05";
  * @return 32 字节密钥。
  */
 std::string prepareKey(const std::string& key) {
-    const std::string& effective = key.empty() ? std::string(kDefaultKey) : key;
+    const std::string& effective = key.empty() ? std::string(DEFAULT_KEY) : key;
     bool isHex = effective.size() == 32;
     for (char c : effective) {
         const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
@@ -64,10 +64,10 @@ std::string prepareKey(const std::string& key) {
  * @param iv 输出：24 字节 IV，取自密钥第 4 到第 28 字节。
  * @return 分组密码对象。
  */
-pcp::rton::Rijndael makeCipher(const std::string& keyBytes, std::uint8_t iv[kBlock]) {
-    std::memcpy(iv, keyBytes.data() + 4, kBlock);
+pcp::rton::Rijndael makeCipher(const std::string& keyBytes, std::uint8_t iv[BLOCK]) {
+    std::memcpy(iv, keyBytes.data() + 4, BLOCK);
     return pcp::rton::Rijndael(reinterpret_cast<const std::uint8_t*>(keyBytes.data()),
-                               static_cast<int>(keyBytes.size()), kBlock);
+                               static_cast<int>(keyBytes.size()), BLOCK);
 }
 
 /**
@@ -87,7 +87,7 @@ Bytes popcapCompress(const Bytes& data) {
     Bytes out(8 + zlibData.size());
     const std::uint32_t size = static_cast<std::uint32_t>(data.size());
     for (int i = 0; i < 4; i++) {
-        out[i] = static_cast<std::uint8_t>((kZlibMagic >> (8 * i)) & 0xFF);
+        out[i] = static_cast<std::uint8_t>((ZLIB_MAGIC >> (8 * i)) & 0xFF);
         out[4 + i] = static_cast<std::uint8_t>((size >> (8 * i)) & 0xFF);
     }
     std::memcpy(out.data() + 8, zlibData.data(), zlibData.size());
@@ -133,7 +133,7 @@ Bytes popcapDecompress(const Bytes& data) {
     if (data.size() < 8) return data;
     std::uint32_t magic = 0;
     for (int i = 0; i < 4; i++) magic |= static_cast<std::uint32_t>(data[i]) << (8 * i);
-    if (magic == kZlibMagic) return inflateAll(data.data() + 8, data.size() - 8);
+    if (magic == ZLIB_MAGIC) return inflateAll(data.data() + 8, data.size() - 8);
     if (!data.empty() && data[0] == 0x78) return inflateAll(data.data(), data.size());
     return data;
 }
@@ -142,20 +142,20 @@ Bytes popcapDecompress(const Bytes& data) {
 
 Bytes encryptData(const Bytes& plain, const std::string& key) {
     const std::string keyBytes = prepareKey(key);
-    std::uint8_t prev[kBlock];
+    std::uint8_t prev[BLOCK];
     pcp::rton::Rijndael cipher = makeCipher(keyBytes, prev);
 
     Bytes compressed = popcapCompress(plain);
-    const size_t pad = (kBlock - compressed.size() % kBlock) % kBlock;
+    const size_t pad = (BLOCK - compressed.size() % BLOCK) % BLOCK;
     compressed.insert(compressed.end(), pad, 0);
 
     Bytes out = {0x10, 0x00};
-    for (size_t off = 0; off < compressed.size(); off += kBlock) {
-        std::uint8_t block[kBlock];
-        for (int i = 0; i < kBlock; i++) block[i] = compressed[off + i] ^ prev[i];
+    for (size_t off = 0; off < compressed.size(); off += BLOCK) {
+        std::uint8_t block[BLOCK];
+        for (int i = 0; i < BLOCK; i++) block[i] = compressed[off + i] ^ prev[i];
         cipher.encryptBlock(block);
-        std::memcpy(prev, block, kBlock);
-        out.insert(out.end(), block, block + kBlock);
+        std::memcpy(prev, block, BLOCK);
+        out.insert(out.end(), block, block + BLOCK);
     }
     return out;
 }
@@ -163,30 +163,30 @@ Bytes encryptData(const Bytes& plain, const std::string& key) {
 Bytes decryptData(const Bytes& data, const std::string& key) {
     const size_t offset = (data.size() >= 2 && data[0] == 0x10 && data[1] == 0x00) ? 2 : 0;
     const size_t n = data.size() - offset;
-    if (n == 0 || n % kBlock) {
+    if (n == 0 || n % BLOCK) {
         throw std::runtime_error(pcp::i18n::translate("crypto.bad_length"));
     }
 
     const std::string keyBytes = prepareKey(key);
-    std::uint8_t prev[kBlock];
+    std::uint8_t prev[BLOCK];
     pcp::rton::Rijndael cipher = makeCipher(keyBytes, prev);
 
     Bytes plain;
     plain.reserve(n);
-    for (size_t pos = offset; pos < data.size(); pos += kBlock) {
-        std::uint8_t block[kBlock];
-        std::memcpy(block, &data[pos], kBlock);
-        std::uint8_t current[kBlock];
-        std::memcpy(current, block, kBlock);
+    for (size_t pos = offset; pos < data.size(); pos += BLOCK) {
+        std::uint8_t block[BLOCK];
+        std::memcpy(block, &data[pos], BLOCK);
+        std::uint8_t current[BLOCK];
+        std::memcpy(current, block, BLOCK);
         cipher.decryptBlock(block);
-        for (int i = 0; i < kBlock; i++) block[i] ^= prev[i];
-        std::memcpy(prev, current, kBlock);
-        plain.insert(plain.end(), block, block + kBlock);
+        for (int i = 0; i < BLOCK; i++) block[i] ^= prev[i];
+        std::memcpy(prev, current, BLOCK);
+        plain.insert(plain.end(), block, block + BLOCK);
     }
 
     // 去掉分组补的零：从尾部往前找第一个非零字节
     size_t end = plain.size();
-    const size_t limit = end > static_cast<size_t>(kBlock) ? end - kBlock + 1 : 0;
+    const size_t limit = end > static_cast<size_t>(BLOCK) ? end - BLOCK + 1 : 0;
     while (end > limit) {
         end--;
         if (plain[end] != 0) {

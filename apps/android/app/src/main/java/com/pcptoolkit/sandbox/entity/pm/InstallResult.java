@@ -9,7 +9,7 @@ import com.pcptoolkit.sandbox.utils.Slog;
 public class InstallResult implements Parcelable {
     public static final String TAG = "InstallResult";
 
-    public boolean success = true;
+    public boolean success;
     public String packageName;
     public String msg;
 
@@ -26,6 +26,13 @@ public class InstallResult implements Parcelable {
     }
 
     public InstallResult() {
+    }
+
+    public static InstallResult succeeded(String packageName) {
+        InstallResult result = new InstallResult();
+        result.success = true;
+        result.packageName = packageName;
+        return result;
     }
 
     protected InstallResult(Parcel in) {

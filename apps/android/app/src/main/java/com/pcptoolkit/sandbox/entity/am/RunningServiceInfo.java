@@ -9,7 +9,7 @@ import java.util.List;
 
 
 public class RunningServiceInfo implements Parcelable {
-    public List<ActivityManager.RunningServiceInfo> mRunningServiceInfoList;
+    public List<ActivityManager.RunningServiceInfo> runningServiceInfoList;
 
     @Override
     public int describeContents() {
@@ -18,19 +18,19 @@ public class RunningServiceInfo implements Parcelable {
 
     @Override
     public void writeToParcel(Parcel dest, int flags) {
-        dest.writeTypedList(this.mRunningServiceInfoList);
+        dest.writeTypedList(this.runningServiceInfoList);
     }
 
     public void readFromParcel(Parcel source) {
-        this.mRunningServiceInfoList = source.createTypedArrayList(ActivityManager.RunningServiceInfo.CREATOR);
+        this.runningServiceInfoList = source.createTypedArrayList(ActivityManager.RunningServiceInfo.CREATOR);
     }
 
     public RunningServiceInfo() {
-        mRunningServiceInfoList = new ArrayList<>();
+        runningServiceInfoList = new ArrayList<>();
     }
 
     protected RunningServiceInfo(Parcel in) {
-        this.mRunningServiceInfoList = in.createTypedArrayList(ActivityManager.RunningServiceInfo.CREATOR);
+        this.runningServiceInfoList = in.createTypedArrayList(ActivityManager.RunningServiceInfo.CREATOR);
     }
 
     public static final Parcelable.Creator<RunningServiceInfo> CREATOR = new Parcelable.Creator<RunningServiceInfo>() {

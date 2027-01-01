@@ -213,6 +213,7 @@
   "sandbox.package_mismatch": "选择的 APK 包名与当前应用不一致。",
   "sandbox.unsupported_package": "目前不支持导入该包体。",
   "sandbox.uninstall": "卸载",
+    "sandbox.uninstall_failed": "卸载失败，请重试",
   "sandbox.uninstall_title": "从沙箱卸载",
   "sandbox.uninstall_message": "沙箱内的应用数据也会被删除。",
   "sandbox.install_success": "已导入沙箱",

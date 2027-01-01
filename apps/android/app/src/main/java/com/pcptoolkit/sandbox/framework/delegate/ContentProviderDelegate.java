@@ -30,7 +30,7 @@ import com.pcptoolkit.sandbox.compat.android.BuildCompat;
 
 public class ContentProviderDelegate {
     public static final String TAG = "ContentProviderDelegate";
-    private static Set<String> sInjected = new HashSet<>();
+    private static Set<String> injected = new HashSet<>();
 
     private static String resolveCallerPackage() {
         try {
@@ -94,8 +94,8 @@ public class ContentProviderDelegate {
                 continue;
             }
             String providerName = mNames[0];
-            if (!sInjected.contains(providerName)) {
-                sInjected.add(providerName);
+            if (!injected.contains(providerName)) {
+                injected.add(providerName);
                 final IInterface iInterface = MirrorActivityThreadProviderClientRecordP.get(value).mProvider();
                 MirrorActivityThreadProviderClientRecordP.get(value)._set_mProvider(
                         wrapProvider(iInterface, providerName));

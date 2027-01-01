@@ -27,20 +27,20 @@ typedef ssize_t (*ReadlinkFn)(const char *pathname, char *buf, size_t bufsiz);
 typedef int (*ChmodFn)(const char *pathname, mode_t mode);
 typedef int (*AccessFn)(const char *pathname, int mode);
 
-static OpenFn orig_open = nullptr;
-static OpenFn orig_open64 = nullptr;
-static FopenFn orig_fopen = nullptr;
-static FreopenFn orig_freopen = nullptr;
-static StatFn orig_stat = nullptr;
-static StatFn orig_lstat = nullptr;
-static OpendirFn orig_opendir = nullptr;
-static MkdirFn orig_mkdir = nullptr;
-static UnlinkFn orig_unlink = nullptr;
-static RemoveFn orig_remove = nullptr;
-static RenameFn orig_rename = nullptr;
-static ReadlinkFn orig_readlink = nullptr;
-static ChmodFn orig_chmod = nullptr;
-static AccessFn orig_access = nullptr;
+static OpenFn originalOpen = nullptr;
+static OpenFn originalOpen64 = nullptr;
+static FopenFn originalFopen = nullptr;
+static FreopenFn originalFreopen = nullptr;
+static StatFn originalStat = nullptr;
+static StatFn originalLstat = nullptr;
+static OpendirFn originalOpendir = nullptr;
+static MkdirFn originalMkdir = nullptr;
+static UnlinkFn originalUnlink = nullptr;
+static RemoveFn originalRemove = nullptr;
+static RenameFn originalRename = nullptr;
+static ReadlinkFn originalReadlink = nullptr;
+static ChmodFn originalChmod = nullptr;
+static AccessFn originalAccess = nullptr;
 
 static bool isBlockedPath(const char *pathname) {
     return pathname != nullptr &&
@@ -80,8 +80,8 @@ static bool openNeedsMode(int flags) {
     return false;
 }
 
-int new_open(const char *pathname, int flags, ...) {
-    if (orig_open == nullptr) {
+int hookedOpen(const char *pathname, int flags, ...) {
+    if (originalOpen == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -100,14 +100,14 @@ int new_open(const char *pathname, int flags, ...) {
 
     const char *redirected = redirectPath(pathname);
     int result = openNeedsMode(flags)
-                 ? orig_open(redirected, flags, mode)
-                 : orig_open(redirected, flags);
+                 ? originalOpen(redirected, flags, mode)
+                 : originalOpen(redirected, flags);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_open64(const char *pathname, int flags, ...) {
-    if (orig_open64 == nullptr) {
+int hookedOpen64(const char *pathname, int flags, ...) {
+    if (originalOpen64 == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -126,14 +126,14 @@ int new_open64(const char *pathname, int flags, ...) {
 
     const char *redirected = redirectPath(pathname);
     int result = openNeedsMode(flags)
-                 ? orig_open64(redirected, flags, mode)
-                 : orig_open64(redirected, flags);
+                 ? originalOpen64(redirected, flags, mode)
+                 : originalOpen64(redirected, flags);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-FILE *new_fopen(const char *pathname, const char *mode) {
-    if (orig_fopen == nullptr) {
+FILE *hookedFopen(const char *pathname, const char *mode) {
+    if (originalFopen == nullptr) {
         errno = ENOSYS;
         return nullptr;
     }
@@ -142,13 +142,13 @@ FILE *new_fopen(const char *pathname, const char *mode) {
         return nullptr;
     }
     const char *redirected = redirectPath(pathname);
-    FILE *result = orig_fopen(redirected, mode);
+    FILE *result = originalFopen(redirected, mode);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-FILE *new_freopen(const char *pathname, const char *mode, FILE *stream) {
-    if (orig_freopen == nullptr) {
+FILE *hookedFreopen(const char *pathname, const char *mode, FILE *stream) {
+    if (originalFreopen == nullptr) {
         errno = ENOSYS;
         return nullptr;
     }
@@ -157,13 +157,13 @@ FILE *new_freopen(const char *pathname, const char *mode, FILE *stream) {
         return nullptr;
     }
     const char *redirected = redirectPath(pathname);
-    FILE *result = orig_freopen(redirected, mode, stream);
+    FILE *result = originalFreopen(redirected, mode, stream);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_stat(const char *pathname, struct stat *statbuf) {
-    if (orig_stat == nullptr) {
+int hookedStat(const char *pathname, struct stat *statbuf) {
+    if (originalStat == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -172,13 +172,13 @@ int new_stat(const char *pathname, struct stat *statbuf) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    int result = orig_stat(redirected, statbuf);
+    int result = originalStat(redirected, statbuf);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_lstat(const char *pathname, struct stat *statbuf) {
-    if (orig_lstat == nullptr) {
+int hookedLstat(const char *pathname, struct stat *statbuf) {
+    if (originalLstat == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -187,13 +187,13 @@ int new_lstat(const char *pathname, struct stat *statbuf) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    int result = orig_lstat(redirected, statbuf);
+    int result = originalLstat(redirected, statbuf);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-DIR *new_opendir(const char *name) {
-    if (orig_opendir == nullptr) {
+DIR *hookedOpendir(const char *name) {
+    if (originalOpendir == nullptr) {
         errno = ENOSYS;
         return nullptr;
     }
@@ -202,13 +202,13 @@ DIR *new_opendir(const char *name) {
         return nullptr;
     }
     const char *redirected = redirectPath(name);
-    DIR *result = orig_opendir(redirected);
+    DIR *result = originalOpendir(redirected);
     releaseRedirectedPath(name, redirected);
     return result;
 }
 
-int new_mkdir(const char *pathname, mode_t mode) {
-    if (orig_mkdir == nullptr) {
+int hookedMkdir(const char *pathname, mode_t mode) {
+    if (originalMkdir == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -217,13 +217,13 @@ int new_mkdir(const char *pathname, mode_t mode) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    int result = orig_mkdir(redirected, mode);
+    int result = originalMkdir(redirected, mode);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_unlink(const char *pathname) {
-    if (orig_unlink == nullptr) {
+int hookedUnlink(const char *pathname) {
+    if (originalUnlink == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -232,13 +232,13 @@ int new_unlink(const char *pathname) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    int result = orig_unlink(redirected);
+    int result = originalUnlink(redirected);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_remove(const char *pathname) {
-    if (orig_remove == nullptr) {
+int hookedRemove(const char *pathname) {
+    if (originalRemove == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -247,13 +247,13 @@ int new_remove(const char *pathname) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    int result = orig_remove(redirected);
+    int result = originalRemove(redirected);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_rename(const char *oldpath, const char *newpath) {
-    if (orig_rename == nullptr) {
+int hookedRename(const char *oldpath, const char *newpath) {
+    if (originalRename == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -263,14 +263,14 @@ int new_rename(const char *oldpath, const char *newpath) {
     }
     const char *redirectedOld = redirectPath(oldpath);
     const char *redirectedNew = redirectPath(newpath);
-    int result = orig_rename(redirectedOld, redirectedNew);
+    int result = originalRename(redirectedOld, redirectedNew);
     releaseRedirectedPath(oldpath, redirectedOld);
     releaseRedirectedPath(newpath, redirectedNew);
     return result;
 }
 
-ssize_t new_readlink(const char *pathname, char *buf, size_t bufsiz) {
-    if (orig_readlink == nullptr) {
+ssize_t hookedReadlink(const char *pathname, char *buf, size_t bufsiz) {
+    if (originalReadlink == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -279,13 +279,13 @@ ssize_t new_readlink(const char *pathname, char *buf, size_t bufsiz) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    ssize_t result = orig_readlink(redirected, buf, bufsiz);
+    ssize_t result = originalReadlink(redirected, buf, bufsiz);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_chmod(const char *pathname, mode_t mode) {
-    if (orig_chmod == nullptr) {
+int hookedChmod(const char *pathname, mode_t mode) {
+    if (originalChmod == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -294,13 +294,13 @@ int new_chmod(const char *pathname, mode_t mode) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    int result = orig_chmod(redirected, mode);
+    int result = originalChmod(redirected, mode);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
 
-int new_access(const char *pathname, int mode) {
-    if (orig_access == nullptr) {
+int hookedAccess(const char *pathname, int mode) {
+    if (originalAccess == nullptr) {
         errno = ENOSYS;
         return -1;
     }
@@ -309,7 +309,7 @@ int new_access(const char *pathname, int mode) {
         return -1;
     }
     const char *redirected = redirectPath(pathname);
-    int result = orig_access(redirected, mode);
+    int result = originalAccess(redirected, mode);
     releaseRedirectedPath(pathname, redirected);
     return result;
 }
@@ -343,34 +343,34 @@ void FileSystemHook::init() {
     void *openTarget = xdl_sym(handle, "open", nullptr);
     void *open64Target = xdl_sym(handle, "open64", nullptr);
     if (openTarget != nullptr) {
-        if (DobbyHook(openTarget, (void *) new_open, (void **) &orig_open) == 0) {
+        if (DobbyHook(openTarget, (void *) hookedOpen, (void **) &originalOpen) == 0) {
             ALOGD("FileSystemHook: Hooked open at %p", openTarget);
         } else {
             ALOGE("FileSystemHook: Failed to hook open");
         }
     }
     if (open64Target != nullptr && open64Target != openTarget) {
-        if (DobbyHook(open64Target, (void *) new_open64, (void **) &orig_open64) == 0) {
+        if (DobbyHook(open64Target, (void *) hookedOpen64, (void **) &originalOpen64) == 0) {
             ALOGD("FileSystemHook: Hooked open64 at %p", open64Target);
         } else {
             ALOGE("FileSystemHook: Failed to hook open64");
         }
     } else if (open64Target != nullptr) {
-        orig_open64 = orig_open;
+        originalOpen64 = originalOpen;
     }
 
-    hookSymbol(handle, "fopen", (void *) new_fopen, (void **) &orig_fopen);
-    hookSymbol(handle, "freopen", (void *) new_freopen, (void **) &orig_freopen);
-    hookSymbol(handle, "stat", (void *) new_stat, (void **) &orig_stat);
-    hookSymbol(handle, "lstat", (void *) new_lstat, (void **) &orig_lstat);
-    hookSymbol(handle, "opendir", (void *) new_opendir, (void **) &orig_opendir);
-    hookSymbol(handle, "mkdir", (void *) new_mkdir, (void **) &orig_mkdir);
-    hookSymbol(handle, "unlink", (void *) new_unlink, (void **) &orig_unlink);
-    hookSymbol(handle, "remove", (void *) new_remove, (void **) &orig_remove);
-    hookSymbol(handle, "rename", (void *) new_rename, (void **) &orig_rename);
-    hookSymbol(handle, "readlink", (void *) new_readlink, (void **) &orig_readlink);
-    hookSymbol(handle, "chmod", (void *) new_chmod, (void **) &orig_chmod);
-    hookSymbol(handle, "access", (void *) new_access, (void **) &orig_access);
+    hookSymbol(handle, "fopen", (void *) hookedFopen, (void **) &originalFopen);
+    hookSymbol(handle, "freopen", (void *) hookedFreopen, (void **) &originalFreopen);
+    hookSymbol(handle, "stat", (void *) hookedStat, (void **) &originalStat);
+    hookSymbol(handle, "lstat", (void *) hookedLstat, (void **) &originalLstat);
+    hookSymbol(handle, "opendir", (void *) hookedOpendir, (void **) &originalOpendir);
+    hookSymbol(handle, "mkdir", (void *) hookedMkdir, (void **) &originalMkdir);
+    hookSymbol(handle, "unlink", (void *) hookedUnlink, (void **) &originalUnlink);
+    hookSymbol(handle, "remove", (void *) hookedRemove, (void **) &originalRemove);
+    hookSymbol(handle, "rename", (void *) hookedRename, (void **) &originalRename);
+    hookSymbol(handle, "readlink", (void *) hookedReadlink, (void **) &originalReadlink);
+    hookSymbol(handle, "chmod", (void *) hookedChmod, (void **) &originalChmod);
+    hookSymbol(handle, "access", (void *) hookedAccess, (void **) &originalAccess);
 
     xdl_close(handle);
 }

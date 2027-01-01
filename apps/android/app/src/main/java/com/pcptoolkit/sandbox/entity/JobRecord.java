@@ -10,10 +10,10 @@ import android.os.Parcelable;
 
 public class JobRecord implements Parcelable {
 
-    public JobInfo mJobInfo;
-    public ServiceInfo mServiceInfo;
+    public JobInfo jobInfo;
+    public ServiceInfo serviceInfo;
 
-    public JobService mJobService;
+    public JobService jobService;
 
     public JobRecord() {
     }
@@ -25,13 +25,13 @@ public class JobRecord implements Parcelable {
 
     @Override
     public void writeToParcel(Parcel dest, int flags) {
-        dest.writeParcelable(this.mJobInfo, flags);
-        dest.writeParcelable(this.mServiceInfo, flags);
+        dest.writeParcelable(this.jobInfo, flags);
+        dest.writeParcelable(this.serviceInfo, flags);
     }
 
     protected JobRecord(Parcel in) {
-        this.mJobInfo = in.readParcelable(JobInfo.class.getClassLoader());
-        this.mServiceInfo = in.readParcelable(ServiceInfo.class.getClassLoader());
+        this.jobInfo = in.readParcelable(JobInfo.class.getClassLoader());
+        this.serviceInfo = in.readParcelable(ServiceInfo.class.getClassLoader());
     }
 
     public static final Creator<JobRecord> CREATOR = new Creator<JobRecord>() {

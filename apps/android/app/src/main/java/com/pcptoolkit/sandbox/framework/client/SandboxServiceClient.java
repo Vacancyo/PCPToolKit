@@ -2,155 +2,121 @@ package com.pcptoolkit.sandbox.framework.client;
 
 import android.os.IBinder;
 import android.os.IInterface;
+import android.os.SystemClock;
 import android.util.Log;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import com.pcptoolkit.sandbox.SandboxEngine;
-import com.pcptoolkit.sandbox.reflection.utils.Reflector;
-
 
 public abstract class SandboxServiceClient<Service extends IInterface> {
     public static final String TAG = "SandboxServiceClient";
+    private static final long RETRY_TIMEOUT_MS = 2000;
+    private volatile Connection<Service> connection;
+    private long retryAfter;
+    private Method asInterface;
 
-    private Service mService;
-    private final AtomicBoolean mServiceCreationFailed = new AtomicBoolean(false);
-    private long mLastRetryTime = 0;
-    private long mLastServiceCreationTime = 0;
-    private static final long RETRY_TIMEOUT_MS = 2000; 
-    private static final long MIN_SERVICE_CREATION_INTERVAL_MS = 50; 
-    
-    
-    private static final AtomicInteger globalServiceFailureCount = new AtomicInteger(0);
-    private static final long GLOBAL_FAILURE_RESET_INTERVAL_MS = 30000; 
-    private static long lastGlobalFailureReset = 0;
+    private static final class Connection<T extends IInterface> {
+        final T service;
+        final IBinder binder;
+        final IBinder.DeathRecipient recipient;
+        Connection(T service, IBinder binder, IBinder.DeathRecipient recipient) {
+            this.service = service;
+            this.binder = binder;
+            this.recipient = recipient;
+        }
+    }
 
     protected abstract String getServiceName();
 
+    // Small acquisition seam for deterministic JVM regression tests.
+    protected IBinder resolveBinder() {
+        return SandboxEngine.get().getService(getServiceName());
+    }
+
     public Service getService() {
-        
-        if (mServiceCreationFailed.get()) {
-            long currentTime = System.currentTimeMillis();
-            if (currentTime - mLastRetryTime < RETRY_TIMEOUT_MS) {
-                Log.d(TAG, "Skipping service creation for " + getServiceName() + " due to recent failure");
-                return null;
-            }
-            
-            mServiceCreationFailed.set(false);
-        }
+        Connection<Service> current = connection;
+        if (current != null && current.binder.isBinderAlive()) return current.service;
+        return connect();
+    }
 
-        if (mService != null && mService.asBinder().pingBinder() && mService.asBinder().isBinderAlive()) {
-            return mService;
-        }
-
-        
-        long currentTime = System.currentTimeMillis();
-        if (currentTime - mLastServiceCreationTime < MIN_SERVICE_CREATION_INTERVAL_MS) {
-            Log.d(TAG, "Rate limiting service creation for " + getServiceName());
-            return mService; 
-        }
-
+    @SuppressWarnings("unchecked")
+    private synchronized Service connect() {
+        Connection<Service> current = connection;
+        if (current != null && current.binder.isBinderAlive()) return current.service;
+        if (current != null) discard(current);
+        if (SystemClock.elapsedRealtime() < retryAfter) return null;
         try {
-            IBinder binder = SandboxEngine.get().getService(getServiceName());
-            if (binder == null) {
-                Log.w(TAG, "Failed to get binder for service: " + getServiceName());
-                markServiceCreationFailed();
-                return null;
+            IBinder binder = resolveBinder();
+            if (binder == null || !binder.isBinderAlive()) {
+                return failed();
             }
-            
-            
+            if (asInterface == null) {
+                Class<?> type = (Class<?>) ((ParameterizedType) getClass()
+                        .getGenericSuperclass()).getActualTypeArguments()[0];
+                asInterface = Class.forName(type.getName() + "$Stub", true, type.getClassLoader())
+                        .getMethod("asInterface", IBinder.class);
+            }
+            Service service = (Service) asInterface.invoke(null, binder);
+            if (service == null || !binder.isBinderAlive()) return failed();
+            // Use a distinct callback per connection, even if the Binder object is reused.
+            IBinder.DeathRecipient recipient = new IBinder.DeathRecipient() {
+                @Override public void binderDied() { invalidate(this); }
+            };
+            Connection<Service> next = new Connection<>(service, binder, recipient);
+            binder.linkToDeath(recipient, 0);
+            connection = next;
             if (!binder.isBinderAlive()) {
-                Log.w(TAG, "Binder is not alive for service: " + getServiceName());
-                markServiceCreationFailed();
-                return null;
+                discard(next);
+                return failed();
             }
-            
-            String stubClassName = getTClass().getName() + "$Stub";
-            Log.d(TAG, "Creating service for: " + stubClassName);
-            
-            mService = Reflector.on(stubClassName).method("asInterface", IBinder.class)
-                    .call(binder);
-            
-            if (mService != null) {
-                
-                try {
-                    if (!mService.asBinder().isBinderAlive()) {
-                        Log.w(TAG, "Service binder is not alive after creation: " + getServiceName());
-                        mService = null;
-                        markServiceCreationFailed();
-                        return null;
-                    }
-                } catch (Exception e) {
-                    Log.w(TAG, "Error checking service binder health: " + getServiceName(), e);
-                    mService = null;
-                    markServiceCreationFailed();
-                    return null;
-                }
-                
-                final Service serviceRef = mService; 
-                try {
-                    serviceRef.asBinder().linkToDeath(new IBinder.DeathRecipient() {
-                        @Override
-                        public void binderDied() {
-                            try {
-                                if (serviceRef != null && serviceRef.asBinder() != null) {
-                                    serviceRef.asBinder().unlinkToDeath(this, 0);
-                                }
-                            } catch (Exception e) {
-                                Log.w(TAG, "Error unlinking death recipient for " + getServiceName(), e);
-                            }
-                            mService = null;
-                            Log.w(TAG, "Service died: " + getServiceName());
-                        }
-                    }, 0);
-                } catch (Exception e) {
-                    Log.w(TAG, "Error linking death recipient for " + getServiceName(), e);
-                    
-                }
-                
-                Log.d(TAG, "Successfully created service: " + getServiceName());
-                mServiceCreationFailed.set(false); 
-                mLastServiceCreationTime = currentTime; 
-            } else {
-                Log.w(TAG, "Failed to create service instance for: " + getServiceName());
-                markServiceCreationFailed();
-            }
-            
-            return mService;
-        } catch (Throwable e) {
-            Log.e(TAG, "Error creating service for " + getServiceName(), e);
-            markServiceCreationFailed();
-            return null;
+            retryAfter = 0;
+            return service;
+        } catch (Exception | LinkageError e) {
+            Log.e(TAG, "Unable to connect to " + getServiceName(), e);
+            return failed();
         }
     }
 
-    private void markServiceCreationFailed() {
-        mServiceCreationFailed.set(true);
-        mLastRetryTime = System.currentTimeMillis();
+    private Service failed() {
+        retryAfter = SystemClock.elapsedRealtime() + RETRY_TIMEOUT_MS;
+        return null;
     }
-    
-    
-    public void clearServiceCache() {
-        mService = null;
-        Log.d(TAG, "Cleared service cache for " + getServiceName());
-    }
-    
-    
-    public boolean isServiceHealthy() {
-        if (mService == null) {
-            return false;
+
+    private synchronized void invalidate(IBinder.DeathRecipient recipient) {
+        Connection<Service> current = connection;
+        if (current != null && current.recipient == recipient) {
+            discard(current);
+            retryAfter = 0;
         }
+    }
+
+    private void discard(Connection<Service> current) {
+        connection = null;
         try {
-            return mService.asBinder().pingBinder() && mService.asBinder().isBinderAlive();
-        } catch (Exception e) {
-            Log.w(TAG, "Service health check failed for " + getServiceName(), e);
-            return false;
+            current.binder.unlinkToDeath(current.recipient, 0);
+        } catch (RuntimeException ignored) {
         }
     }
 
-    private Class<Service> getTClass() {
-        return (Class<Service>) ((ParameterizedType) getClass().getGenericSuperclass()).getActualTypeArguments()[0];
+    public synchronized void clearServiceCache() {
+        Connection<Service> current = connection;
+        if (current != null) discard(current);
+        retryAfter = 0;
+    }
+
+    /** DeadObjectException can arrive after another thread has already reconnected. */
+    protected synchronized void clearDeadServiceCache() {
+        Connection<Service> current = connection;
+        if (current == null || !current.binder.isBinderAlive()) {
+            if (current != null) discard(current);
+            retryAfter = 0;
+        }
+    }
+
+    public boolean isServiceHealthy() {
+        Connection<Service> current = connection;
+        return current != null && current.binder.isBinderAlive();
     }
 }

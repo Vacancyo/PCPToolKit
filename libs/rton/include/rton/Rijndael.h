@@ -52,13 +52,13 @@ public:
     void decryptBlock(std::uint8_t* s) const;
 
 private:
-    int Nb_;                         ///< 分组包含的 32 位字数
-    int Nk_;                         ///< 密钥包含的 32 位字数
-    int Nr_ = 0;                     ///< 加密轮数
-    std::vector<std::uint8_t> w_;    ///< 扩展后的轮密钥
-    static std::uint8_t sbox_[256];  ///< S 盒
-    static std::uint8_t inv_[256];   ///< 逆 S 盒
-    static bool ready_;              ///< S 盒是否已生成
+    int blockWords;                         ///< 分组包含的 32 位字数
+    int keyWords;                         ///< 密钥包含的 32 位字数
+    int roundCount = 0;                     ///< 加密轮数
+    std::vector<std::uint8_t> expandedKey;    ///< 扩展后的轮密钥
+    static std::uint8_t sBox[256];  ///< S 盒
+    static std::uint8_t inverseSBox[256];   ///< 逆 S 盒
+    static bool tablesReady;              ///< S 盒是否已生成
 
     /**
      * @brief 计算 GF（2^8） 上乘以 2 的结果。

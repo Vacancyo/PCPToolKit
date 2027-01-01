@@ -42,17 +42,17 @@ public:
      * @brief 构造读取器。
      * @param b 字节数据。
      */
-    explicit Reader(const Bytes& b) : d_(b) {}
+    explicit Reader(const Bytes& b) : inputBytes(b) {}
 
     /**
      * @brief 当前读取位置。
      */
-    size_t pos() const { return pos_; }
+    size_t pos() const { return readPosition; }
 
     /**
      * @brief 回退 1 字节。用于报错时定位到出错的类型字节。
      */
-    void back() { pos_--; }
+    void back() { readPosition--; }
 
     /**
      * @brief 抛出 RTON 错误。
@@ -126,8 +126,8 @@ public:
     void expect8(std::uint8_t x);
 
 private:
-    const Bytes& d_;  ///< 被读取的数据
-    size_t pos_ = 0;  ///< 当前读取位置
+    const Bytes& inputBytes;  ///< 被读取的数据
+    size_t readPosition = 0;  ///< 当前读取位置
 };
 
 }  // namespace pcp::rton

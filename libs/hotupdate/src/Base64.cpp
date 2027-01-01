@@ -25,7 +25,7 @@ namespace pcp::hotupdate {
 
 namespace {
 
-const char kAlphabet[] =
+const char ALPHABET[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /**
@@ -52,25 +52,25 @@ std::string base64Encode(const Bytes& data) {
         const unsigned v = (static_cast<unsigned>(data[i]) << 16) |
                            (static_cast<unsigned>(data[i + 1]) << 8) |
                            static_cast<unsigned>(data[i + 2]);
-        out.push_back(kAlphabet[(v >> 18) & 0x3F]);
-        out.push_back(kAlphabet[(v >> 12) & 0x3F]);
-        out.push_back(kAlphabet[(v >> 6) & 0x3F]);
-        out.push_back(kAlphabet[v & 0x3F]);
+        out.push_back(ALPHABET[(v >> 18) & 0x3F]);
+        out.push_back(ALPHABET[(v >> 12) & 0x3F]);
+        out.push_back(ALPHABET[(v >> 6) & 0x3F]);
+        out.push_back(ALPHABET[v & 0x3F]);
         i += 3;
     }
     const size_t rest = data.size() - i;
     if (rest == 1) {
         const unsigned v = static_cast<unsigned>(data[i]) << 16;
-        out.push_back(kAlphabet[(v >> 18) & 0x3F]);
-        out.push_back(kAlphabet[(v >> 12) & 0x3F]);
+        out.push_back(ALPHABET[(v >> 18) & 0x3F]);
+        out.push_back(ALPHABET[(v >> 12) & 0x3F]);
         out.push_back('=');
         out.push_back('=');
     } else if (rest == 2) {
         const unsigned v = (static_cast<unsigned>(data[i]) << 16) |
                            (static_cast<unsigned>(data[i + 1]) << 8);
-        out.push_back(kAlphabet[(v >> 18) & 0x3F]);
-        out.push_back(kAlphabet[(v >> 12) & 0x3F]);
-        out.push_back(kAlphabet[(v >> 6) & 0x3F]);
+        out.push_back(ALPHABET[(v >> 18) & 0x3F]);
+        out.push_back(ALPHABET[(v >> 12) & 0x3F]);
+        out.push_back(ALPHABET[(v >> 6) & 0x3F]);
         out.push_back('=');
     }
     return out;

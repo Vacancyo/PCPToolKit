@@ -88,13 +88,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val AccentColor = PcpColors.Core1
+private val ACCENT_COLOR = PcpColors.CORE_1
 
 /** 图像块的固定高度，空状态与预览状态共用，图片在内部等比缩放。 */
-private val FrameHeight = 268.dp
+private val FRAME_HEIGHT = 268.dp
 
 /** 输出文本块的高度。 */
-private val ResultHeight = 148.dp
+private val RESULT_HEIGHT = 148.dp
 
 /** 与原生校验一致的编码像素上限。 */
 private const val MAX_ENCODE_PIXELS = 16_777_216L
@@ -307,7 +307,7 @@ internal fun ImageEncodePage() {
                     .fillMaxWidth()
                     .widthIn(max = 520.dp),
                 shape = RoundedCornerShape(22.dp),
-                color = PcpColors.Primary1,
+                color = PcpColors.PRIMARY_1,
                 tonalElevation = 0.dp
             ) {
                 Column {
@@ -352,7 +352,7 @@ internal fun ImageEncodePage() {
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(onClick = { chooserOpen = false }) {
-                            Text(t("common.cancel"), color = AccentColor)
+                            Text(t("common.cancel"), color = ACCENT_COLOR)
                         }
                     }
                 }
@@ -409,7 +409,7 @@ private fun ImportBlock(enabled: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .height(FrameHeight)
+            .height(FRAME_HEIGHT)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .clip(shape)
             .padding(horizontal = 18.dp, vertical = 22.dp),
@@ -420,10 +420,10 @@ private fun ImportBlock(enabled: Boolean, onClick: () -> Unit) {
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(AccentColor.copy(alpha = 0.12f)),
+                .background(ACCENT_COLOR.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = "+", color = AccentColor, fontSize = 25.sp)
+            Text(text = "+", color = ACCENT_COLOR, fontSize = 25.sp)
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -454,7 +454,7 @@ private fun PreviewBlock(bitmap: Bitmap, enabled: Boolean, onClear: () -> Unit) 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(FrameHeight),
+            .height(FRAME_HEIGHT),
         color = MaterialTheme.colorScheme.surface,
         shape = shape,
         border = BorderStroke(
@@ -510,7 +510,7 @@ private fun ResultBlock(text: String, onCopy: () -> Unit, onClear: () -> Unit) {
         Box(
             Modifier
                 .weight(1f)
-                .height(ResultHeight)
+                .height(RESULT_HEIGHT)
                 .border(
                     1.dp,
                     MaterialTheme.colorScheme.outline,

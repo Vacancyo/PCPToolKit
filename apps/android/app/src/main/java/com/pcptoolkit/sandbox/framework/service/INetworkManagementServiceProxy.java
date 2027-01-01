@@ -45,7 +45,7 @@ public class INetworkManagementServiceProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getNetworkStatsUidDetail")
-    public static class getNetworkStatsUidDetail extends MethodHook {
+    public static class GetNetworkStatsUidDetail extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             MethodParameterUtils.replaceFirstUid(args);

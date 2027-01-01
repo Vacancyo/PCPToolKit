@@ -35,20 +35,20 @@ namespace pcp::script {
  * @brief 视觉流程对外暴露的结构化状态码（与 Kotlin 侧 VisionStatusCode 保持一致）。
  */
 enum class VisionStatusCode : int {
-    Ok = 0,
-    SearchIncomplete = 1,
-    InvalidTemplate = 2,
-    DecodeFailed = 3,
-    InvalidRoi = 4,
-    TemplateTooLarge = 5,
-    InvalidFrame = 6,
-    CaptureFailed = 7,
-    RateLimited = 8,
-    ServiceUnavailable = 9,
-    SecureWindow = 10,
-    Timeout = 11,
-    Cancelled = 12,
-    NativeError = 13
+    OK = 0,
+    SEARCH_INCOMPLETE = 1,
+    INVALID_TEMPLATE = 2,
+    DECODE_FAILED = 3,
+    INVALID_ROI = 4,
+    TEMPLATE_TOO_LARGE = 5,
+    INVALID_FRAME = 6,
+    CAPTURE_FAILED = 7,
+    RATE_LIMITED = 8,
+    SERVICE_UNAVAILABLE = 9,
+    SECURE_WINDOW = 10,
+    TIMEOUT = 11,
+    CANCELLED = 12,
+    NATIVE_ERROR = 13
 };
 
 /**
@@ -78,7 +78,7 @@ struct ScaleSearchOutcome {
  * @brief 批量多尺度搜索结果。
  */
 struct MultiScaleSearchResult {
-    VisionStatusCode status = VisionStatusCode::Ok;
+    VisionStatusCode status = VisionStatusCode::OK;
     std::vector<ScaleSearchOutcome> scales;
 };
 

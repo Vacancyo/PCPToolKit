@@ -17,12 +17,12 @@ public class ProxyBroadcastReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         intent.setExtrasClassLoader(context.getClassLoader());
         ProxyBroadcastRecord record = ProxyBroadcastRecord.create(intent);
-        if (record.mIntent == null) {
+        if (record.intent == null) {
             return;
         }
         PendingResult pendingResult = goAsync();
         try {
-            SandboxEngine.getSandboxActivityManager().scheduleBroadcastReceiver(record.mIntent, new PendingResultData(pendingResult), record.mUserId);
+            SandboxEngine.getSandboxActivityManager().scheduleBroadcastReceiver(record.intent, new PendingResultData(pendingResult), record.userId);
         } catch (RemoteException e) {
             pendingResult.finish();
         }

@@ -12,11 +12,11 @@ import java.lang.reflect.Modifier;
 public class Reflector {
     public static final String LOG_TAG ="Reflector";
     
-    protected Class<?> mType;
-    protected Object mCaller;
-    protected Constructor<?> mConstructor;
-    protected Field mField;
-    protected Method mMethod;
+    protected Class<?> type;
+    protected Object caller;
+    protected Constructor<?> constructor;
+    protected Field field;
+    protected Method method;
     
     
     public static Reflector on(String name) throws Exception {
@@ -37,7 +37,7 @@ public class Reflector {
     
     public static Reflector on(Class<?> type) {
         Reflector reflector = new Reflector();
-        reflector.mType = type;
+        reflector.type = type;
         return reflector;
     }
     
@@ -51,10 +51,10 @@ public class Reflector {
     
     public Reflector constructor(Class<?>... parameterTypes) throws Exception {
         try {
-            mConstructor = mType.getDeclaredConstructor(parameterTypes);
-            mConstructor.setAccessible(true);
-            mField = null;
-            mMethod = null;
+            constructor = type.getDeclaredConstructor(parameterTypes);
+            constructor.setAccessible(true);
+            field = null;
+            method = null;
             return this;
         } catch (Throwable e) {
             throw new Exception("Oops!", e);
@@ -63,11 +63,11 @@ public class Reflector {
     
     @SuppressWarnings("unchecked")
     public <R> R newInstance(Object... initargs) throws Exception {
-        if (mConstructor == null) {
+        if (constructor == null) {
             throw new Exception("Constructor was null!");
         }
         try {
-            return (R) mConstructor.newInstance(initargs);
+            return (R) constructor.newInstance(initargs);
         } catch (InvocationTargetException e) {
             throw new Exception("Oops!", e.getTargetException());
         } catch (Throwable e) {
@@ -76,10 +76,10 @@ public class Reflector {
     }
     
     protected Object checked(Object caller) throws Exception {
-        if (caller == null || mType.isInstance(caller)) {
+        if (caller == null || type.isInstance(caller)) {
             return caller;
         }
-        throw new Exception("Caller [" + caller + "] is not a instance of type [" + mType + "]!");
+        throw new Exception("Caller [" + caller + "] is not a instance of type [" + type + "]!");
     }
     
     protected void check(Object caller, Member member, String name) throws Exception {
@@ -93,21 +93,21 @@ public class Reflector {
     }
     
     public Reflector bind(Object caller) throws Exception {
-        mCaller = checked(caller);
+        this.caller = checked(caller);
         return this;
     }
     
     public Reflector unbind() {
-        mCaller = null;
+        caller = null;
         return this;
     }
     
     public Reflector field(String name) throws Exception {
         try {
-            mField = findField(name);
-            mField.setAccessible(true);
-            mConstructor = null;
-            mMethod = null;
+            field = findField(name);
+            field.setAccessible(true);
+            constructor = null;
+            method = null;
             return this;
         } catch (Throwable e) {
             throw new Exception("Oops!", e);
@@ -115,14 +115,14 @@ public class Reflector {
     }
 
     public Field getField() {
-        return mField;
+        return field;
     }
 
     protected Field findField(String name) throws NoSuchFieldException {
         try {
-            return mType.getField(name);
+            return type.getField(name);
         } catch (NoSuchFieldException e) {
-            for (Class<?> cls = mType; cls != null; cls = cls.getSuperclass()) {
+            for (Class<?> cls = type; cls != null; cls = cls.getSuperclass()) {
                 try {
                     return cls.getDeclaredField(name);
                 } catch (NoSuchFieldException ex) {
@@ -133,29 +133,28 @@ public class Reflector {
         }
     }
     
-    @SuppressWarnings("unchecked")
     public <R> R get() throws Exception {
-        return get(mCaller);
+        return get(caller);
     }
     
     @SuppressWarnings("unchecked")
     public <R> R get(Object caller) throws Exception {
-        check(caller, mField, "Field");
+        check(caller, field, "Field");
         try {
-            return (R) mField.get(caller);
+            return (R) field.get(caller);
         } catch (Throwable e) {
             throw new Exception("Oops!", e);
         }
     }
     
     public Reflector set(Object value) throws Exception {
-        return set(mCaller, value);
+        return set(caller, value);
     }
     
     public Reflector set(Object caller, Object value) throws Exception {
-        check(caller, mField, "Field");
+        check(caller, field, "Field");
         try {
-            mField.set(caller, value);
+            field.set(caller, value);
             return this;
         } catch (Throwable e) {
             throw new Exception("Oops!", e);
@@ -164,10 +163,10 @@ public class Reflector {
     
     public Reflector method(String name, Class<?>... parameterTypes) throws Exception {
         try {
-            mMethod = findMethod(name, parameterTypes);
-            mMethod.setAccessible(true);
-            mConstructor = null;
-            mField = null;
+            method = findMethod(name, parameterTypes);
+            method.setAccessible(true);
+            constructor = null;
+            field = null;
             return this;
         } catch (NoSuchMethodException e) {
             throw new Exception("Oops!", e);
@@ -175,14 +174,14 @@ public class Reflector {
     }
 
     public Method getMethod() {
-        return mMethod;
+        return method;
     }
 
     protected Method findMethod(String name, Class<?>... parameterTypes) throws NoSuchMethodException {
         try {
-            return mType.getMethod(name, parameterTypes);
+            return type.getMethod(name, parameterTypes);
         } catch (NoSuchMethodException e) {
-            for (Class<?> cls = mType; cls != null; cls = cls.getSuperclass()) {
+            for (Class<?> cls = type; cls != null; cls = cls.getSuperclass()) {
                 try {
                     return cls.getDeclaredMethod(name, parameterTypes);
                 } catch (NoSuchMethodException ex) {
@@ -194,14 +193,14 @@ public class Reflector {
     }
     
     public <R> R call(Object... args) throws Exception {
-        return callByCaller(mCaller, args);
+        return callByCaller(caller, args);
     }
     
     @SuppressWarnings("unchecked")
     public <R> R callByCaller(Object caller, Object... args) throws Exception {
-        check(caller, mMethod, "Method");
+        check(caller, method, "Method");
         try {
-            return (R) mMethod.invoke(caller, args);
+            return (R) method.invoke(caller, args);
         } catch (InvocationTargetException e) {
             throw new Exception("Oops!", e.getTargetException());
         } catch (Throwable e) {
@@ -211,7 +210,7 @@ public class Reflector {
     
     public static class QuietReflector extends Reflector {
         
-        protected Throwable mIgnored;
+        protected Throwable ignored;
     
         public static QuietReflector on(String name) {
             return on(name, true, QuietReflector.class.getClassLoader());
@@ -238,8 +237,8 @@ public class Reflector {
     
         private static QuietReflector on(Class<?> type, Throwable ignored) {
             QuietReflector reflector = new QuietReflector();
-            reflector.mType = type;
-            reflector.mIgnored = ignored;
+            reflector.type = type;
+            reflector.ignored = ignored;
             return reflector;
         }
     
@@ -255,15 +254,15 @@ public class Reflector {
         }
     
         public Throwable getIgnored() {
-            return mIgnored;
+            return ignored;
         }
     
         protected boolean skip() {
-            return skipAlways() || mIgnored != null;
+            return skipAlways() || ignored != null;
         }
         
         protected boolean skipAlways() {
-            return mType == null;
+            return type == null;
         }
     
         @Override
@@ -272,10 +271,10 @@ public class Reflector {
                 return this;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 super.constructor(parameterTypes);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return this;
@@ -287,10 +286,10 @@ public class Reflector {
                 return null;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 return super.newInstance(initargs);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return null;
@@ -302,10 +301,10 @@ public class Reflector {
                 return this;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 super.bind(obj);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return this;
@@ -323,10 +322,10 @@ public class Reflector {
                 return this;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 super.field(name);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return this;
@@ -338,10 +337,10 @@ public class Reflector {
                 return null;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 return super.get();
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return null;
@@ -353,10 +352,10 @@ public class Reflector {
                 return null;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 return super.get(caller);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return null;
@@ -368,10 +367,10 @@ public class Reflector {
                 return this;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 super.set(value);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return this;
@@ -383,10 +382,10 @@ public class Reflector {
                 return this;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 super.set(caller, value);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return this;
@@ -398,10 +397,10 @@ public class Reflector {
                 return this;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 super.method(name, parameterTypes);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return this;
@@ -413,10 +412,10 @@ public class Reflector {
                 return null;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 return super.call(args);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return null;
@@ -428,10 +427,10 @@ public class Reflector {
                 return null;
             }
             try {
-                mIgnored = null;
+                ignored = null;
                 return super.callByCaller(caller, args);
             } catch (Throwable e) {
-                mIgnored = e;
+                ignored = e;
 
             }
             return null;

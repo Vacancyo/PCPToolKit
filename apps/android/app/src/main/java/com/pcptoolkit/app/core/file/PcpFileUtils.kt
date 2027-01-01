@@ -7,6 +7,7 @@
  */
 package com.pcptoolkit.app.core.file
 
+import android.system.Os
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -18,6 +19,30 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 internal const val FILE_COPY_BUFFER_SIZE = 1024 * 1024
+
+data class FileProperties(
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long,
+    val lastModified: Long,
+    val permissions: String,
+    val owner: String,
+    val group: String
+)
+
+internal fun readFileProperties(file: File, zeroDirectorySize: Boolean = false): FileProperties {
+    val stat = runCatching { Os.stat(file.absolutePath) }.getOrNull()
+    val isDirectory = file.isDirectory
+    return FileProperties(
+        name = file.name,
+        isDirectory = isDirectory,
+        size = if (zeroDirectorySize && isDirectory) 0L else stat?.st_size ?: file.length(),
+        lastModified = stat?.st_mtime?.times(1000L) ?: file.lastModified(),
+        permissions = stat?.st_mode?.let(::formatUnixPermissions) ?: "---------",
+        owner = stat?.st_uid?.toString() ?: "?",
+        group = stat?.st_gid?.toString() ?: "?"
+    )
+}
 
 /** 拆分主文件名与扩展名，前导点文件整体视为主名。 */
 internal fun splitFileName(name: String): Pair<String, String> {

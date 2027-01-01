@@ -15,7 +15,7 @@ import com.pcptoolkit.sandbox.utils.MethodParameterUtils;
 import com.pcptoolkit.sandbox.utils.Slog;
 
 
-public class GmsProxy extends BinderInvocationStub {
+public class GMSProxy extends BinderInvocationStub {
     public static final String TAG = "GmsProxy";
 
     private static boolean isGmsEnabledForCurrentUser() {
@@ -26,7 +26,7 @@ public class GmsProxy extends BinderInvocationStub {
         }
     }
 
-    public GmsProxy() {
+    public GMSProxy() {
         super(MirrorServiceManager.get().getService("gms"));
     }
 

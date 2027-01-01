@@ -109,31 +109,31 @@ public class BuildCompat {
     }
 
 
-    private static ROMType sRomType;
+    private static ROMType romType;
 
     public static ROMType getROMType() {
-        if (sRomType == null) {
+        if (romType == null) {
             if (isEMUI()) {
-                sRomType = ROMType.EMUI;
+                romType = ROMType.EMUI;
             } else if (isMIUI()) {
-                sRomType = ROMType.MIUI;
+                romType = ROMType.MIUI;
             } else if (isFlyme()) {
-                sRomType = ROMType.FLYME;
+                romType = ROMType.FLYME;
             } else if (isColorOS()) {
-                sRomType = ROMType.COLOR_OS;
+                romType = ROMType.COLOR_OS;
             } else if (is360UI()) {
-                sRomType = ROMType._360;
+                romType = ROMType._360;
             } else if (isLetv()) {
-                sRomType = ROMType.LETV;
+                romType = ROMType.LETV;
             } else if (isVivo()) {
-                sRomType = ROMType.VIVO;
+                romType = ROMType.VIVO;
             } else if (isSamsung()) {
-                sRomType = ROMType.SAMSUNG;
+                romType = ROMType.SAMSUNG;
             } else {
-                sRomType = ROMType.OTHER;
+                romType = ROMType.OTHER;
             }
         }
-        return sRomType;
+        return romType;
     }
 
     public enum ROMType {

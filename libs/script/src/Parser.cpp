@@ -28,7 +28,7 @@
 namespace pcp::script {
 
 ScriptParser::ScriptParser(std::string source)
-    : tokens_(Lexer(std::move(source)).tokenize()) {}
+    : tokenList(Lexer(std::move(source)).tokenize()) {}
 
 Program parseScript(std::string_view source) {
     return ScriptParser(std::string(source)).parse();
@@ -36,17 +36,17 @@ Program parseScript(std::string_view source) {
 
 Program ScriptParser::parse() {
     Program program;
-    while (!check(TokenKind::End)) {
+    while (!check(TokenKind::END)) {
         program.statements.push_back(parseStatement());
     }
     return program;
 }
 
 StatementPtr ScriptParser::parseStatement() {
-    if (check(TokenKind::Variable)) {
+    if (check(TokenKind::VARIABLE)) {
         // 目标先按后缀表达式解析（允许 `$list[0]`），后面跟等号即为赋值
         auto target = parsePostfix();
-        if (match(TokenKind::Equal)) {
+        if (match(TokenKind::EQUAL)) {
             const int line = target->line;
             auto value = parseExpression();
             expectNewline();
@@ -56,16 +56,16 @@ StatementPtr ScriptParser::parseStatement() {
     }
     if (matchKeyword("define")) {
         const int line = previous().line;
-        const Token& name = expect(TokenKind::Identifier, "Expected an image object name after 'define'");
-        expect(TokenKind::Equal, "Expected '=' after the image object name");
-        const Token& text = expect(TokenKind::String, "Expected a quoted template text");
+        const Token& name = expect(TokenKind::IDENTIFIER, "Expected an image object name after 'define'");
+        expect(TokenKind::EQUAL, "Expected '=' after the image object name");
+        const Token& text = expect(TokenKind::STRING, "Expected a quoted template text");
         expectNewline();
         return std::make_unique<DefineStatement>(line, name.text, text.text);
     }
     if (matchKeyword("let")) {
         const int line = previous().line;
-        const Token& variable = expect(TokenKind::Variable, "Expected a variable after 'let'");
-        expect(TokenKind::Equal, "Expected '=' after the variable");
+        const Token& variable = expect(TokenKind::VARIABLE, "Expected a variable after 'let'");
+        expect(TokenKind::EQUAL, "Expected '=' after the variable");
         auto expression = parseExpression();
         expectNewline();
         return std::make_unique<LetStatement>(line, variable.text, std::move(expression));
@@ -77,14 +77,14 @@ StatementPtr ScriptParser::parseStatement() {
             auto text = parseArgument();
             expectNewline();
             return std::make_unique<FileStatement>(
-                line, FileAction::CreateFile, std::move(path), std::move(text)
+                line, FileAction::CREATE_FILE, std::move(path), std::move(text)
             );
         }
         if (matchKeyword("folder")) {
             auto path = parseArgument();
             expectNewline();
             return std::make_unique<FileStatement>(
-                line, FileAction::CreateFolder, std::move(path)
+                line, FileAction::CREATE_FOLDER, std::move(path)
             );
         }
         error("Expected 'file' or 'folder' after 'create'");
@@ -95,14 +95,14 @@ StatementPtr ScriptParser::parseStatement() {
             auto path = parseArgument();
             expectNewline();
             return std::make_unique<FileStatement>(
-                line, FileAction::DeleteFile, std::move(path)
+                line, FileAction::DELETE_FILE, std::move(path)
             );
         }
         if (matchKeyword("folder")) {
             auto path = parseArgument();
             expectNewline();
             return std::make_unique<FileStatement>(
-                line, FileAction::DeleteFolder, std::move(path)
+                line, FileAction::DELETE_FOLDER, std::move(path)
             );
         }
         error("Expected 'file' or 'folder' after 'delete'");
@@ -179,19 +179,19 @@ StatementPtr ScriptParser::parseStatement() {
 
 StatementPtr ScriptParser::parseVision(bool findAll) {
     const int line = previous().line;
-    const Token& compareToken = expect(TokenKind::Identifier, "Expected 'grey' or 'color'");
+    const Token& compareToken = expect(TokenKind::IDENTIFIER, "Expected 'grey' or 'color'");
     bool color = false;
     if (compareToken.text == "color") {
         color = true;
     } else if (compareToken.text != "grey") {
         throw ScriptParseError("Expected 'grey' or 'color'", compareToken.line, compareToken.column);
     }
-    const Token& modeToken = expect(TokenKind::Identifier, "Expected 'rect' or 'coord'");
+    const Token& modeToken = expect(TokenKind::IDENTIFIER, "Expected 'rect' or 'coord'");
     VisionRegionMode mode;
     if (modeToken.text == "rect") {
-        mode = VisionRegionMode::Rect;
+        mode = VisionRegionMode::RECT;
     } else if (modeToken.text == "coord") {
-        mode = VisionRegionMode::Coord;
+        mode = VisionRegionMode::COORD;
     } else {
         throw ScriptParseError("Expected 'rect' or 'coord'", modeToken.line, modeToken.column);
     }
@@ -202,9 +202,9 @@ StatementPtr ScriptParser::parseVision(bool findAll) {
     for (int i = 0; i < 4; ++i) values.push_back(parseArgument());
     ExprPtr timeout;
     ExprPtr threshold;
-    if (!check(TokenKind::Newline)) {
+    if (!check(TokenKind::NEWLINE)) {
         timeout = parseArgument();
-        if (!check(TokenKind::Newline)) threshold = parseArgument();
+        if (!check(TokenKind::NEWLINE)) threshold = parseArgument();
     }
     expectNewline();
     return std::make_unique<VisionStatement>(
@@ -239,7 +239,7 @@ StatementPtr ScriptParser::parseIf() {
 
 StatementPtr ScriptParser::parseFor() {
     const int line = previous().line;
-    const Token& variable = expect(TokenKind::Variable, "Expected a loop variable");
+    const Token& variable = expect(TokenKind::VARIABLE, "Expected a loop variable");
     if (!matchKeyword("in")) error("Expected 'in'");
     auto iterable = parseExpression();
     auto body = parseBlock();
@@ -252,14 +252,14 @@ StatementPtr ScriptParser::parseFor() {
 }
 
 Block ScriptParser::parseBlock() {
-    expect(TokenKind::Colon, "Expected ':' before the block");
-    expect(TokenKind::Newline, "Expected a newline after ':'");
-    expect(TokenKind::Indent, "Expected an indented block");
+    expect(TokenKind::COLON, "Expected ':' before the block");
+    expect(TokenKind::NEWLINE, "Expected a newline after ':'");
+    expect(TokenKind::INDENT, "Expected an indented block");
     Block statements;
-    while (!check(TokenKind::Dedent) && !check(TokenKind::End)) {
+    while (!check(TokenKind::DEDENT) && !check(TokenKind::END)) {
         statements.push_back(parseStatement());
     }
-    expect(TokenKind::Dedent, "Expected the block to end");
+    expect(TokenKind::DEDENT, "Expected the block to end");
     if (statements.empty()) error("Expected at least one statement in the block");
     return statements;
 }
@@ -270,7 +270,7 @@ ExprPtr ScriptParser::parseExpression() {
 
 ExprPtr ScriptParser::parseOr() {
     auto expression = parseAnd();
-    while (match(TokenKind::OrOr)) {
+    while (match(TokenKind::OR_OR)) {
         const Token& op = previous();
         expression = std::make_unique<BinaryExpr>(
             op.line,
@@ -284,7 +284,7 @@ ExprPtr ScriptParser::parseOr() {
 
 ExprPtr ScriptParser::parseAnd() {
     auto expression = parseNot();
-    while (match(TokenKind::AndAnd)) {
+    while (match(TokenKind::AND_AND)) {
         const Token& op = previous();
         expression = std::make_unique<BinaryExpr>(
             op.line,
@@ -297,7 +297,7 @@ ExprPtr ScriptParser::parseAnd() {
 }
 
 ExprPtr ScriptParser::parseNot() {
-    if (match(TokenKind::Bang)) {
+    if (match(TokenKind::BANG)) {
         const Token& op = previous();
         return std::make_unique<UnaryExpr>(op.line, "not", parseNot());
     }
@@ -310,12 +310,12 @@ ExprPtr ScriptParser::parseComparison() {
     std::vector<ExprPtr> operands;
     for (;;) {
         std::string op;
-        if (match(TokenKind::EqualEqual)) op = "==";
-        else if (match(TokenKind::BangEqual)) op = "!=";
-        else if (match(TokenKind::Less)) op = "<";
-        else if (match(TokenKind::LessEqual)) op = "<=";
-        else if (match(TokenKind::Greater)) op = ">";
-        else if (match(TokenKind::GreaterEqual)) op = ">=";
+        if (match(TokenKind::EQUAL_EQUAL)) op = "==";
+        else if (match(TokenKind::BANG_EQUAL)) op = "!=";
+        else if (match(TokenKind::LESS)) op = "<";
+        else if (match(TokenKind::LESS_EQUAL)) op = "<=";
+        else if (match(TokenKind::GREATER)) op = ">";
+        else if (match(TokenKind::GREATER_EQUAL)) op = ">=";
         else if (matchKeyword("in")) op = "in";
         else break;
         ops.push_back(op);
@@ -328,7 +328,7 @@ ExprPtr ScriptParser::parseComparison() {
 
 ExprPtr ScriptParser::parseAdditive() {
     auto expression = parseMultiplicative();
-    while (match(TokenKind::Plus) || match(TokenKind::Minus)) {
+    while (match(TokenKind::PLUS) || match(TokenKind::MINUS)) {
         const Token& op = previous();
         expression = std::make_unique<BinaryExpr>(
             op.line,
@@ -342,7 +342,7 @@ ExprPtr ScriptParser::parseAdditive() {
 
 ExprPtr ScriptParser::parseMultiplicative() {
     auto expression = parseUnary();
-    while (match(TokenKind::Star) || match(TokenKind::Slash)) {
+    while (match(TokenKind::STAR) || match(TokenKind::SLASH)) {
         const Token& op = previous();
         expression = std::make_unique<BinaryExpr>(
             op.line,
@@ -355,7 +355,7 @@ ExprPtr ScriptParser::parseMultiplicative() {
 }
 
 ExprPtr ScriptParser::parseUnary() {
-    if (match(TokenKind::Minus) || match(TokenKind::Plus)) {
+    if (match(TokenKind::MINUS) || match(TokenKind::PLUS)) {
         const Token& op = previous();
         return std::make_unique<UnaryExpr>(op.line, op.text, parseUnary());
     }
@@ -364,10 +364,10 @@ ExprPtr ScriptParser::parseUnary() {
 
 ExprPtr ScriptParser::parsePostfix() {
     auto expression = parsePrimary();
-    while (match(TokenKind::LeftBracket)) {
+    while (match(TokenKind::LEFT_BRACKET)) {
         const int line = previous().line;
         auto index = parseExpression();
-        expect(TokenKind::RightBracket, "Expected ']'");
+        expect(TokenKind::RIGHT_BRACKET, "Expected ']'");
         expression = std::make_unique<IndexExpr>(
             line,
             std::move(expression),
@@ -378,7 +378,7 @@ ExprPtr ScriptParser::parsePostfix() {
 }
 
 ExprPtr ScriptParser::parseArgument() {
-    if (match(TokenKind::Minus) || match(TokenKind::Plus)) {
+    if (match(TokenKind::MINUS) || match(TokenKind::PLUS)) {
         const Token& op = previous();
         return std::make_unique<UnaryExpr>(op.line, op.text, parseArgument());
     }
@@ -386,48 +386,48 @@ ExprPtr ScriptParser::parseArgument() {
 }
 
 ExprPtr ScriptParser::parsePrimary() {
-    if (check(TokenKind::Identifier) && peekNext().kind == TokenKind::LeftParen) {
+    if (check(TokenKind::IDENTIFIER) && peekNext().kind == TokenKind::LEFT_PAREN) {
         const Token name = advance();
         advance();
         std::vector<ExprPtr> args;
-        if (!check(TokenKind::RightParen)) {
+        if (!check(TokenKind::RIGHT_PAREN)) {
             do {
                 args.push_back(parseExpression());
-            } while (match(TokenKind::Comma));
+            } while (match(TokenKind::COMMA));
         }
-        expect(TokenKind::RightParen, "Expected ')' after arguments");
+        expect(TokenKind::RIGHT_PAREN, "Expected ')' after arguments");
         return std::make_unique<CallExpr>(name.line, name.text, std::move(args));
     }
-    if (match(TokenKind::Number)) {
+    if (match(TokenKind::NUMBER)) {
         const Token& token = previous();
         return std::make_unique<LiteralExpr>(
             token.line,
             Value::number(std::stod(token.text))
         );
     }
-    if (match(TokenKind::String)) {
+    if (match(TokenKind::STRING)) {
         const Token& token = previous();
         return std::make_unique<LiteralExpr>(token.line, Value::string(token.text));
     }
-    if (match(TokenKind::Boolean)) {
+    if (match(TokenKind::BOOLEAN)) {
         const Token& token = previous();
         return std::make_unique<LiteralExpr>(
             token.line,
             Value::boolean(token.text == "true")
         );
     }
-    if (match(TokenKind::Variable)) {
+    if (match(TokenKind::VARIABLE)) {
         const Token& token = previous();
         return std::make_unique<VariableExpr>(token.line, token.text);
     }
-    if (match(TokenKind::Image)) {
+    if (match(TokenKind::IMAGE)) {
         const Token& token = previous();
         return std::make_unique<ImageExpr>(token.line, token.text);
     }
-    if (match(TokenKind::LeftBracket)) return parseArray(previous());
-    if (match(TokenKind::LeftParen)) {
+    if (match(TokenKind::LEFT_BRACKET)) return parseArray(previous());
+    if (match(TokenKind::LEFT_PAREN)) {
         auto expression = parseExpression();
-        expect(TokenKind::RightParen, "Expected ')'");
+        expect(TokenKind::RIGHT_PAREN, "Expected ')'");
         return expression;
     }
     error("Expected an expression");
@@ -435,11 +435,11 @@ ExprPtr ScriptParser::parsePrimary() {
 
 ExprPtr ScriptParser::parseArray(const Token& open) {
     std::vector<ExprPtr> items;
-    while (!check(TokenKind::RightBracket) && !check(TokenKind::End)) {
+    while (!check(TokenKind::RIGHT_BRACKET) && !check(TokenKind::END)) {
         items.push_back(parseExpression());
-        if (!match(TokenKind::Comma)) break;
+        if (!match(TokenKind::COMMA)) break;
     }
-    expect(TokenKind::RightBracket, "Expected ']'");
+    expect(TokenKind::RIGHT_BRACKET, "Expected ']'");
     return std::make_unique<ArrayExpr>(open.line, std::move(items));
 }
 
@@ -451,7 +451,7 @@ bool ScriptParser::match(TokenKind kind) {
 }
 
 bool ScriptParser::matchKeyword(const std::string& keyword) {
-    if (!check(TokenKind::Identifier) || peek().text != keyword) return false;
+    if (!check(TokenKind::IDENTIFIER) || peek().text != keyword) return false;
     advance();
     return true;
 }
@@ -462,7 +462,7 @@ const Token& ScriptParser::expect(TokenKind kind, const std::string& message) {
 }
 
 void ScriptParser::expectNewline() {
-    expect(TokenKind::Newline, "Expected a newline");
+    expect(TokenKind::NEWLINE, "Expected a newline");
 }
 
 bool ScriptParser::check(TokenKind kind) const {
@@ -470,16 +470,16 @@ bool ScriptParser::check(TokenKind kind) const {
 }
 
 const Token& ScriptParser::advance() {
-    if (!check(TokenKind::End)) ++current_;
+    if (!check(TokenKind::END)) ++currentToken;
     return previous();
 }
 
 const Token& ScriptParser::peek() const {
-    return tokens_[current_];
+    return tokenList[currentToken];
 }
 
 const Token& ScriptParser::previous() const {
-    return tokens_[current_ - 1];
+    return tokenList[currentToken - 1];
 }
 
 void ScriptParser::error(const std::string& message) const {

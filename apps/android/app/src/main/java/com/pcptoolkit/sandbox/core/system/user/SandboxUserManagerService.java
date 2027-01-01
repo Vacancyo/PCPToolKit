@@ -21,13 +21,13 @@ import com.pcptoolkit.sandbox.utils.CloseUtils;
 import com.pcptoolkit.sandbox.utils.FileUtils;
 
 
-public class SandboxUserManagerService extends IBUserManagerService.Stub implements ISystemService {
-    private static SandboxUserManagerService sService = new SandboxUserManagerService();
-    public final HashMap<Integer, SandboxUserInfo> mUsers = new HashMap<>();
-    public final Object mUserLock = new Object();
+public class SandboxUserManagerService extends ISandboxUserManagerService.Stub implements ISystemService {
+    private static SandboxUserManagerService service = new SandboxUserManagerService();
+    public final HashMap<Integer, SandboxUserInfo> users = new HashMap<>();
+    public final Object userLock = new Object();
 
     public static SandboxUserManagerService get() {
-        return sService;
+        return service;
     }
 
     @Override
@@ -37,21 +37,21 @@ public class SandboxUserManagerService extends IBUserManagerService.Stub impleme
 
     @Override
     public SandboxUserInfo getUserInfo(int userId) {
-        synchronized (mUserLock) {
-            return mUsers.get(userId);
+        synchronized (userLock) {
+            return users.get(userId);
         }
     }
 
     @Override
     public boolean exists(int userId) {
-        synchronized (mUsers) {
-            return mUsers.get(userId) != null;
+        synchronized (users) {
+            return users.get(userId) != null;
         }
     }
 
     @Override
     public SandboxUserInfo createUser(int userId) throws RemoteException {
-        synchronized (mUserLock) {
+        synchronized (userLock) {
             if (exists(userId)) {
                 return getUserInfo(userId);
             }
@@ -61,9 +61,9 @@ public class SandboxUserManagerService extends IBUserManagerService.Stub impleme
 
     @Override
     public List<SandboxUserInfo> getUsers() {
-        synchronized (mUsers) {
+        synchronized (users) {
             ArrayList<SandboxUserInfo> bUsers = new ArrayList<>();
-            for (SandboxUserInfo value : mUsers.values()) {
+            for (SandboxUserInfo value : users.values()) {
                 if (value.id >= 0) {
                     bUsers.add(value);
                 }
@@ -73,31 +73,31 @@ public class SandboxUserManagerService extends IBUserManagerService.Stub impleme
     }
 
     public List<SandboxUserInfo> getAllUsers() {
-        synchronized (mUsers) {
-            return new ArrayList<>(mUsers.values());
+        synchronized (users) {
+            return new ArrayList<>(users.values());
         }
     }
 
     @Override
     public void deleteUser(int userId) throws RemoteException {
-        synchronized (mUserLock) {
-            synchronized (mUsers) {
-                SandboxPackageManagerService.get().deleteUser(userId);
-
-                mUsers.remove(userId);
-                saveUserInfoLocked();
-                FileUtils.deleteDir(SandboxEnvironment.getUserDir(userId));
-                FileUtils.deleteDir(SandboxEnvironment.getExternalUserDir(userId));
+        SandboxPackageManagerService.get().deleteUser(userId, () -> {
+            synchronized (userLock) {
+                synchronized (users) {
+                    users.remove(userId);
+                    saveUserInfoLocked();
+                    FileUtils.deleteDir(SandboxEnvironment.getUserDir(userId));
+                    FileUtils.deleteDir(SandboxEnvironment.getExternalUserDir(userId));
+                }
             }
-        }
+        });
     }
 
     private SandboxUserInfo createUserLocked(int userId) {
         SandboxUserInfo bUserInfo = new SandboxUserInfo();
         bUserInfo.id = userId;
         bUserInfo.status = SandboxUserStatus.ENABLE;
-        mUsers.put(userId, bUserInfo);
-        synchronized (mUsers) {
+        users.put(userId, bUserInfo);
+        synchronized (users) {
             saveUserInfoLocked();
         }
         return bUserInfo;
@@ -108,7 +108,7 @@ public class SandboxUserManagerService extends IBUserManagerService.Stub impleme
         AtomicFile atomicFile = new AtomicFile(SandboxEnvironment.getUserInfoConf());
         FileOutputStream fileOutputStream = null;
         try {
-            ArrayList<SandboxUserInfo> bUsers = new ArrayList<>(mUsers.values());
+            ArrayList<SandboxUserInfo> bUsers = new ArrayList<>(users.values());
             parcel.writeTypedList(bUsers);
             try {
                 fileOutputStream = atomicFile.startWrite();
@@ -126,7 +126,7 @@ public class SandboxUserManagerService extends IBUserManagerService.Stub impleme
     }
 
     private void scanUserL() {
-        synchronized (mUserLock) {
+        synchronized (userLock) {
             Parcel parcel = Parcel.obtain();
             InputStream is = null;
             try {
@@ -142,10 +142,10 @@ public class SandboxUserManagerService extends IBUserManagerService.Stub impleme
                 ArrayList<SandboxUserInfo> loadUsers = parcel.createTypedArrayList(SandboxUserInfo.CREATOR);
                 if (loadUsers == null)
                     return;
-                synchronized (mUsers) {
-                    mUsers.clear();
+                synchronized (users) {
+                    users.clear();
                     for (SandboxUserInfo loadUser : loadUsers) {
-                        mUsers.put(loadUser.id, loadUser);
+                        users.put(loadUser.id, loadUser);
                     }
                 }
             } catch (Exception e) {

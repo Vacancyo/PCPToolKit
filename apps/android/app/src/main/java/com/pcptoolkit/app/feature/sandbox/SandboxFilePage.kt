@@ -91,9 +91,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pcptoolkit.app.feature.editor.SandboxTextEditorTarget
 import com.pcptoolkit.app.feature.editor.TextEditorTarget
-import com.pcptoolkit.app.core.file.LatestRequestGate
 import com.pcptoolkit.app.core.file.BookmarkStore
+import com.pcptoolkit.app.core.file.FileProperties
 import com.pcptoolkit.app.core.file.FileSelection
+import com.pcptoolkit.app.core.file.LatestRequestGate
 import com.pcptoolkit.app.core.file.formatFileSize
 import com.pcptoolkit.app.core.file.formatModifiedTime
 import com.pcptoolkit.app.core.file.shareFiles
@@ -141,7 +142,7 @@ fun SandboxFilePage(
     var pendingDelete by remember { mutableStateOf<List<SandboxFileEntry>?>(null) }
     var deleteBatchMode by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<SandboxFileEntry?>(null) }
-    var pendingProperties by remember { mutableStateOf<SandboxFileProperties?>(null) }
+    var pendingProperties by remember { mutableStateOf<FileProperties?>(null) }
     var pendingRename by remember { mutableStateOf<SandboxFileEntry?>(null) }
     var renameName by remember { mutableStateOf("") }
     var transferRequest by remember { mutableStateOf<FileTransferRequest?>(null) }
@@ -216,18 +217,6 @@ fun SandboxFilePage(
         return entry.relativePath in next
     }
 
-    fun clearBookmark(
-        targetArea: SandboxFileArea,
-        targetPath: String,
-        entryPath: String
-    ) {
-        val key = bookmarkKey(targetArea, targetPath)
-        val next = bookmarkStore.remove(key, entryPath) ?: return
-        if (targetArea == area && targetPath == relativePath) {
-            bookmarkedPaths = next
-        }
-    }
-
     fun clearSelection() {
         selection = selection.clear()
     }
@@ -257,11 +246,7 @@ fun SandboxFilePage(
                         .putStringSet(bookmarkKey(request.area, request.path), pruned)
                         .apply()
                 }
-                entries = files.sortedWith(
-                    compareByDescending<SandboxFileEntry> { it.relativePath in pruned }
-                        .thenByDescending { it.isDirectory }
-                        .thenBy { it.name.lowercase(Locale.ROOT) }
-                )
+                entries = prioritizeBookmarkedEntries(files, pruned)
                 bookmarkedPaths = pruned
                 selection = selection.reconcile(validPaths)
                 loadedIdentity = request
@@ -1109,11 +1094,7 @@ private fun FileTransferSheet(
                 }
                 if (!isLatest(token, key)) return@launch
                 val marked = bookmarksFor(key.area, key.path)
-                targetEntries = files.sortedWith(
-                    compareByDescending<SandboxFileEntry> { it.relativePath in marked }
-                        .thenByDescending { it.isDirectory }
-                        .thenBy { it.name.lowercase(Locale.ROOT) }
-                )
+                targetEntries = prioritizeBookmarkedEntries(files, marked)
                 targetBookmarks = marked
                 loadedIdentity = key
             } catch (error: CancellationException) {
@@ -1507,7 +1488,7 @@ private fun FileTransferBrowserRow(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(PcpColors.Bookmark.copy(alpha = 0.24f))
+                    .background(PcpColors.BOOKMARK.copy(alpha = 0.24f))
             )
         }
     }
@@ -1526,7 +1507,7 @@ private fun CreateTransferFolderDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -1552,13 +1533,13 @@ private fun CreateTransferFolderDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = onCancel) {
-                        Text(t("common.cancel"), color = PcpColors.Core1)
+                        Text(t("common.cancel"), color = PcpColors.CORE_1)
                     }
                     TextButton(
                         onClick = onConfirm,
                         enabled = name.isNotBlank()
                     ) {
-                        Text(t("common.confirm"), color = PcpColors.Core1)
+                        Text(t("common.confirm"), color = PcpColors.CORE_1)
                     }
                 }
             }
@@ -1670,7 +1651,7 @@ private fun FileConflictDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -1732,10 +1713,10 @@ private fun FileConflictDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(t("common.cancel"), color = PcpColors.Core1)
+                        Text(t("common.cancel"), color = PcpColors.CORE_1)
                     }
                     TextButton(onClick = { onConfirm(selected, applyToFollowing) }) {
-                        Text(t("common.confirm"), color = PcpColors.Core1)
+                        Text(t("common.confirm"), color = PcpColors.CORE_1)
                     }
                 }
             }
@@ -1811,7 +1792,7 @@ private fun AddFileDialog(
                 .fillMaxWidth()
                 .widthIn(max = 480.dp),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -1848,7 +1829,7 @@ private fun AddFileDialog(
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("common.cancel"),
-                            color = PcpColors.Core1
+                            color = PcpColors.CORE_1
                         )
                     }
                 }
@@ -1871,7 +1852,7 @@ private fun CreateEntryDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -1914,7 +1895,7 @@ private fun CreateEntryDialog(
                     TextButton(onClick = onDismiss) {
                         Text(
                             text = t("common.cancel"),
-                            color = PcpColors.Core1
+                            color = PcpColors.CORE_1
                         )
                     }
                 }
@@ -1937,7 +1918,7 @@ private fun FileToolBar(
 ) {
     Surface(
         modifier = modifier,
-        color = PcpColors.Primary4,
+        color = PcpColors.PRIMARY_4,
         tonalElevation = 0.dp
     ) {
         Row(

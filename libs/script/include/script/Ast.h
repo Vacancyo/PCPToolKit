@@ -33,15 +33,15 @@ namespace pcp::script {
  * @brief 表达式语法树节点种类。
  */
 enum class ExprKind {
-    Literal,
-    Variable,
-    Array,
-    Unary,
-    Binary,
-    Index,
-    Image,
-    Call,
-    Chain
+    LITERAL,
+    VARIABLE,
+    ARRAY,
+    UNARY,
+    BINARY,
+    INDEX,
+    IMAGE,
+    CALL,
+    CHAIN
 };
 
 /**
@@ -54,18 +54,18 @@ struct Expr {
      * @param line 表达式所在行号。
      * @param kind 表达式种类。
      */
-    Expr(int line, ExprKind kind) : line(line), kind_(kind) {}
+    Expr(int line, ExprKind kind) : line(line), nodeKind(kind) {}
     virtual ~Expr() = default;
 
     /**
      * @brief 获取表达式种类。
      * @return 表达式种类。
      */
-    ExprKind kind() const { return kind_; }
+    ExprKind kind() const { return nodeKind; }
     int line;
 
 private:
-    ExprKind kind_;
+    ExprKind nodeKind;
 };
 
 using ExprPtr = std::unique_ptr<Expr>;
@@ -80,7 +80,7 @@ struct LiteralExpr final : Expr {
      * @param line 所在行号。
      * @param value 字面量值。
      */
-    LiteralExpr(int line, Value value) : Expr(line, ExprKind::Literal), value(std::move(value)) {}
+    LiteralExpr(int line, Value value) : Expr(line, ExprKind::LITERAL), value(std::move(value)) {}
     Value value;
 };
 
@@ -95,7 +95,7 @@ struct VariableExpr final : Expr {
      * @param name 变量名。
      */
     VariableExpr(int line, std::string name)
-        : Expr(line, ExprKind::Variable), name(std::move(name)) {}
+        : Expr(line, ExprKind::VARIABLE), name(std::move(name)) {}
     std::string name;
 };
 
@@ -110,7 +110,7 @@ struct ArrayExpr final : Expr {
      * @param items 数组元素表达式。
      */
     ArrayExpr(int line, std::vector<ExprPtr> items)
-        : Expr(line, ExprKind::Array), items(std::move(items)) {}
+        : Expr(line, ExprKind::ARRAY), items(std::move(items)) {}
     std::vector<ExprPtr> items;
 };
 
@@ -126,7 +126,7 @@ struct UnaryExpr final : Expr {
      * @param operand 操作数。
      */
     UnaryExpr(int line, std::string op, ExprPtr operand)
-        : Expr(line, ExprKind::Unary), op(std::move(op)), operand(std::move(operand)) {}
+        : Expr(line, ExprKind::UNARY), op(std::move(op)), operand(std::move(operand)) {}
     std::string op;
     ExprPtr operand;
 };
@@ -144,7 +144,7 @@ struct BinaryExpr final : Expr {
      * @param right 右操作数。
      */
     BinaryExpr(int line, std::string op, ExprPtr left, ExprPtr right)
-        : Expr(line, ExprKind::Binary),
+        : Expr(line, ExprKind::BINARY),
           op(std::move(op)),
           left(std::move(left)),
           right(std::move(right)) {}
@@ -162,7 +162,7 @@ struct IndexExpr final : Expr {
      * @brief 构造数组下标表达式。
      */
     IndexExpr(int line, ExprPtr target, ExprPtr index)
-        : Expr(line, ExprKind::Index),
+        : Expr(line, ExprKind::INDEX),
           target(std::move(target)),
           index(std::move(index)) {}
     ExprPtr target;
@@ -181,7 +181,7 @@ struct CallExpr final : Expr {
      * @param args 实参。
      */
     CallExpr(int line, std::string name, std::vector<ExprPtr> args)
-        : Expr(line, ExprKind::Call), name(std::move(name)), args(std::move(args)) {}
+        : Expr(line, ExprKind::CALL), name(std::move(name)), args(std::move(args)) {}
     std::string name;
     std::vector<ExprPtr> args;
 };
@@ -199,7 +199,7 @@ struct ChainExpr final : Expr {
      * @param operands 后续操作数，数量与运算符相同。
      */
     ChainExpr(int line, ExprPtr first, std::vector<std::string> ops, std::vector<ExprPtr> operands)
-        : Expr(line, ExprKind::Chain),
+        : Expr(line, ExprKind::CHAIN),
           first(std::move(first)),
           ops(std::move(ops)),
           operands(std::move(operands)) {}
@@ -218,7 +218,7 @@ struct ImageExpr final : Expr {
      * @param line 所在行号。
      * @param name 图像对象名（`&` 之后的部分）。
      */
-    ImageExpr(int line, std::string name) : Expr(line, ExprKind::Image), name(std::move(name)) {}
+    ImageExpr(int line, std::string name) : Expr(line, ExprKind::IMAGE), name(std::move(name)) {}
     std::string name;
 };
 
@@ -226,22 +226,22 @@ struct ImageExpr final : Expr {
  * @brief 语句语法树节点种类。
  */
 enum class StatementKind {
-    Define,
-    Let,
-    Assign,
-    File,
-    Speed,
-    Print,
-    Wait,
-    Vision,
-    Tap,
-    Swipe,
-    If,
-    For,
-    While,
-    Break,
-    Continue,
-    Stop
+    DEFINE,
+    LET,
+    ASSIGN,
+    FILE,
+    SPEED,
+    PRINT,
+    WAIT,
+    VISION,
+    TAP,
+    SWIPE,
+    IF,
+    FOR,
+    WHILE,
+    BREAK,
+    CONTINUE,
+    STOP
 };
 
 /**
@@ -254,18 +254,18 @@ struct Statement {
      * @param line 语句所在行号。
      * @param kind 语句种类。
      */
-    Statement(int line, StatementKind kind) : line(line), kind_(kind) {}
+    Statement(int line, StatementKind kind) : line(line), nodeKind(kind) {}
     virtual ~Statement() = default;
 
     /**
      * @brief 获取语句种类。
      * @return 语句种类。
      */
-    StatementKind kind() const { return kind_; }
+    StatementKind kind() const { return nodeKind; }
     int line;
 
 private:
-    StatementKind kind_;
+    StatementKind nodeKind;
 };
 
 using StatementPtr = std::unique_ptr<Statement>;
@@ -282,7 +282,7 @@ struct SpeedStatement final : Statement {
      * @param value 倍速表达式。
      */
     SpeedStatement(int line, ExprPtr value)
-        : Statement(line, StatementKind::Speed), value(std::move(value)) {}
+        : Statement(line, StatementKind::SPEED), value(std::move(value)) {}
     ExprPtr value;
 };
 
@@ -290,10 +290,10 @@ struct SpeedStatement final : Statement {
  * @brief 沙箱文件与目录操作种类。
  */
 enum class FileAction {
-    CreateFile,
-    CreateFolder,
-    DeleteFile,
-    DeleteFolder
+    CREATE_FILE,
+    CREATE_FOLDER,
+    DELETE_FILE,
+    DELETE_FOLDER
 };
 
 /**
@@ -309,7 +309,7 @@ struct FileStatement final : Statement {
      * @param text 写入内容表达式，仅创建文件时使用。
      */
     FileStatement(int line, FileAction action, ExprPtr path, ExprPtr text = nullptr)
-        : Statement(line, StatementKind::File),
+        : Statement(line, StatementKind::FILE),
           action(action),
           path(std::move(path)),
           text(std::move(text)) {}
@@ -330,7 +330,7 @@ struct AssignStatement final : Statement {
      * @param value 赋值的值。
      */
     AssignStatement(int line, ExprPtr target, ExprPtr value)
-        : Statement(line, StatementKind::Assign), target(std::move(target)), value(std::move(value)) {}
+        : Statement(line, StatementKind::ASSIGN), target(std::move(target)), value(std::move(value)) {}
     ExprPtr target;
     ExprPtr value;
 };
@@ -347,7 +347,7 @@ struct DefineStatement final : Statement {
      * @param text 编码后的模板文本。
      */
     DefineStatement(int line, std::string name, std::string text)
-        : Statement(line, StatementKind::Define), name(std::move(name)), text(std::move(text)) {}
+        : Statement(line, StatementKind::DEFINE), name(std::move(name)), text(std::move(text)) {}
     std::string name;
     std::string text;
 };
@@ -364,7 +364,7 @@ struct LetStatement final : Statement {
      * @param expression 赋值表达式。
      */
     LetStatement(int line, std::string name, ExprPtr expression)
-        : Statement(line, StatementKind::Let),
+        : Statement(line, StatementKind::LET),
           name(std::move(name)),
           expression(std::move(expression)) {}
     std::string name;
@@ -382,7 +382,7 @@ struct PrintStatement final : Statement {
      * @param expression 输出表达式。
      */
     PrintStatement(int line, ExprPtr expression)
-        : Statement(line, StatementKind::Print), expression(std::move(expression)) {}
+        : Statement(line, StatementKind::PRINT), expression(std::move(expression)) {}
     ExprPtr expression;
 };
 
@@ -397,7 +397,7 @@ struct WaitStatement final : Statement {
      * @param milliseconds 等待毫秒数表达式。
      */
     WaitStatement(int line, ExprPtr milliseconds)
-        : Statement(line, StatementKind::Wait), milliseconds(std::move(milliseconds)) {}
+        : Statement(line, StatementKind::WAIT), milliseconds(std::move(milliseconds)) {}
     ExprPtr milliseconds;
 };
 
@@ -405,8 +405,8 @@ struct WaitStatement final : Statement {
  * @brief 视觉查找区域的坐标模式。
  */
 enum class VisionRegionMode {
-    Rect,
-    Coord
+    RECT,
+    COORD
 };
 
 /**
@@ -435,7 +435,7 @@ struct VisionStatement final : Statement {
         bool color,
         bool findAll
     )
-        : Statement(line, StatementKind::Vision),
+        : Statement(line, StatementKind::VISION),
           image(std::move(image)),
           mode(mode),
           values(std::move(values)),
@@ -463,7 +463,7 @@ struct TapStatement final : Statement {
      * @param y 纵坐标表达式。
      */
     TapStatement(int line, ExprPtr x, ExprPtr y)
-        : Statement(line, StatementKind::Tap), x(std::move(x)), y(std::move(y)) {}
+        : Statement(line, StatementKind::TAP), x(std::move(x)), y(std::move(y)) {}
     ExprPtr x;
     ExprPtr y;
 };
@@ -490,7 +490,7 @@ struct SwipeStatement final : Statement {
         ExprPtr y2,
         ExprPtr duration
     )
-        : Statement(line, StatementKind::Swipe),
+        : Statement(line, StatementKind::SWIPE),
           x1(std::move(x1)),
           y1(std::move(y1)),
           x2(std::move(x2)),
@@ -523,7 +523,7 @@ struct IfStatement final : Statement {
      * @param elseBody 可选的其他分支。
      */
     IfStatement(int line, std::vector<IfBranch> branches, std::optional<Block> elseBody)
-        : Statement(line, StatementKind::If),
+        : Statement(line, StatementKind::IF),
           branches(std::move(branches)),
           elseBody(std::move(elseBody)) {}
     std::vector<IfBranch> branches;
@@ -543,7 +543,7 @@ struct ForStatement final : Statement {
      * @param body 循环体。
      */
     ForStatement(int line, std::string variable, ExprPtr iterable, Block body)
-        : Statement(line, StatementKind::For),
+        : Statement(line, StatementKind::FOR),
           variable(std::move(variable)),
           iterable(std::move(iterable)),
           body(std::move(body)) {}
@@ -564,7 +564,7 @@ struct WhileStatement final : Statement {
      * @param body 循环体。
      */
     WhileStatement(int line, ExprPtr condition, Block body)
-        : Statement(line, StatementKind::While),
+        : Statement(line, StatementKind::WHILE),
           condition(std::move(condition)),
           body(std::move(body)) {}
     ExprPtr condition;
@@ -580,7 +580,7 @@ struct BreakStatement final : Statement {
      * @brief 构造跳出循环语句。
      * @param line 所在行号。
      */
-    explicit BreakStatement(int line) : Statement(line, StatementKind::Break) {}
+    explicit BreakStatement(int line) : Statement(line, StatementKind::BREAK) {}
 };
 
 /**
@@ -592,7 +592,7 @@ struct ContinueStatement final : Statement {
      * @brief 构造继续循环语句。
      * @param line 所在行号。
      */
-    explicit ContinueStatement(int line) : Statement(line, StatementKind::Continue) {}
+    explicit ContinueStatement(int line) : Statement(line, StatementKind::CONTINUE) {}
 };
 
 /**
@@ -604,7 +604,7 @@ struct StopStatement final : Statement {
      * @brief 构造停止脚本语句。
      * @param line 所在行号。
      */
-    explicit StopStatement(int line) : Statement(line, StatementKind::Stop) {}
+    explicit StopStatement(int line) : Statement(line, StatementKind::STOP) {}
 };
 
 /**

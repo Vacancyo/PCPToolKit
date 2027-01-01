@@ -1,86 +1,72 @@
 package com.pcptoolkit.sandbox.core.system;
 
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
-import android.util.Log;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
-import com.pcptoolkit.sandbox.SandboxEngine;
-import com.pcptoolkit.sandbox.core.env.AppSystemEnv;
+
 import com.pcptoolkit.sandbox.core.env.SandboxEnvironment;
 import com.pcptoolkit.sandbox.core.system.accounts.SandboxAccountManagerService;
 import com.pcptoolkit.sandbox.core.system.am.SandboxActivityManagerService;
 import com.pcptoolkit.sandbox.core.system.am.SandboxJobManagerService;
-import com.pcptoolkit.sandbox.core.system.location.SandboxLocationManagerService;
 import com.pcptoolkit.sandbox.core.system.notification.SandboxNotificationManagerService;
 import com.pcptoolkit.sandbox.core.system.os.SandboxStorageManagerService;
-import com.pcptoolkit.sandbox.core.system.pm.SandboxPackageInstallerService;
 import com.pcptoolkit.sandbox.core.system.pm.SandboxPackageManagerService;
 
-import com.pcptoolkit.sandbox.core.system.user.SandboxUserHandle;
 import com.pcptoolkit.sandbox.core.system.user.SandboxUserManagerService;
-import com.pcptoolkit.sandbox.entity.pm.InstallOption;
-import com.pcptoolkit.sandbox.utils.FileUtils;
 
-import com.pcptoolkit.sandbox.core.system.JarManager;
 
 
 public class SandboxSystem {
-    private static SandboxSystem sSandboxSystem;
-    private final List<ISystemService> mServices = new ArrayList<>();
-    private final static AtomicBoolean isStartup = new AtomicBoolean(false);
+    private static volatile SandboxSystem sandboxSystem;
+    private final List<ISystemService> services = new ArrayList<>();
+    private enum State { NOT_STARTED, STARTING, READY, FAILED }
+    private volatile State state = State.NOT_STARTED;
+
+    public boolean isReady() { return state == State.READY; }
 
     public static SandboxSystem getSystem() {
-        if (sSandboxSystem == null) {
+        if (sandboxSystem == null) {
             synchronized (SandboxSystem.class) {
-                if (sSandboxSystem == null) {
-                    sSandboxSystem = new SandboxSystem();
+                if (sandboxSystem == null) {
+                    sandboxSystem = new SandboxSystem();
                 }
             }
         }
-        return sSandboxSystem;
+        return sandboxSystem;
     }
 
-    public void startup() {
-        if (isStartup.getAndSet(true))
-            return;
-        SandboxEnvironment.load();
-
-        mServices.add(SandboxPackageManagerService.get());
-        mServices.add(SandboxUserManagerService.get());
-        mServices.add(SandboxActivityManagerService.get());
-        mServices.add(SandboxJobManagerService.get());
-        mServices.add(SandboxStorageManagerService.get());
-        mServices.add(SandboxPackageInstallerService.get());
-
-        mServices.add(SandboxProcessManagerService.get());
-        mServices.add(SandboxAccountManagerService.get());
-        mServices.add(SandboxLocationManagerService.get());
-        mServices.add(SandboxNotificationManagerService.get());
-
-        for (ISystemService service : mServices) {
-            service.systemReady();
+    public synchronized void startup() {
+        if (state == State.READY) return;
+        // Partial systemReady() calls may register listeners or modify persistent state.
+        // Do not repeat those side effects in the same process after a failure.
+        if (state != State.NOT_STARTED) {
+            throw new IllegalStateException("Sandbox startup state: " + state);
         }
+        state = State.STARTING;
+        try {
+            SandboxEnvironment.load();
 
-        List<String> preInstallPackages = AppSystemEnv.getPreInstallPackages();
-        for (String preInstallPackage : preInstallPackages) {
-            try {
-                if (!SandboxPackageManagerService.get().isInstalled(preInstallPackage, SandboxUserHandle.USER_ALL)) {
-                    PackageInfo packageInfo = SandboxEngine.getPackageManager().getPackageInfo(preInstallPackage, 0);
-                    SandboxPackageManagerService.get().installPackageAsUser(packageInfo.applicationInfo.sourceDir, InstallOption.installBySystem(), SandboxUserHandle.USER_ALL);
-                }
-            } catch (PackageManager.NameNotFoundException ignored) {
+            services.add(SandboxPackageManagerService.get());
+            services.add(SandboxUserManagerService.get());
+            services.add(SandboxActivityManagerService.get());
+            services.add(SandboxJobManagerService.get());
+            services.add(SandboxStorageManagerService.get());
+
+            services.add(SandboxProcessManagerService.get());
+            services.add(SandboxAccountManagerService.get());
+            services.add(SandboxNotificationManagerService.get());
+
+            for (ISystemService service : services) {
+                service.systemReady();
             }
+
+            JarManager.getInstance().initializeAsync();
+            state = State.READY;
+        } catch (RuntimeException | Error failure) {
+            state = State.FAILED;
+            throw failure;
         }
-        
-        JarManager.getInstance().initializeAsync();
-        
-        
-     
+
     }
 }

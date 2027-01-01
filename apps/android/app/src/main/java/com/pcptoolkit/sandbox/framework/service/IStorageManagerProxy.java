@@ -83,7 +83,7 @@ public class IStorageManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("mkdirs")
-    public static class mkdirs extends MethodHook {
+    public static class Mkdirs extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return 0;

@@ -13,7 +13,7 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file RtonFormat.h
+ * @file RTONFormat.h
  * @brief RTON 文件格式常量。
  *
  * 该代码文件定义 RTON 文件头魔数、文件尾标记和当前格式版本号。
@@ -25,8 +25,8 @@
 
 namespace pcp::rton {
 
-inline const std::string kMagic = "RTON";     ///< 文件头魔数
-inline const std::string kEofTag = "DONE";    ///< 文件尾标记
-inline constexpr std::uint32_t kVersion = 1;  ///< RTON 版本号
+inline const std::string MAGIC = "RTON";     ///< 文件头魔数
+inline const std::string EOF_TAG = "DONE";    ///< 文件尾标记
+inline constexpr std::uint32_t VERSION = 1;  ///< RTON 版本号
 
 }  // namespace pcp::rton

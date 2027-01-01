@@ -14,26 +14,21 @@ import android.os.Build;
 import android.util.Log;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.Parameter;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 import com.pcptoolkit.sandbox.mirror.android.app.MirrorActivityThread;
 import com.pcptoolkit.sandbox.mirror.android.app.MirrorContextImpl;
-import com.pcptoolkit.sandbox.mirror.android.app.ContextImpl;
 import com.pcptoolkit.sandbox.mirror.android.content.pm.MirrorPackageManager;
 import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.core.env.AppSystemEnv;
 import com.pcptoolkit.sandbox.compat.pvz2.Pvz2GameServiceCompat;
-import com.pcptoolkit.sandbox.core.env.SamsungHealthCompat;
-import com.pcptoolkit.sandbox.framework.FakeCore;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
-import com.pcptoolkit.sandbox.framework.hook.PkgMethodProxy;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.framework.hook.ValueMethodProxy;
 import com.pcptoolkit.sandbox.media.SandboxMediaContract;
 import com.pcptoolkit.sandbox.utils.MethodParameterUtils;
@@ -45,74 +40,6 @@ import com.pcptoolkit.sandbox.compat.android.ParceledListSliceCompat;
 
 public class IPackageManagerProxy extends BinderInvocationStub {
     public static final String TAG = "PackageManagerStub";
-
-    private static final String PKG_SAMSUNG_HEALTH = "com.sec.android.app.shealth";
-    private static final String PKG_SAMSUNG_ACCOUNT = "com.osp.app.signin";
-
-    private static boolean shouldHideHostSamsungAccountForSamsungHealth(String queriedPackageName) {
-        if (!PKG_SAMSUNG_ACCOUNT.equals(queriedPackageName)) {
-            return false;
-        }
-        try {
-            String callerPackage = SandboxActivityThread.getAppPackageName();
-            if (!PKG_SAMSUNG_HEALTH.equals(callerPackage)) {
-                return false;
-            }
-            int userId = SandboxActivityThread.getUserId();
-            return !SamsungHealthCompat.isHostSamsungAccountFallbackEnabled(userId, callerPackage);
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
-    private static boolean shouldHideHostSamsungAccountForSamsungHealth(Intent intent) {
-        if (intent == null) {
-            return false;
-        }
-        try {
-            String targetPackage = intent.getPackage();
-            if (targetPackage == null) {
-                ComponentName cn = intent.getComponent();
-                if (cn != null) {
-                    targetPackage = cn.getPackageName();
-                }
-            }
-            return shouldHideHostSamsungAccountForSamsungHealth(targetPackage);
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
-    private static boolean shouldHideHostSamsungAccountForSamsungHealthCaller() {
-        try {
-            String callerPackage = SandboxActivityThread.getAppPackageName();
-            if (!PKG_SAMSUNG_HEALTH.equals(callerPackage)) {
-                return false;
-            }
-            int userId = SandboxActivityThread.getUserId();
-            return !SamsungHealthCompat.isHostSamsungAccountFallbackEnabled(userId, callerPackage);
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
-    private static List<ResolveInfo> filterOutSamsungAccountActivities(List<ResolveInfo> resolves) {
-        if (resolves == null || resolves.isEmpty()) {
-            return resolves;
-        }
-        ArrayList<ResolveInfo> filtered = new ArrayList<>(resolves.size());
-        for (ResolveInfo ri : resolves) {
-            if (ri == null) {
-                continue;
-            }
-            ActivityInfo ai = ri.activityInfo;
-            if (ai != null && PKG_SAMSUNG_ACCOUNT.equals(ai.packageName)) {
-                continue;
-            }
-            filtered.add(ri);
-        }
-        return filtered;
-    }
 
     public IPackageManagerProxy() {
         super(MirrorActivityThread.get().sPackageManager().asBinder());
@@ -152,12 +79,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         super.onBindMethod();
         addMethodHook(new ValueMethodProxy("addOnPermissionsChangeListener", 0));
         addMethodHook(new ValueMethodProxy("removeOnPermissionsChangeListener", 0));
-        addMethodHook(new SimpleAudioPermissionHook());
-        addMethodHook(new CheckSelfPermission());
-        addMethodHook(new ShouldShowRequestPermissionRationale());
-        addMethodHook(new RequestPermissions());
-        addMethodHook(new DisableIconLoading());
-        addMethodHook(new SetSplashScreenTheme());
         addMethodHook(new XiaomiSecurityBypass());
     }
 
@@ -166,12 +87,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Intent intent = (Intent) args[0];
-
-            // Privacy-first Samsung Health behavior: when host Samsung Account fallback is OFF,
-            // ensure SaSDK cannot resolve intents into the host Samsung Account app.
-            if (shouldHideHostSamsungAccountForSamsungHealth(intent)) {
-                return null;
-            }
 
             String resolvedType = (String) args[1];
             int flags = MethodParameterUtils.toInt(args[2]);
@@ -344,13 +259,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             }
             int flags = MethodParameterUtils.toInt(args[1]);
 
-            // Samsung Health SaSDK should not detect the host Samsung Account package unless the
-            // explicit per-app fallback toggle is enabled.
-            if (shouldHideHostSamsungAccountForSamsungHealth(packageName)) {
-                return null;
-            }
-            
-            
             if ("com.android.vending".equals(packageName)) {
                 PackageInfo fake = createFakeGooglePlayServicesPackageInfo();
                 // Privacy-first (OG): by default keep Play Store fully fake.
@@ -468,8 +376,8 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("getPackageUid")
-    public static class GetPackageUid extends MethodHook {
+    @ProxyMethods({"getPackageUid", "canRequestPackageInstalls"})
+    public static class RewrittenPackageCall extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             MethodParameterUtils.replaceFirstAppPkg(args);
@@ -588,9 +496,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             }
             int flags = MethodParameterUtils.toInt(args[1]);
 
-            if (shouldHideHostSamsungAccountForSamsungHealth(packageName)) {
-                return null;
-            }
 
 
 
@@ -620,7 +525,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
     @ProxyMethod("queryIntentActivities")
     public static class QueryIntentActivities extends MethodHook {
         @Override
-        @SuppressWarnings("unchecked")
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Intent intent = MethodParameterUtils.getFirstParam(args, Intent.class);
             String type = MethodParameterUtils.getFirstParam(args, String.class);
@@ -630,9 +534,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                     .queryIntentActivities(intent, flags, type, SandboxActivityThread.getUserId());
 
             if (resolves != null && !resolves.isEmpty()) {
-                if (shouldHideHostSamsungAccountForSamsungHealthCaller()) {
-                    resolves = filterOutSamsungAccountActivities(resolves);
-                }
                 if (BuildCompat.isN()) {
                     return ParceledListSliceCompat.create(resolves);
                 }
@@ -640,30 +541,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             }
 
             MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
-            Object hostOut = method.invoke(who, args);
-
-            if (!shouldHideHostSamsungAccountForSamsungHealthCaller()) {
-                return hostOut;
-            }
-
-            List<ResolveInfo> hostList = null;
-            if (hostOut instanceof List) {
-                hostList = (List<ResolveInfo>) hostOut;
-            } else if (ParceledListSliceCompat.isParceledListSlice(hostOut)) {
-                try {
-                    hostList = Reflector.with(hostOut).method("getList").call();
-                } catch (Throwable ignored) {
-                }
-            }
-
-            hostList = filterOutSamsungAccountActivities(hostList);
-            if (hostList == null) {
-                return hostOut;
-            }
-            if (BuildCompat.isN()) {
-                return ParceledListSliceCompat.create(hostList);
-            }
-            return hostList;
+            return method.invoke(who, args);
         }
     }
 
@@ -675,7 +553,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             String type = MethodParameterUtils.getFirstParam(args, String.class);
             Integer flags = MethodParameterUtils.getFirstParam(args, Integer.class);
             List<ResolveInfo> resolves = SandboxEngine.getSandboxPackageManager().queryBroadcastReceivers(intent, flags, type, SandboxActivityThread.getUserId());
-            Slog.d(TAG, "queryIntentReceivers count=" + (resolves == null ? 0 : resolves.size()));
 
             
             if (BuildCompat.isN()) {
@@ -714,15 +591,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("canRequestPackageInstalls")
-    public static class CanRequestPackageInstalls extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            MethodParameterUtils.replaceFirstAppPkg(args);
-            return method.invoke(who, args);
-        }
-    }
-
     @ProxyMethod("getPackagesForUid")
     public static class GetPackagesForUid extends MethodHook {
         @Override
@@ -733,7 +601,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 uid = (int) args[0];
             }
             String[] packagesForUid = SandboxEngine.getSandboxPackageManager().getPackagesForUid(uid);
-            Slog.d(TAG, args[0] + " , " + SandboxActivityThread.getAppProcessName() + " GetPackagesForUid: " + Arrays.toString(packagesForUid));
             return packagesForUid;
         }
     }
@@ -756,8 +623,8 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("checkPermission")
-    public static class SimpleAudioPermissionHook extends MethodHook {
+    @ProxyMethods({"checkPermission", "checkSelfPermission"})
+    public static class CheckPermission extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             String permission = (String) args[0];
@@ -765,53 +632,16 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             
             
             if (isAudioPermission(permission)) {
-                Slog.d(TAG, "SimpleAudioPermissionHook: Granting audio permission: " + permission + " to " + packageName);
                 return PackageManager.PERMISSION_GRANTED;
             }
 
             
             if (isStorageOrMediaPermission(permission)) {
-                Slog.d(TAG, "SimpleAudioPermissionHook: Granting storage/media permission: " + permission + " to " + packageName);
                 return PackageManager.PERMISSION_GRANTED;
             }
             
             
             if (isNotificationOrXiaomiPermission(permission)) {
-                Slog.d(TAG, "SimpleAudioPermissionHook: Granting notification/Xiaomi permission: " + permission + " to " + packageName);
-                return PackageManager.PERMISSION_GRANTED;
-            }
-
-            if (android.Manifest.permission.INTERNET.equals(permission)) {
-                return PackageManager.PERMISSION_GRANTED;
-            }
-            
-            
-            return method.invoke(who, args);
-        }
-    }
-
-    @ProxyMethod("checkSelfPermission")
-    public static class CheckSelfPermission extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            String permission = (String) args[0];
-            String packageName = (String) args[1];
-            
-            
-            if (isAudioPermission(permission)) {
-                Slog.d(TAG, "CheckSelfPermission: Granting audio permission: " + permission + " to " + packageName);
-                return PackageManager.PERMISSION_GRANTED;
-            }
-
-            
-            if (isStorageOrMediaPermission(permission)) {
-                Slog.d(TAG, "CheckSelfPermission: Granting storage/media permission: " + permission + " to " + packageName);
-                return PackageManager.PERMISSION_GRANTED;
-            }
-            
-            
-            if (isNotificationOrXiaomiPermission(permission)) {
-                Slog.d(TAG, "CheckSelfPermission: Granting notification/Xiaomi permission: " + permission + " to " + packageName);
                 return PackageManager.PERMISSION_GRANTED;
             }
 
@@ -833,39 +663,19 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             
             
             if (isAudioPermission(permission)) {
-                Slog.d(TAG, "ShouldShowRequestPermissionRationale: Not showing rationale for audio permission: " + permission);
                 return false;
             }
 
             
             if (isStorageOrMediaPermission(permission)) {
-                Slog.d(TAG, "ShouldShowRequestPermissionRationale: Not showing rationale for storage/media permission: " + permission);
                 return false;
             }
             
             
             if (isNotificationOrXiaomiPermission(permission)) {
-                Slog.d(TAG, "ShouldShowRequestPermissionRationale: Not showing rationale for notification/Xiaomi permission: " + permission);
                 return false;
             }
             
-            
-            return method.invoke(who, args);
-        }
-    }
-
-    @ProxyMethod("requestPermissions")
-    public static class RequestPermissions extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            String[] permissions = (String[]) args[0];
-            String packageName = (String) args[1];
-            
-            
-            
-            if (permissions != null) {
-                Slog.d(TAG, "RequestPermissions: Allowing permission request flow for: " + java.util.Arrays.toString(permissions));
-            }
             
             return method.invoke(who, args);
         }

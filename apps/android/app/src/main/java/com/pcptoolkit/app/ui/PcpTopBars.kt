@@ -36,7 +36,7 @@ internal fun PcpTopBar(
     navigation: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Surface(color = PcpColors.Primary2) {
+    Surface(color = PcpColors.CORE_2) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -46,7 +46,7 @@ internal fun PcpTopBar(
             Text(
                 text = title,
                 modifier = Modifier.align(Alignment.Center),
-                color = PcpColors.Core2,
+                color = PcpColors.PRIMARY_2,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -78,7 +78,7 @@ internal fun PcpPageTopBar(title: String, onBack: () -> Unit) {
                 onClick = onBack,
                 modifier = Modifier.semantics { contentDescription = t("settings.back") }
             ) {
-                PcpBackIcon(PcpColors.Core2)
+                PcpBackIcon(PcpColors.PRIMARY_2)
             }
         }
     )

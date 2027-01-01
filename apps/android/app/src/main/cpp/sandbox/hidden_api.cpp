@@ -3,7 +3,7 @@
 #include <sys/system_properties.h>
 #include "xdl.h"
 #include "hidden_api.h"
-#include "Utils/elf_util.h"
+#include "utils/elf_util.h"
 #include "Log.h"
 
 bool disable_hidden_api(JNIEnv *env) {
@@ -28,7 +28,7 @@ bool disable_hidden_api(JNIEnv *env) {
     }
 
     
-    void *addr = nullptr;
+    void* addr = nullptr;
     const char* symbol_names[] = {
         "_ZN3artL32VMRuntime_setHiddenApiExemptionsEP7_JNIEnvP7_jclassP13_jobjectArray",
         "_ZN3art9VMRuntime22setHiddenApiExemptionsEP7_JNIEnvP7_jclassP13_jobjectArray",

@@ -1,28 +1,24 @@
-
-
-
-
 #include "IO.h"
 #include "Log.h"
 
 jmethodID getAbsolutePathMethodId;
 
-list<IO::RelocateInfo> relocate_rule;
+list<IO::RelocateInfo> relocateRule;
 
-char *replace(const char *str, const char *src, const char *dst) {
-    const char *pos = str;
+char* replace(const char* str, const char* src, const char* dst) {
+    const char* pos = str;
     int count = 0;
     while ((pos = strstr(pos, src))) {
         count++;
         pos += strlen(src);
     }
 
-    size_t result_len = strlen(str) + (strlen(dst) - strlen(src)) * count + 1;
-    char *result = (char *) malloc(result_len);
-    memset(result, 0, result_len);
+    size_t resultLen = strlen(str) + (strlen(dst) - strlen(src)) * count + 1;
+    char* result = (char*) malloc(resultLen);
+    memset(result, 0, resultLen);
 
-    const char *left = str;
-    const char *right = nullptr;
+    const char* left = str;
+    const char* right = nullptr;
 
     while ((right = strstr(left, src))) {
         strncat(result, left, right - left);
@@ -34,86 +30,66 @@ char *replace(const char *str, const char *src, const char *dst) {
     return result;
 }
 
-bool IO::isSandboxStoragePath(const char *path) {
+bool IO::isSandboxStoragePath(const char* path) {
     return path && (strstr(path, "/com.pcptoolkit.app/sandbox/") ||
                     strstr(path, "/com.pcptoolkit.app/files/sandbox/"));
 }
 
-const char *IO::redirectPath(const char *__path) {
+const char* IO::redirectPath(const char* __path) {
     
     if (strstr(__path, "resource-cache")) {
         ALOGD("Blocking resource-cache path: %s", __path);
         return "/dev/null";
     }
-    
-    
     if (strstr(__path, "@idmap")) {
         ALOGD("Blocking idmap path: %s", __path);
         return "/dev/null";
     }
-    
-    
-    if (strstr(__path, "systemui") && (strstr(__path, ".frro") || strstr(__path, "-accent-") || strstr(__path, "-dynamic-") || strstr(__path, "-neutral-"))) {
+    if (strstr(__path, "systemui") && (strstr(__path, ".frro")
+        || strstr(__path, "-accent-") || strstr(__path, "-dynamic-")
+        || strstr(__path, "-neutral-"))) {
         ALOGD("Blocking systemui problematic path: %s", __path);
         return "/dev/null";
     }
-    
-    
     if (strstr(__path, "data@resource-cache@")) {
         ALOGD("Blocking data@resource-cache@ pattern: %s", __path);
         return "/dev/null";
     }
-    
-    
     if (strstr(__path, ".frro")) {
         ALOGD("Blocking .frro file: %s", __path);
         return "/dev/null";
     }
-    
-    
     if (strstr(__path, "systemui")) {
         ALOGD("Blocking systemui path: %s", __path);
         return "/dev/null";
     }
-
     list<IO::RelocateInfo>::iterator iterator;
-    for (iterator = relocate_rule.begin(); iterator != relocate_rule.end(); ++iterator) {
+    for (iterator = relocateRule.begin(); iterator != relocateRule.end(); ++iterator) {
         IO::RelocateInfo info = *iterator;
         if (strstr(__path, info.targetPath) && !IO::isSandboxStoragePath(__path)) {
-            char *ret = replace(__path, info.targetPath, info.relocatePath);
-            
+            char* ret = replace(__path, info.targetPath, info.relocatePath);
             return ret;
         }
     }
     return __path;
 }
 
-jstring IO::redirectPath(JNIEnv *env, jstring path) {
-
-
-
-
-    return BoxCore::redirectPathString(env, path);
+jstring IO::redirectPath(JNIEnv* env, jstring path) {
+    return SandboxNativeCore::redirectPathString(env, path);
 }
 
-jobject IO::redirectPath(JNIEnv *env, jobject path) {
-
-
-
-
-
-
-    return BoxCore::redirectPathFile(env, path);
+jobject IO::redirectPath(JNIEnv* env, jobject path) {
+    return SandboxNativeCore::redirectPathFile(env, path);
 }
 
-void IO::addRule(const char *targetPath, const char *relocatePath) {
+void IO::addRule(const char* targetPath, const char* relocatePath) {
     IO::RelocateInfo info{};
     info.targetPath = targetPath;
     info.relocatePath = relocatePath;
-    relocate_rule.push_back(info);
+    relocateRule.push_back(info);
 }
 
-void IO::init(JNIEnv *env) {
+void IO::init(JNIEnv* env) {
     jclass tmpFile = env->FindClass("java/io/File");
     getAbsolutePathMethodId = env->GetMethodID(tmpFile, "getAbsolutePath", "()Ljava/lang/String;");
 }

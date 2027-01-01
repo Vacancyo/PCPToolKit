@@ -15,8 +15,8 @@ import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
-import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
-import com.pcptoolkit.sandbox.utils.Md5Utils;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
+import com.pcptoolkit.sandbox.utils.MD5Utils;
 import com.pcptoolkit.sandbox.utils.Slog;
 
 
@@ -108,7 +108,7 @@ public class IDeviceIdentifiersPolicyProxy extends BinderInvocationStub {
             return 0d;
         }
         if (rt == String.class) {
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
+            return MD5Utils.md5(SandboxEngine.getHostPkg());
         }
         if (List.class.isAssignableFrom(rt)) {
             return Collections.emptyList();
@@ -122,29 +122,14 @@ public class IDeviceIdentifiersPolicyProxy extends BinderInvocationStub {
         return null;
     }
 
-    @ProxyMethod("getSerialForPackage")
-    public static class x extends MethodHook {
+    @ProxyMethods({"getSerialForPackage", "getImeiForSlot", "getMeidForSlot"})
+    public static class GetDeviceIdentifier extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
 
 
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
+            return MD5Utils.md5(SandboxEngine.getHostPkg());
         }
     }
 
-    @ProxyMethod("getImeiForSlot")
-    public static class getImeiForSlot extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
-        }
-    }
-
-    @ProxyMethod("getMeidForSlot")
-    public static class getMeidForSlot extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return Md5Utils.md5(SandboxEngine.getHostPkg());
-        }
-    }
 }

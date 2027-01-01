@@ -24,7 +24,7 @@
 #include <stdexcept>
 
 #include "rton/NumberFormat.h"
-#include "rton/RtonFormat.h"
+#include "rton/RTONFormat.h"
 #include "common/I18n.h"
 
 using std::string;
@@ -45,50 +45,50 @@ std::string hexByte(std::uint8_t t) {
 }  // namespace
 
 string Decoder::readBinary() {
-    r_.u8();  // 保留字节，忽略
-    string s = r_.strHead();
-    auto i = static_cast<std::int32_t>(r_.uvar32());
+    reader.u8();  // 保留字节，忽略
+    string s = reader.strHead();
+    auto i = static_cast<std::int32_t>(reader.uvar32());
     return "$BINARY(\"" + s + "\", " + std::to_string(i) + ")";
 }
 
 string Decoder::readRTID() {
-    std::uint8_t t = r_.u8();
+    std::uint8_t t = reader.u8();
     char buf[64];
     switch (t) {
         case 0x00: return "RTID(0)";
         case 0x01: {
-            std::uint32_t v2 = r_.uvar32(), v1 = r_.uvar32(), x = r_.u32();
+            std::uint32_t v2 = reader.uvar32(), v1 = reader.uvar32(), x = reader.u32();
             std::snprintf(buf, sizeof buf, "RTID(%d.%d.%08x@)", static_cast<std::int32_t>(v1), static_cast<std::int32_t>(v2), x);
             return buf;
         }
         case 0x02: {
-            r_.uvar32();  // 字符数，忽略
-            string s = r_.strHead();
-            std::uint32_t v2 = r_.uvar32(), v1 = r_.uvar32(), x = r_.u32();
+            reader.uvar32();  // 字符数，忽略
+            string s = reader.strHead();
+            std::uint32_t v2 = reader.uvar32(), v1 = reader.uvar32(), x = reader.u32();
             std::snprintf(buf, sizeof buf, "RTID(%d.%d.%08x@", static_cast<std::int32_t>(v1), static_cast<std::int32_t>(v2), x);
             return string(buf) + s + ")";
         }
         case 0x03: {
-            r_.uvar32(); string s2 = r_.strHead();
-            r_.uvar32(); string s1 = r_.strHead();
+            reader.uvar32(); string s2 = reader.strHead();
+            reader.uvar32(); string s1 = reader.strHead();
             return "RTID(" + s1 + "@" + s2 + ")";
         }
-        default: r_.back(); r_.fail("decoder.unknown_rtid_subtype", {hexByte(t)});
+        default: reader.back(); reader.fail("decoder.unknown_rtid_subtype", {hexByte(t)});
     }
 }
 
 bool Decoder::readStringLike(std::uint8_t t, string& out) {
     switch (t) {
         case 0x02: out = "*"; return true;
-        case 0x81: out = r_.strHead(); return true;
-        case 0x82: r_.uvar32(); out = r_.strHead(); return true;
+        case 0x81: out = reader.strHead(); return true;
+        case 0x82: reader.uvar32(); out = reader.strHead(); return true;
         case 0x83: out = readRTID(); return true;
         case 0x84: out = "RTID(0)"; return true;
         case 0x87: out = readBinary(); return true;
-        case 0x90: out = r_.strHead(); pool90_.push_back(out); return true;
-        case 0x91: { auto i = r_.uvar32(); if (i >= pool90_.size()) r_.fail("decoder.pool90_oob"); out = pool90_[i]; return true; }
-        case 0x92: r_.uvar32(); out = r_.strHead(); pool92_.push_back(out); return true;
-        case 0x93: { auto i = r_.uvar32(); if (i >= pool92_.size()) r_.fail("decoder.pool92_oob"); out = pool92_[i]; return true; }
+        case 0x90: out = reader.strHead(); asciiStringPool.push_back(out); return true;
+        case 0x91: { auto i = reader.uvar32(); if (i >= asciiStringPool.size()) reader.fail("decoder.pool90_oob"); out = asciiStringPool[i]; return true; }
+        case 0x92: reader.uvar32(); out = reader.strHead(); utf8StringPool.push_back(out); return true;
+        case 0x93: { auto i = reader.uvar32(); if (i >= utf8StringPool.size()) reader.fail("decoder.pool92_oob"); out = utf8StringPool[i]; return true; }
     }
     return false;
 }
@@ -100,59 +100,59 @@ Value Decoder::readValue(std::uint8_t t) {
     switch (t) {
         case 0x00: return Value::boolean(false);
         case 0x01: return Value::boolean(true);
-        case 0x08: return Value::num(std::to_string(static_cast<int>(static_cast<std::int8_t>(r_.u8()))));
-        case 0x0A: return Value::num(std::to_string(static_cast<int>(r_.u8())));
-        case 0x10: return Value::num(std::to_string(static_cast<int>(static_cast<std::int16_t>(r_.u16()))));
-        case 0x12: return Value::num(std::to_string(static_cast<int>(r_.u16())));
-        case 0x20: return Value::num(std::to_string(static_cast<int32_t>(r_.u32())));
-        case 0x22: return Value::num(makeFloatText(fmtFloat(r_.f32())));
-        case 0x24: return Value::num(std::to_string(static_cast<int32_t>(r_.uvar32())));
-        case 0x25: { uint32_t u = r_.uvar32(); return Value::num(std::to_string(static_cast<int32_t>((u >> 1) ^ (0u - (u & 1))))); }   // ZigZag32
-        case 0x26: return Value::num(std::to_string(r_.u32()));
-        case 0x28: return Value::num(std::to_string(r_.uvar32()));
-        case 0x40: return Value::num(std::to_string(static_cast<int64_t>(r_.u64())));
-        case 0x42: return Value::num(makeFloatText(fmtDouble(r_.f64())));
-        case 0x44: return Value::num(std::to_string(static_cast<int64_t>(r_.uvar64())));
-        case 0x45: { uint64_t u = r_.uvar64(); return Value::num(std::to_string(static_cast<int64_t>((u >> 1) ^ (0ull - (u & 1))))); }  // ZigZag64
-        case 0x46: return Value::num(std::to_string(r_.u64()));
-        case 0x48: return Value::num(std::to_string(r_.uvar64()));
+        case 0x08: return Value::num(std::to_string(static_cast<int>(static_cast<std::int8_t>(reader.u8()))));
+        case 0x0A: return Value::num(std::to_string(static_cast<int>(reader.u8())));
+        case 0x10: return Value::num(std::to_string(static_cast<int>(static_cast<std::int16_t>(reader.u16()))));
+        case 0x12: return Value::num(std::to_string(static_cast<int>(reader.u16())));
+        case 0x20: return Value::num(std::to_string(static_cast<int32_t>(reader.u32())));
+        case 0x22: return Value::num(makeFloatText(fmtFloat(reader.f32())));
+        case 0x24: return Value::num(std::to_string(static_cast<int32_t>(reader.uvar32())));
+        case 0x25: { uint32_t u = reader.uvar32(); return Value::num(std::to_string(static_cast<int32_t>((u >> 1) ^ (0u - (u & 1))))); }   // ZigZag32
+        case 0x26: return Value::num(std::to_string(reader.u32()));
+        case 0x28: return Value::num(std::to_string(reader.uvar32()));
+        case 0x40: return Value::num(std::to_string(static_cast<int64_t>(reader.u64())));
+        case 0x42: return Value::num(makeFloatText(fmtDouble(reader.f64())));
+        case 0x44: return Value::num(std::to_string(static_cast<int64_t>(reader.uvar64())));
+        case 0x45: { uint64_t u = reader.uvar64(); return Value::num(std::to_string(static_cast<int64_t>((u >> 1) ^ (0ull - (u & 1))))); }  // ZigZag64
+        case 0x46: return Value::num(std::to_string(reader.u64()));
+        case 0x48: return Value::num(std::to_string(reader.uvar64()));
         case 0x09: case 0x0B: case 0x11: case 0x13: case 0x21: case 0x27: case 0x41: case 0x47: return Value::num("0");  // 各种零值类型
         case 0x23: case 0x43: return Value::num("0.0");
         case 0x85: return readObject();
         case 0x86: return readArray();
-        case 0xBC: return Value::boolean(r_.u8() != 0);
-        case 0xB0: case 0xB1: case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6: case 0xB7: case 0xB8: case 0xB9: case 0xBA: case 0xBB: r_.back(); r_.fail("decoder.unsupported_b0bb");
+        case 0xBC: return Value::boolean(reader.u8() != 0);
+        case 0xB0: case 0xB1: case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6: case 0xB7: case 0xB8: case 0xB9: case 0xBA: case 0xBB: reader.back(); reader.fail("decoder.unsupported_b0bb");
     }
-    r_.back(); r_.fail("decoder.unknown_value_type", {hexByte(t)});
+    reader.back(); reader.fail("decoder.unknown_value_type", {hexByte(t)});
 }
 
 Value Decoder::readObject() {
-    Value o; o.type = Value::Obj;
+    Value o; o.type = Value::OBJ;
     while (true) {
-        std::uint8_t t = r_.u8();
+        std::uint8_t t = reader.u8();
         if (t == 0xFF) break;
         string key;
-        if (!readStringLike(t, key)) { r_.back(); r_.fail("decoder.invalid_key_type"); }
+        if (!readStringLike(t, key)) { reader.back(); reader.fail("decoder.invalid_key_type"); }
         o.keys.push_back(std::move(key));
-        o.arr.push_back(readValue(r_.u8()));
+        o.arr.push_back(readValue(reader.u8()));
     }
     return o;
 }
 
 Value Decoder::readArray() {
-    Value a; a.type = Value::Arr;
-    r_.expect8(0xFD);
-    std::uint32_t n = r_.uvar32();
-    for (std::uint32_t i = 0; i < n; i++) a.arr.push_back(readValue(r_.u8()));
-    r_.expect8(0xFE);
+    Value a; a.type = Value::ARR;
+    reader.expect8(0xFD);
+    std::uint32_t n = reader.uvar32();
+    for (std::uint32_t i = 0; i < n; i++) a.arr.push_back(readValue(reader.u8()));
+    reader.expect8(0xFE);
     return a;
 }
 
 Value Decoder::decode() {
-    if (r_.bytes(4) != kMagic) throw std::runtime_error(pcp::i18n::translate("decoder.bad_magic"));
-    if (r_.u32() != kVersion) throw std::runtime_error(pcp::i18n::translate("decoder.bad_version"));
+    if (reader.bytes(4) != MAGIC) throw std::runtime_error(pcp::i18n::translate("decoder.bad_magic"));
+    if (reader.u32() != VERSION) throw std::runtime_error(pcp::i18n::translate("decoder.bad_version"));
     Value root = readObject();
-    if (r_.bytes(4) != kEofTag) throw std::runtime_error(pcp::i18n::translate("decoder.missing_done"));
+    if (reader.bytes(4) != EOF_TAG) throw std::runtime_error(pcp::i18n::translate("decoder.missing_done"));
     return root;
 }
 

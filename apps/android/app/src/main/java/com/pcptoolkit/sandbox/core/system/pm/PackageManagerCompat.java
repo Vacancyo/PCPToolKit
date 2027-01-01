@@ -61,10 +61,10 @@ public class PackageManagerCompat {
 
         PackageInfo pi = new PackageInfo();
         pi.packageName = p.packageName;
-        pi.versionCode = p.mVersionCode;
-        pi.versionName = p.mVersionName;
-        pi.sharedUserId = p.mSharedUserId;
-        pi.sharedUserLabel = p.mSharedUserLabel;
+        pi.versionCode = p.versionCode;
+        pi.versionName = p.versionName;
+        pi.sharedUserId = p.sharedUserId;
+        pi.sharedUserLabel = p.sharedUserLabel;
         pi.applicationInfo = generateApplicationInfo(p, flags, state, userId);
 
         pi.firstInstallTime = firstInstallTime;
@@ -197,7 +197,7 @@ public class PackageManagerCompat {
         }
         if ((flags & PackageManager.GET_SIGNATURES) != 0) {
             if (base == null) {
-                pi.signatures = p.mSignatures;
+                pi.signatures = p.signatures;
             } else {
                 pi.signatures = base.signatures;
             }
@@ -206,7 +206,7 @@ public class PackageManagerCompat {
             if ((flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0) {
                 if (base == null) {
                     PackageParser.SigningDetails signingDetails = PackageParser.SigningDetails.UNKNOWN;
-                    MirrorPackageParserSigningDetails.get(signingDetails)._set_signatures(p.mSigningDetails.signatures);
+                    MirrorPackageParserSigningDetails.get(signingDetails)._set_signatures(p.signingDetails.signatures);
                     pi.signingInfo = MirrorSigningInfo.get()._new(signingDetails);
                 } else {
                     pi.signingInfo = base.signingInfo;
@@ -309,7 +309,7 @@ public class PackageManagerCompat {
         }
         ApplicationInfo ai = new ApplicationInfo(p.applicationInfo);
         if ((flags & PackageManager.GET_META_DATA) != 0) {
-            ai.metaData = p.mAppMetaData;
+            ai.metaData = p.appMetaData;
         }
         ai.dataDir = SandboxEnvironment.getDataDir(ai.packageName, userId).getAbsolutePath();
         if (!p.installOption.isFlag(InstallOption.FLAG_SYSTEM)) {
@@ -318,8 +318,8 @@ public class PackageManagerCompat {
         ai.processName = SandboxPackageManagerService.fixProcessName(p.packageName, ai.packageName);
         ai.publicSourceDir = sourceDir;
         ai.sourceDir = sourceDir;
-        ai.uid = p.mExtras.appId;
-        hydrateSplitApkPathsFromHost(ai);
+        ai.uid = p.extras.appId;
+        if (p.installOption.isFlag(InstallOption.FLAG_SYSTEM)) hydrateSplitApkPathsFromHost(ai);
 
 
         if (BuildCompat.isL()) {

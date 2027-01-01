@@ -43,7 +43,7 @@ public:
      * @brief 构造解码器。
      * @param b 完整的 RTON 数据。
      */
-    explicit Decoder(const Bytes& b) : r_(b) {}
+    explicit Decoder(const Bytes& b) : reader(b) {}
 
     /**
      * @brief 解码整个文件：魔数、版本、根对象、"DONE"。
@@ -52,9 +52,9 @@ public:
     Value decode();
 
 private:
-    Reader r_;                         ///< 二进制读取器
-    std::vector<std::string> pool90_;  ///< ASCII 字符串池（0x90/0x91）
-    std::vector<std::string> pool92_;  ///< UTF-8 字符串池（0x92/0x93）
+    Reader reader;                         ///< 二进制读取器
+    std::vector<std::string> asciiStringPool;  ///< ASCII 字符串池（0x90/0x91）
+    std::vector<std::string> utf8StringPool;  ///< UTF-8 字符串池（0x92/0x93）
 
     /**
      * @brief 读 0x87 二进制类型，格式化为 $BINARY（"字符串"，整数）。

@@ -4,23 +4,23 @@
 
 #include "RuntimeHook.h"
 #import "JniHook/JniHook.h"
-#include "BoxCore.h"
+#include "SandboxNativeCore.h"
 #include "SpeedHook.h"
 
-HOOK_JNI(jstring, nativeLoad, JNIEnv *env, jobject obj, jstring name, jobject class_loader) {
+HOOK_JNI(jstring, NativeLoad, JNIEnv *env, jobject obj, jstring name, jobject classLoader) {
     const char *nameC = env->GetStringUTFChars(name, JNI_FALSE);
     ALOGD("nativeLoad: %s", nameC);
-    jstring result = orig_nativeLoad(env, obj, name, class_loader);
+    jstring result = originalNativeLoad(env, obj, name, classLoader);
     SpeedHook::onLibraryLoaded(nameC);
     env->ReleaseStringUTFChars(name, nameC);
     return result;
 }
 
-HOOK_JNI(jstring, nativeLoad2, JNIEnv *env, jobject obj, jstring name, jobject class_loader,
+HOOK_JNI(jstring, NativeLoad2, JNIEnv *env, jobject obj, jstring name, jobject classLoader,
          jobject caller) {
     const char *nameC = env->GetStringUTFChars(name, JNI_FALSE);
     ALOGD("nativeLoad: %s", nameC);
-    jstring result = orig_nativeLoad2(env, obj, name, class_loader, caller);
+    jstring result = originalNativeLoad2(env, obj, name, classLoader, caller);
     SpeedHook::onLibraryLoaded(nameC);
     env->ReleaseStringUTFChars(name, nameC);
     return result;
@@ -28,15 +28,15 @@ HOOK_JNI(jstring, nativeLoad2, JNIEnv *env, jobject obj, jstring name, jobject c
 
 void RuntimeHook::init(JNIEnv *env) {
     const char *className = "java/lang/Runtime";
-    if (BoxCore::getApiLevel() >= __ANDROID_API_Q__) {
-        JniHook::HookJniFun(env, className, "nativeLoad",
+    if (SandboxNativeCore::getApiLevel() >= __ANDROID_API_Q__) {
+        JNIHook::hookJniFun(env, className, "nativeLoad",
                             "(Ljava/lang/String;Ljava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/String;",
-                            (void *) new_nativeLoad2,
-                            (void **) (&orig_nativeLoad2), true);
+                            (void *) hookedNativeLoad2,
+                            (void **) (&originalNativeLoad2), true);
     } else {
-        JniHook::HookJniFun(env, className, "nativeLoad",
+        JNIHook::hookJniFun(env, className, "nativeLoad",
                             "(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/String;",
-                            (void *) new_nativeLoad,
-                            (void **) (&orig_nativeLoad), true);
+                            (void *) hookedNativeLoad,
+                            (void **) (&originalNativeLoad), true);
     }
 }

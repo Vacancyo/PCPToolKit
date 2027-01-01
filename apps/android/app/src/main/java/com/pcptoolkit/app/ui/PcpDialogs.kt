@@ -66,7 +66,7 @@ internal fun PcpDialog(
                 .fillMaxWidth()
                 .widthIn(max = maxWidth),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -112,12 +112,12 @@ internal fun PcpRenameDialog(
         onDismiss = onDismiss,
         actions = {
             TextButton(onClick = onDismiss) {
-                Text(t("common.cancel"), color = PcpColors.Core1)
+                Text(t("common.cancel"), color = PcpColors.CORE_1)
             }
             TextButton(onClick = onConfirm, enabled = name.isNotBlank()) {
                 Text(
                     text = t("common.confirm"),
-                    color = if (name.isNotBlank()) PcpColors.Core1
+                    color = if (name.isNotBlank()) PcpColors.CORE_1
                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                 )
             }
@@ -182,7 +182,7 @@ internal fun PcpPropertiesDialog(
         maxWidth = 560.dp,
         actions = {
             TextButton(onClick = onDismiss) {
-                Text(text = closeLabel, color = PcpColors.Core1)
+                Text(text = closeLabel, color = PcpColors.CORE_1)
             }
         }
     ) {
@@ -497,7 +497,7 @@ internal fun PcpProgressDialog(message: String, onDismissRequest: () -> Unit = {
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Row(

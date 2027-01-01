@@ -30,11 +30,11 @@ using pcp::common::Bytes;
 
 namespace {
 
-int gFailures = 0;
+int failures = 0;
 
 void check(bool value, const std::string& what) {
     if (!value) {
-        gFailures++;
+        failures++;
         std::cerr << "FAIL: " << what << "\n";
     }
 }
@@ -92,21 +92,21 @@ void expectHot(const pcp::hotupdate::TaskResult& r, const std::string& in, const
 }
 
 // 基准转换器生成的固定字节（与 md5 无关，均为确定性输出）。
-const char* kRtonPlain = "52544f4e01000000900568656c6c6f9005776f726c6490016e242a90026f6b0190046c69737486fd03240124022403feff444f4e45";
-const char* kRtonJsonOut = "7b0a20202268656c6c6f223a2022776f726c64222c0a2020226e223a2034322c0a2020226f6b223a20747275652c0a2020226c697374223a205b0a20202020312c0a20202020322c0a20202020330a20205d0a7d0a";
-const char* kRtonEncJsonOut = "7b0a202022656e63727970746564223a2022736563726574220a7d0a";
-const char* kRtonPlainEncrypted = "1000c1a9cecc3d23b7ffa08473909cf21fb5116eb432fd95d712b6ba449cf20a151d113ee28b4ffc4740d299e93063dbc7a003849665c01a83dcbd746ed56a403fb7cdcdfaafc24b5f3d";
-const char* kRtonNestedEncrypted = "1000f2c76799a8479d02979e6c9c7c072aa4400938f8cfb2a01f126dae92c99cb70b3ec2e41a2b36273e9bc444787dcc4952";
-const char* kRtonEncUnencrypted = "52544f4e010000009009656e637279707465649006736563726574ff444f4e45";
-const char* kRtonEncEncrypted = "10000d4ea5a5d0d43fdc40d860bedee751aaa3671c5a3e810209af9a4419b7d5e104dc6b4c6e81a47a667711872b16d8f027";
-const char* kRtonNestedUnencrypted = "52544f4e0100000090066e657374656486fd03240424052406feff444f4e45";
-const char* kHotPlainEncoded = "454141463668515046386b6b43364554374c724d32634943425836516f6859442f4672506c38486d58314e41626c56484933567574622f30622b416937704b743474383d";
+const char* RTON_PLAIN = "52544f4e01000000900568656c6c6f9005776f726c6490016e242a90026f6b0190046c69737486fd03240124022403feff444f4e45";
+const char* RTON_JSON_OUT = "7b0a20202268656c6c6f223a2022776f726c64222c0a2020226e223a2034322c0a2020226f6b223a20747275652c0a2020226c697374223a205b0a20202020312c0a20202020322c0a20202020330a20205d0a7d0a";
+const char* RTON_ENC_JSON_OUT = "7b0a202022656e63727970746564223a2022736563726574220a7d0a";
+const char* RTON_PLAIN_ENCRYPTED = "1000c1a9cecc3d23b7ffa08473909cf21fb5116eb432fd95d712b6ba449cf20a151d113ee28b4ffc4740d299e93063dbc7a003849665c01a83dcbd746ed56a403fb7cdcdfaafc24b5f3d";
+const char* RTON_NESTED_ENCRYPTED = "1000f2c76799a8479d02979e6c9c7c072aa4400938f8cfb2a01f126dae92c99cb70b3ec2e41a2b36273e9bc444787dcc4952";
+const char* RTON_ENC_UNENCRYPTED = "52544f4e010000009009656e637279707465649006736563726574ff444f4e45";
+const char* RTON_ENC_ENCRYPTED = "10000d4ea5a5d0d43fdc40d860bedee751aaa3671c5a3e810209af9a4419b7d5e104dc6b4c6e81a47a667711872b16d8f027";
+const char* RTON_NESTED_UNENCRYPTED = "52544f4e0100000090066e657374656486fd03240424052406feff444f4e45";
+const char* HOT_PLAIN_ENCODED = "454141463668515046386b6b43364554374c724d32634943425836516f6859442f4672506c38486d58314e41626c56484933567574622f30622b416937704b743474383d";
 
-const char* kRtonJson = "{\"hello\":\"world\",\"n\":42,\"ok\":true,\"list\":[1,2,3]}\n";
-const char* kRtonNested = "{\"nested\":[4,5,6]}\n";
-const char* kRtonEncJson = "{\"encrypted\":\"secret\"}\n";
-const char* kHotPlain = "{\"version\":1,\"name\":\"alpha\"}\n";
-const char* kHotPlain2 = "{\"version\":2,\"name\":\"beta\",\"long\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n";
+const char* RTON_JSON = "{\"hello\":\"world\",\"n\":42,\"ok\":true,\"list\":[1,2,3]}\n";
+const char* RTON_NESTED = "{\"nested\":[4,5,6]}\n";
+const char* RTON_ENC_JSON = "{\"encrypted\":\"secret\"}\n";
+const char* HOT_PLAIN = "{\"version\":1,\"name\":\"alpha\"}\n";
+const char* HOT_PLAIN2 = "{\"version\":2,\"name\":\"beta\",\"long\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n";
 
 std::string defaultHot(const std::string& plain) {
     return pcp::hotupdate::base64Encode(pcp::hotupdate::encryptData(Bytes(plain.begin(), plain.end()), ""));
@@ -134,12 +134,12 @@ struct Fixture {
 void testRtonScanAndBatch() {
     Fixture fx("rton_batch");
     const fs::path dir = fx.root / "rton_dir";
-    writeText(dir / "a.json", kRtonJson);
+    writeText(dir / "a.json", RTON_JSON);
     pcp::rton::jsonToRton(S(dir / "a.json"), S(dir / "b.rton"), "", false);
     pcp::rton::jsonToRton(S(dir / "a.json"), S(dir / "e.rton"), "secret", true);
     writeText(dir / "note.txt", "plain");
     writeText(dir / "emptyfile.json", "");
-    writeText(dir / "sub" / "d.json", kRtonNested);
+    writeText(dir / "sub" / "d.json", RTON_NESTED);
     fs::create_directories(fx.root / "empty_dir");
 
     pcp::rton::ConvertOptions opt;
@@ -148,7 +148,7 @@ void testRtonScanAndBatch() {
     opt.outDir = S(out1);
     std::vector<int> dones;
     std::vector<int> totals;
-    const auto results = pcp::rton::RtonConverter(opt).run(
+    const auto results = pcp::rton::RTONConverter(opt).run(
         [&](int done, int total, const pcp::rton::TaskResult&) {
             dones.push_back(done);
             totals.push_back(total);
@@ -162,8 +162,8 @@ void testRtonScanAndBatch() {
     }
     check((dones == std::vector<int>{1, 2, 3, 4}), "rton nonrec progress done");
     check((totals == std::vector<int>{4, 4, 4, 4}), "rton nonrec progress total");
-    expectBytes(out1 / "a.RTON", kRtonPlain, "rton nonrec a.RTON");
-    expectBytes(out1 / "b.json", kRtonJsonOut, "rton nonrec b.json");
+    expectBytes(out1 / "a.RTON", RTON_PLAIN, "rton nonrec a.RTON");
+    expectBytes(out1 / "b.json", RTON_JSON_OUT, "rton nonrec b.json");
     check(!fs::exists(out1 / "e.json"), "rton nonrec failed decode creates no output");
     check(!fs::exists(out1 / "note.txt") && !fs::exists(out1 / "sub"), "rton nonrec nonmatching skipped");
 
@@ -172,7 +172,7 @@ void testRtonScanAndBatch() {
     const fs::path out2 = fx.root / "out_rec";
     opt.outDir = S(out2);
     std::vector<std::string> progress;
-    const auto rec = pcp::rton::RtonConverter(opt).run(
+    const auto rec = pcp::rton::RTONConverter(opt).run(
         [&](int done, int total, const pcp::rton::TaskResult& r) {
             progress.push_back(std::to_string(done) + "/" + std::to_string(total) + "/" +
                                (r.ok ? "1" : "0") + "/" + (r.encrypted ? "1" : "0") + "/" + r.in);
@@ -188,10 +188,10 @@ void testRtonScanAndBatch() {
     check(progress.size() == 5 && progress[0] == "1/5/1/1/" + S(dir / "a.json") &&
               progress[4] == "5/5/1/1/" + S(dir / "sub" / "d.json"),
           "rton rec progress sequence");
-    expectBytes(out2 / "a.RTON", kRtonPlainEncrypted, "rton rec encrypted a.RTON");
-    expectBytes(out2 / "b.json", kRtonJsonOut, "rton rec b.json");
-    expectBytes(out2 / "e.json", kRtonJsonOut, "rton rec e.json");
-    expectBytes(out2 / "sub" / "d.RTON", kRtonNestedEncrypted, "rton rec nested d.RTON");
+    expectBytes(out2 / "a.RTON", RTON_PLAIN_ENCRYPTED, "rton rec encrypted a.RTON");
+    expectBytes(out2 / "b.json", RTON_JSON_OUT, "rton rec b.json");
+    expectBytes(out2 / "e.json", RTON_JSON_OUT, "rton rec e.json");
+    expectBytes(out2 / "sub" / "d.RTON", RTON_NESTED_ENCRYPTED, "rton rec nested d.RTON");
     check(!fs::exists(out2 / "sub" / "d.json"), "rton rec keeps RTON extension casing");
 
     pcp::rton::ConvertOptions emptyOpt;
@@ -199,7 +199,7 @@ void testRtonScanAndBatch() {
     emptyOpt.recursive = true;
     emptyOpt.outDir = S(fx.root / "out_empty");
     int emptyEvents = 0;
-    const auto empty = pcp::rton::RtonConverter(emptyOpt).run(
+    const auto empty = pcp::rton::RTONConverter(emptyOpt).run(
         [&](int, int, const pcp::rton::TaskResult&) { emptyEvents++; });
     check(empty.empty() && emptyEvents == 0, "rton empty dir produces no results or callbacks");
 }
@@ -207,11 +207,11 @@ void testRtonScanAndBatch() {
 void testRtonDirectErrorsAndCancel() {
     Fixture fx("rton_direct");
     const fs::path direct = fx.root / "direct";
-    writeText(direct / "enc.json", kRtonEncJson);
-    writeText(direct / "second.json", kRtonNested);
+    writeText(direct / "enc.json", RTON_ENC_JSON);
+    writeText(direct / "second.json", RTON_NESTED);
     pcp::rton::jsonToRton(S(direct / "enc.json"), S(direct / "e.rton"), "secret", true);
     writeText(direct / "note.txt", "plain text");
-    writeText(direct / "forced.txt", kRtonNested);
+    writeText(direct / "forced.txt", RTON_NESTED);
     writeText(fx.root / "blocked", "file");
 
     pcp::rton::ConvertOptions opt;
@@ -220,7 +220,7 @@ void testRtonDirectErrorsAndCancel() {
     const fs::path out = fx.root / "out_errors";
     opt.outDir = S(out);
     std::vector<int> dones;
-    const auto results = pcp::rton::RtonConverter(opt).run(
+    const auto results = pcp::rton::RTONConverter(opt).run(
         [&](int done, int total, const pcp::rton::TaskResult&) {
             check(total == 5, "rton direct total includes invalid");
             dones.push_back(done);
@@ -234,45 +234,45 @@ void testRtonDirectErrorsAndCancel() {
         expectRton(results[4], S(direct / "e.rton"), S(out / "e.json"), false, false, "convert.need_key", "direct[4]");
     }
     check((dones == std::vector<int>{1, 2, 3, 4, 5}), "rton direct progress done");
-    expectBytes(out / "enc.RTON", kRtonEncUnencrypted, "rton direct enc.RTON");
+    expectBytes(out / "enc.RTON", RTON_ENC_UNENCRYPTED, "rton direct enc.RTON");
     check(!fs::exists(out / "e.json"), "rton direct missing key writes nothing");
 
     pcp::rton::ConvertOptions forced;
     forced.inputs = {S(direct / "forced.txt")};
     forced.outDir = S(fx.root / "out_forced");
     forced.mode = 'e';
-    const auto forcedResults = pcp::rton::RtonConverter(forced).run();
+    const auto forcedResults = pcp::rton::RTONConverter(forced).run();
     check(forcedResults.size() == 1 && forcedResults[0].ok, "rton forced encode unknown ext");
     if (forcedResults.size() == 1) {
         expectRton(forcedResults[0], S(direct / "forced.txt"), S(fx.root / "out_forced" / "forced.RTON"),
                    true, false, "", "forced[0]");
     }
-    expectBytes(fx.root / "out_forced" / "forced.RTON", kRtonNestedUnencrypted, "rton forced output");
+    expectBytes(fx.root / "out_forced" / "forced.RTON", RTON_NESTED_UNENCRYPTED, "rton forced output");
 
     pcp::rton::ConvertOptions keyed;
     keyed.inputs = {S(direct / "e.rton")};
     keyed.outDir = S(fx.root / "out_keyed");
     keyed.key = "secret";
-    const auto keyedResults = pcp::rton::RtonConverter(keyed).run();
+    const auto keyedResults = pcp::rton::RTONConverter(keyed).run();
     check(keyedResults.size() == 1 && keyedResults[0].ok && !keyedResults[0].encrypted,
           "rton decode encrypted success");
-    expectBytes(fx.root / "out_keyed" / "e.json", kRtonEncJsonOut, "rton keyed e.json");
+    expectBytes(fx.root / "out_keyed" / "e.json", RTON_ENC_JSON_OUT, "rton keyed e.json");
 
     pcp::rton::ConvertOptions encodeKeyed;
     encodeKeyed.inputs = {S(direct / "enc.json")};
     encodeKeyed.outDir = S(fx.root / "out_encode_keyed");
     encodeKeyed.key = "secret";
-    const auto encodeKeyedResults = pcp::rton::RtonConverter(encodeKeyed).run();
+    const auto encodeKeyedResults = pcp::rton::RTONConverter(encodeKeyed).run();
     check(encodeKeyedResults.size() == 1 && encodeKeyedResults[0].ok && encodeKeyedResults[0].encrypted,
           "rton encode with key success");
-    expectBytes(fx.root / "out_encode_keyed" / "enc.RTON", kRtonEncEncrypted, "rton keyed enc.RTON");
+    expectBytes(fx.root / "out_encode_keyed" / "enc.RTON", RTON_ENC_ENCRYPTED, "rton keyed enc.RTON");
 
     pcp::rton::ConvertOptions preCancel;
     preCancel.inputs = {S(direct / "enc.json"), S(fx.root / "missing.json"), S(direct / "note.txt")};
     preCancel.outDir = S(fx.root / "out_cancel_pre");
     std::atomic<bool> cancel{true};
     int preEvents = 0;
-    const auto preResults = pcp::rton::RtonConverter(preCancel).run(
+    const auto preResults = pcp::rton::RTONConverter(preCancel).run(
         [&](int, int, const pcp::rton::TaskResult&) { preEvents++; }, &cancel);
     check(preResults.size() == 2 && preEvents == 2, "rton preset cancel reports invalid only");
     if (preResults.size() == 2) {
@@ -286,7 +286,7 @@ void testRtonDirectErrorsAndCancel() {
     midCancel.outDir = S(fx.root / "out_cancel_mid");
     std::atomic<bool> mid{false};
     int midEvents = 0;
-    const auto midResults = pcp::rton::RtonConverter(midCancel).run(
+    const auto midResults = pcp::rton::RTONConverter(midCancel).run(
         [&](int done, int, const pcp::rton::TaskResult&) {
             midEvents++;
             if (done == 1) mid.store(true);
@@ -298,7 +298,7 @@ void testRtonDirectErrorsAndCancel() {
     pcp::rton::ConvertOptions blocked;
     blocked.inputs = {S(direct / "enc.json"), S(direct / "second.json")};
     blocked.outDir = S(fx.root / "blocked");
-    const auto blockedResults = pcp::rton::RtonConverter(blocked).run();
+    const auto blockedResults = pcp::rton::RTONConverter(blocked).run();
     check(blockedResults.size() == 2 && !blockedResults[0].ok && !blockedResults[1].ok &&
               !blockedResults[0].message.empty() && !blockedResults[1].message.empty(),
           "rton directory creation failure captured per task");
@@ -307,13 +307,13 @@ void testRtonDirectErrorsAndCancel() {
 void testHotUpdateScanMarkersAndErrors() {
     Fixture fx("hot_batch");
     const fs::path dir = fx.root / "hot_dir";
-    writeText(dir / "plain.json", kHotPlain);
-    writeText(dir / "update.txt", defaultHot(kHotPlain2));
+    writeText(dir / "plain.json", HOT_PLAIN);
+    writeText(dir / "update.txt", defaultHot(HOT_PLAIN2));
     writeText(dir / "noise.txt", "hello");
     writeText(dir / "blank.txt", "  \n\t");
     writeText(dir / "bad.txt", "!!!not-base64!!!");
-    writeText(dir / "sub" / "deep.json", kHotPlain2);
-    writeText(dir / "sub" / "deepup.txt", defaultHot(kHotPlain));
+    writeText(dir / "sub" / "deep.json", HOT_PLAIN2);
+    writeText(dir / "sub" / "deepup.txt", defaultHot(HOT_PLAIN));
 
     pcp::hotupdate::ConvertOptions opt;
     opt.inputs = {S(dir)};
@@ -331,13 +331,13 @@ void testHotUpdateScanMarkersAndErrors() {
         expectHot(results[1], S(dir / "update.txt"), S(out / "update.json"), true, false, "", "hot nonrec[1]");
     }
     check((dones == std::vector<int>{1, 2}), "hot nonrec progress done");
-    expectBytes(out / "plain.json", kHotPlainEncoded, "hot nonrec plain.json");
-    check(readText(out / "update.json") == kHotPlain2, "hot nonrec decode content");
+    expectBytes(out / "plain.json", HOT_PLAIN_ENCODED, "hot nonrec plain.json");
+    check(readText(out / "update.json") == HOT_PLAIN2, "hot nonrec decode content");
 
     const fs::path mdir = fx.root / "hot_marker";
-    writeText(mdir / "data.json~~~", kHotPlain);
-    writeText(mdir / "keep.json", kHotPlain2);
-    writeText(mdir / "packed~", defaultHot(kHotPlain2));
+    writeText(mdir / "data.json~~~", HOT_PLAIN);
+    writeText(mdir / "keep.json", HOT_PLAIN2);
+    writeText(mdir / "packed~", defaultHot(HOT_PLAIN2));
     pcp::hotupdate::ConvertOptions marker;
     marker.inputs = {S(mdir)};
     marker.outDir = S(fx.root / "out_marker");
@@ -348,14 +348,14 @@ void testHotUpdateScanMarkersAndErrors() {
         expectHot(markerResults[1], S(mdir / "keep.json"), S(fx.root / "out_marker" / "keep.json"), true, true, "", "marker[1]");
         expectHot(markerResults[2], S(mdir / "packed~"), S(fx.root / "out_marker" / "packed.json"), true, false, "", "marker[2]");
     }
-    expectBytes(fx.root / "out_marker" / "data.json", kHotPlainEncoded, "hot marker stripped encode");
-    check(readText(fx.root / "out_marker" / "packed.json") == kHotPlain2, "hot marker stripped decode");
+    expectBytes(fx.root / "out_marker" / "data.json", HOT_PLAIN_ENCODED, "hot marker stripped encode");
+    check(readText(fx.root / "out_marker" / "packed.json") == HOT_PLAIN2, "hot marker stripped decode");
 
     const fs::path customDir = fx.root / "hot_custom";
     const std::string key = "secret-hot";
-    writeText(customDir / "secret.json", kHotPlain);
-    writeText(customDir / "secret.txt", customHot(kHotPlain2, key));
-    writeText(customDir / "sub" / "nested.json", kHotPlain2);
+    writeText(customDir / "secret.json", HOT_PLAIN);
+    writeText(customDir / "secret.txt", customHot(HOT_PLAIN2, key));
+    writeText(customDir / "sub" / "nested.json", HOT_PLAIN2);
     pcp::hotupdate::ConvertOptions custom;
     custom.inputs = {S(customDir)};
     custom.outDir = S(fx.root / "out_custom");
@@ -368,8 +368,8 @@ void testHotUpdateScanMarkersAndErrors() {
         expectHot(customResults[1], S(customDir / "secret.txt"), S(fx.root / "out_custom" / "secret.json"), true, false, "", "custom[1]");
         expectHot(customResults[2], S(customDir / "sub" / "nested.json"), S(fx.root / "out_custom" / "sub" / "nested.json"), true, true, "", "custom[2]");
     }
-    check(readText(fx.root / "out_custom" / "secret.json") == kHotPlain2, "hot custom same-name collision order");
-    check(readText(fx.root / "out_custom" / "sub" / "nested.json") == customHot(kHotPlain2, key), "hot custom nested custom-key encode");
+    check(readText(fx.root / "out_custom" / "secret.json") == HOT_PLAIN2, "hot custom same-name collision order");
+    check(readText(fx.root / "out_custom" / "sub" / "nested.json") == customHot(HOT_PLAIN2, key), "hot custom nested custom-key encode");
 
     pcp::hotupdate::ConvertOptions direct;
     direct.inputs = {S(dir / "noise.txt"), S(fx.root / "missing.txt"), S(dir / "blank.txt"),
@@ -385,8 +385,8 @@ void testHotUpdateScanMarkersAndErrors() {
         expectHot(directResults[4], S(dir / "plain.json"), S(fx.root / "out_direct" / "plain.json"), true, true, "", "hot direct[4]");
         expectHot(directResults[5], S(dir / "update.txt"), S(fx.root / "out_direct" / "update.json"), true, false, "", "hot direct[5]");
     }
-    expectBytes(fx.root / "out_direct" / "plain.json", kHotPlainEncoded, "hot direct encoded bytes");
-    check(readText(fx.root / "out_direct" / "update.json") == kHotPlain2, "hot direct decoded bytes");
+    expectBytes(fx.root / "out_direct" / "plain.json", HOT_PLAIN_ENCODED, "hot direct encoded bytes");
+    check(readText(fx.root / "out_direct" / "update.json") == HOT_PLAIN2, "hot direct decoded bytes");
 
     pcp::hotupdate::ConvertOptions forced;
     forced.inputs = {S(dir / "plain.json")};
@@ -404,18 +404,18 @@ void testHotUpdateScanMarkersAndErrors() {
 void testHotUpdateInPlaceAndCancel() {
     Fixture fx("hot_cancel");
     const fs::path inplace = fx.root / "inplace";
-    writeText(inplace / "plain.json", kHotPlain);
-    writeText(inplace / "update.txt", defaultHot(kHotPlain2));
+    writeText(inplace / "plain.json", HOT_PLAIN);
+    writeText(inplace / "update.txt", defaultHot(HOT_PLAIN2));
     pcp::hotupdate::ConvertOptions opt;
     opt.inputs = {S(inplace)};
     const auto results = pcp::hotupdate::runConversion(opt);
     check(results.size() == 2, "hot in-place count");
-    expectBytes(inplace / "plain.json", kHotPlainEncoded, "hot in-place rewrites same-named encoded output");
-    check(readText(inplace / "update.json") == kHotPlain2, "hot in-place sibling decoded output");
+    expectBytes(inplace / "plain.json", HOT_PLAIN_ENCODED, "hot in-place rewrites same-named encoded output");
+    check(readText(inplace / "update.json") == HOT_PLAIN2, "hot in-place sibling decoded output");
 
     const fs::path dir = fx.root / "cancel_src";
-    writeText(dir / "plain.json", kHotPlain);
-    writeText(dir / "update.txt", defaultHot(kHotPlain2));
+    writeText(dir / "plain.json", HOT_PLAIN);
+    writeText(dir / "update.txt", defaultHot(HOT_PLAIN2));
     pcp::hotupdate::ConvertOptions pre;
     pre.inputs = {S(dir / "plain.json"), S(fx.root / "missing.txt"), S(dir / "noise.txt")};
     writeText(dir / "noise.txt", "hello");
@@ -463,14 +463,14 @@ void testHotUpdateInPlaceAndCancel() {
 void testUnicodeDirectoryAndScanOrder() {
     Fixture fx("unicode");
     const fs::path dir = fx.root / L"unicode" / L"\u4e2d\u6587 \u76ee\u5f55";
-    writeText(dir / L"\u6570\u636e.json", kRtonJson);
+    writeText(dir / L"\u6570\u636e.json", RTON_JSON);
     pcp::rton::ConvertOptions opt;
     opt.inputs = {S(dir)};
     opt.recursive = true;
     const fs::path out = fx.root / "out_unicode";
     opt.outDir = S(out);
     std::vector<int> totals;
-    const auto results = pcp::rton::RtonConverter(opt).run(
+    const auto results = pcp::rton::RTONConverter(opt).run(
         [&](int done, int total, const pcp::rton::TaskResult&) {
             check(done == 1, "unicode progress done");
             totals.push_back(total);
@@ -480,7 +480,7 @@ void testUnicodeDirectoryAndScanOrder() {
         expectRton(results[0], S(dir / L"\u6570\u636e.json"), S(out / L"\u6570\u636e.RTON"),
                    true, false, "", "unicode[0]");
     }
-    expectBytes(out / L"\u6570\u636e.RTON", kRtonPlain, "unicode output bytes");
+    expectBytes(out / L"\u6570\u636e.RTON", RTON_PLAIN, "unicode output bytes");
 }
 
 }  // namespace
@@ -501,10 +501,10 @@ int main() {
     testHotUpdateScanMarkersAndErrors();
     testHotUpdateInPlaceAndCancel();
     testUnicodeDirectoryAndScanOrder();
-    if (gFailures == 0) {
+    if (failures == 0) {
         std::cout << "all converter tests passed\n";
         return 0;
     }
-    std::cerr << gFailures << " converter test checks failed\n";
+    std::cerr << failures << " converter test checks failed\n";
     return 1;
 }

@@ -4,31 +4,29 @@ import com.pcptoolkit.sandbox.SandboxEngine;
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.utils.Slog;
 
-
 public class AttributionSourceUtils {
     private static final String TAG = "AttributionSourceUtils";
+    private static final String[] UID_FIELDS = {"mUid", "uid", "mCallingUid", "callingUid", "mSourceUid", "sourceUid"};
+    private static final String[] PACKAGE_FIELDS = {"mPackageName", "packageName", "mSourcePackage", "sourcePackage"};
 
     private static String getAttributionPackageName() {
         try {
             String appPackageName = SandboxActivityThread.getAppPackageName();
-            if (appPackageName != null && !appPackageName.isEmpty()) {
+            if (appPackageName != null && !appPackageName.isEmpty())
                 return appPackageName;
-            }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) { }
         return SandboxEngine.getHostPkg();
     }
 
     
     public static void fixAttributionSourceInArgs(Object[] args) {
         if (args == null) return;
-        
-        for (int i = 0; i < args.length; i++) {
-            Object arg = args[i];
+
+        for (Object arg : args) {
             if (arg != null && arg.getClass().getName().contains("AttributionSource")) {
                 try {
                     fixAttributionSourceUid(arg);
-                    Slog.d(TAG, "Fixed AttributionSource UID in method arguments");
+
                 } catch (Exception e) {
                     Slog.w(TAG, "Failed to fix AttributionSource in args: " + e.getMessage());
                 }
@@ -52,47 +50,30 @@ public class AttributionSourceUtils {
     public static void fixAttributionSourceUid(Object attributionSource) {
         try {
             if (attributionSource == null) return;
-            
             Class<?> attributionSourceClass = attributionSource.getClass();
-            
-            
-            String[] uidFieldNames = {"mUid", "uid", "mCallingUid", "callingUid", "mSourceUid", "sourceUid"};
-            
-            for (String fieldName : uidFieldNames) {
+            for (String fieldName : UID_FIELDS) {
                 try {
                     java.lang.reflect.Field uidField = attributionSourceClass.getDeclaredField(fieldName);
                     uidField.setAccessible(true);
                     uidField.set(attributionSource, SandboxEngine.getHostUid());
-                    Slog.d(TAG, "Fixed AttributionSource UID via field: " + fieldName);
+
                     break;
-                } catch (NoSuchFieldException e) {
-                    
-                }
+                } catch (NoSuchFieldException ignored) { }
             }
-            
-            
             try {
                 java.lang.reflect.Method setUidMethod = attributionSourceClass.getDeclaredMethod("setUid", int.class);
                 setUidMethod.setAccessible(true);
                 setUidMethod.invoke(attributionSource, SandboxEngine.getHostUid());
-                Slog.d(TAG, "Fixed AttributionSource UID via setter method");
-            } catch (Exception e) {
-                
-            }
-            
-            
-            String[] packageFieldNames = {"mPackageName", "packageName", "mSourcePackage", "sourcePackage"};
-            
-            for (String fieldName : packageFieldNames) {
+
+            } catch (Exception ignored) { }
+            for (String fieldName : PACKAGE_FIELDS) {
                 try {
                     java.lang.reflect.Field packageField = attributionSourceClass.getDeclaredField(fieldName);
                     packageField.setAccessible(true);
                     packageField.set(attributionSource, getAttributionPackageName());
-                    Slog.d(TAG, "Fixed AttributionSource package name via field: " + fieldName);
+
                     break;
-                } catch (NoSuchFieldException e) {
-                    
-                }
+                } catch (NoSuchFieldException ignored) { }
             }
             
         } catch (Exception e) {
@@ -104,11 +85,9 @@ public class AttributionSourceUtils {
     public static void fixAttributionSourceInBundle(Object bundle) {
         try {
             if (bundle == null) return;
-            
-            
             java.lang.reflect.Method keySetMethod = bundle.getClass().getMethod("keySet");
             java.util.Set<String> keys = (java.util.Set<String>) keySetMethod.invoke(bundle);
-            
+
             for (String key : keys) {
                 try {
                     java.lang.reflect.Method getMethod = bundle.getClass().getMethod("get", String.class);
@@ -116,11 +95,9 @@ public class AttributionSourceUtils {
                     
                     if (value != null && value.getClass().getName().contains("AttributionSource")) {
                         fixAttributionSourceUid(value);
-                        Slog.d(TAG, "Fixed AttributionSource UID in Bundle key: " + key);
+
                     }
-                } catch (Exception e) {
-                    
-                }
+                } catch (Exception ignored) { }
             }
         } catch (Exception e) {
             Slog.w(TAG, "Error fixing AttributionSource in Bundle: " + e.getMessage());

@@ -38,27 +38,27 @@ namespace pcp::script {
  *
  * 默认兼容模式下，PCS timeout 是轮询窗口，单次 fetch 仍可有界完成。
  */
-constexpr int64_t kSingleAttemptBudgetMillis = 5'000;
+constexpr int64_t SINGLE_ATTEMPT_BUDGET_MILLIS = 5'000;
 
 /**
  * @brief 视觉匹配状态码（与 Kotlin VisionStatusCode 及原生状态值一致）。
  */
 enum class MatchStatus : int {
-    Found = 0,
-    BelowThreshold = 1,
-    InvalidTemplate = 2,
-    DecodeFailed = 3,
-    InvalidRoi = 4,
-    TemplateTooLarge = 5,
-    InvalidFrame = 6,
-    CaptureFailed = 7,
-    RateLimited = 8,
-    ServiceUnavailable = 9,
-    SecureWindow = 10,
-    Timeout = 11,
-    Cancelled = 12,
-    NativeError = 13,
-    SearchIncomplete = 14
+    FOUND = 0,
+    BELOW_THRESHOLD = 1,
+    INVALID_TEMPLATE = 2,
+    DECODE_FAILED = 3,
+    INVALID_ROI = 4,
+    TEMPLATE_TOO_LARGE = 5,
+    INVALID_FRAME = 6,
+    CAPTURE_FAILED = 7,
+    RATE_LIMITED = 8,
+    SERVICE_UNAVAILABLE = 9,
+    SECURE_WINDOW = 10,
+    TIMEOUT = 11,
+    CANCELLED = 12,
+    NATIVE_ERROR = 13,
+    SEARCH_INCOMPLETE = 14
 };
 
 /**
@@ -81,7 +81,7 @@ struct MatchResult {
     double width = 0.0;
     double height = 0.0;
     double score = 0.0;
-    int status = static_cast<int>(MatchStatus::BelowThreshold);
+    int status = static_cast<int>(MatchStatus::BELOW_THRESHOLD);
 };
 
 /**
@@ -222,23 +222,23 @@ private:
      * @brief 脚本语句块执行后的控制流状态。
      */
     enum class Flow {
-        Normal,
-        Break,
-        Continue,
-        Stop
+        NORMAL,
+        BREAK,
+        CONTINUE,
+        STOP
     };
 
-    Host& host_;
-    int loopDepth_ = 0;
-    int64_t visionRequestId_ = 0;
-    bool found_ = false;
-    double matchLeft_ = 0.0;
-    double matchTop_ = 0.0;
-    double matchWidth_ = 0.0;
-    double matchHeight_ = 0.0;
-    double matchScore_ = 0.0;
-    std::vector<MatchResult> matches_;
-    std::unordered_map<std::string, Value> variables_;
+    Host& runtimeHost;
+    int loopDepth = 0;
+    int64_t visionRequestId = 0;
+    bool matchFound = false;
+    double matchLeft = 0.0;
+    double matchTop = 0.0;
+    double matchWidth = 0.0;
+    double matchHeight = 0.0;
+    double matchScore = 0.0;
+    std::vector<MatchResult> matchResults;
+    std::unordered_map<std::string, Value> variables;
 
     /**
      * @brief 按顺序执行一组语句。
@@ -307,15 +307,15 @@ private:
         Permanent permanent
     ) -> decltype(fetch(int64_t{})) {
         using Result = decltype(fetch(int64_t{}));
-        const int64_t start = host_.nowMillis();
+        const int64_t start = runtimeHost.nowMillis();
         const int64_t maxTime = std::numeric_limits<int64_t>::max();
         const int64_t deadline = timeout > maxTime - start ? maxTime : start + timeout;
         const auto remaining = [&]() -> int64_t {
-            const int64_t now = host_.nowMillis();
+            const int64_t now = runtimeHost.nowMillis();
             if (now >= deadline) return 0;
             return deadline - now;
         };
-        if (host_.strictVisionBudget()) {
+        if (runtimeHost.strictVisionBudget()) {
             // 显式严格模式：timeout 是整次 fetch 的剩余预算，迟到成功不采纳。
             for (;;) {
                 checkCancelled();
@@ -326,26 +326,26 @@ private:
                 if (permanent(value)) return value;
                 if (remaining() <= 0) return Result{};
                 if (accept(value)) return value;
-                host_.sleep(std::min<int64_t>(100, remaining()));
+                runtimeHost.sleep(std::min<int64_t>(100, remaining()));
             }
         }
         // 旧 PCS 兼容模式：timeout 是继续轮询的窗口；首次 fetch 无条件获得一次尝试。
         bool first = true;
         for (;;) {
             checkCancelled();
-            const int64_t now = host_.nowMillis();
+            const int64_t now = runtimeHost.nowMillis();
             const int64_t elapsed = now >= start ? now - start : 0;
             if (!first && elapsed >= timeout) break;
             first = false;
-            Result value = fetch(kSingleAttemptBudgetMillis);
+            Result value = fetch(SINGLE_ATTEMPT_BUDGET_MILLIS);
             checkCancelled();
             if (permanent(value)) return value;
             if (accept(value)) return value;
-            const int64_t after = host_.nowMillis();
+            const int64_t after = runtimeHost.nowMillis();
             const int64_t elapsedAfter = after >= start ? after - start : 0;
             const int64_t left = timeout > elapsedAfter ? timeout - elapsedAfter : 0;
             if (left <= 0) break;
-            host_.sleep(std::min<int64_t>(100, left));
+            runtimeHost.sleep(std::min<int64_t>(100, left));
         }
         return Result{};
     }

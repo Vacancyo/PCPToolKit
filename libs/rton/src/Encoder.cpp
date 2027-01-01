@@ -29,7 +29,7 @@
 #include <stdexcept>
 
 #include "rton/NumberFormat.h"
-#include "rton/RtonFormat.h"
+#include "rton/RTONFormat.h"
 #include "common/I18n.h"
 
 using std::string;
@@ -73,12 +73,12 @@ bool isHex8(const string& s) { if (s.size() != 8) return false; for (char c : s)
 
 }  // namespace
 
-void Encoder::u8(std::uint8_t x) { o_.push_back(x); }
+void Encoder::u8(std::uint8_t x) { outputBytes.push_back(x); }
 void Encoder::u32(std::uint32_t v) { for (int i = 0; i < 4; i++) u8((v >> (8 * i)) & 0xFF); }
 void Encoder::u64(std::uint64_t v) { for (int i = 0; i < 8; i++) u8((v >> (8 * i)) & 0xFF); }
 void Encoder::uvar(std::uint64_t v) { while (v >= 0x80) { u8(static_cast<std::uint8_t>(v | 0x80)); v >>= 7; } u8(static_cast<std::uint8_t>(v)); }
 void Encoder::var32(std::int32_t v) { uvar(static_cast<std::uint32_t>(v)); }
-void Encoder::raw(const string& s) { o_.insert(o_.end(), s.begin(), s.end()); }
+void Encoder::raw(const string& s) { outputBytes.insert(outputBytes.end(), s.begin(), s.end()); }
 void Encoder::strHead(const string& s) { uvar(s.size()); raw(s); }
 
 bool Encoder::writeBinary(const string& s) {
@@ -130,13 +130,13 @@ void Encoder::writeString(const string& s) {
     if (writeRTID(s)) return;
     if (writeBinary(s)) return;
     if (isAscii(s)) {
-        auto it = p90_.find(s);
-        if (it != p90_.end()) { u8(0x91); uvar(it->second); }
-        else { u8(0x90); strHead(s); auto id = static_cast<std::uint32_t>(p90_.size()); p90_[s] = id; }
+        auto it = asciiStringIndices.find(s);
+        if (it != asciiStringIndices.end()) { u8(0x91); uvar(it->second); }
+        else { u8(0x90); strHead(s); auto id = static_cast<std::uint32_t>(asciiStringIndices.size()); asciiStringIndices[s] = id; }
     } else {
-        auto it = p92_.find(s);
-        if (it != p92_.end()) { u8(0x93); uvar(it->second); }
-        else { u8(0x92); uvar(utf16Len(s)); strHead(s); auto id = static_cast<std::uint32_t>(p92_.size()); p92_[s] = id; }
+        auto it = utf8StringIndices.find(s);
+        if (it != utf8StringIndices.end()) { u8(0x93); uvar(it->second); }
+        else { u8(0x92); uvar(utf16Len(s)); strHead(s); auto id = static_cast<std::uint32_t>(utf8StringIndices.size()); utf8StringIndices[s] = id; }
     }
 }
 
@@ -175,12 +175,12 @@ void Encoder::writeNumber(const string& t) {
 
 void Encoder::writeValue(const Value& v) {
     switch (v.type) {
-        case Value::Null: u8(0x84); break;
-        case Value::Bool: u8(v.bvalue ? 0x01 : 0x00); break;
-        case Value::Num: writeNumber(v.svalue); break;
-        case Value::Str: writeString(v.svalue); break;
-        case Value::Obj: u8(0x85); writeObject(v); break;
-        case Value::Arr: u8(0x86); writeArray(v); break;
+        case Value::NULL_VALUE: u8(0x84); break;
+        case Value::BOOL: u8(v.bvalue ? 0x01 : 0x00); break;
+        case Value::NUM: writeNumber(v.svalue); break;
+        case Value::STR: writeString(v.svalue); break;
+        case Value::OBJ: u8(0x85); writeObject(v); break;
+        case Value::ARR: u8(0x86); writeArray(v); break;
     }
 }
 
@@ -196,11 +196,11 @@ void Encoder::writeArray(const Value& v) {
 }
 
 pcp::common::Bytes Encoder::encode(const Value& root) {
-    if (root.type != Value::Obj) throw std::runtime_error(pcp::i18n::translate("encoder.root_not_object"));
-    raw(kMagic); u32(kVersion);
+    if (root.type != Value::OBJ) throw std::runtime_error(pcp::i18n::translate("encoder.root_not_object"));
+    raw(MAGIC); u32(VERSION);
     writeObject(root);
-    raw(kEofTag);
-    return o_;
+    raw(EOF_TAG);
+    return outputBytes;
 }
 
 }  // namespace pcp::rton

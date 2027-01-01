@@ -13,7 +13,7 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file RtonJni.cpp
+ * @file RTONJNI.cpp
  * @brief RTON 与 JNI 的桥接。
  *
  * 把 RTON 转换函数暴露给 Kotlin，并在转换过程中转发进度和转换结果。
@@ -25,12 +25,12 @@
 #include <string>
 #include <vector>
 
-#include "JniUtils.h"
+#include "JNIUtils.h"
 #include "rton/Converter.h"
 
 namespace {
 
-std::atomic<bool> gCancel{false};  ///< 取消标志。cancel() 置位，convert() 开始时清零
+std::atomic<bool> cancelRequested{false};  ///< 取消标志。cancel() 置位，convert() 开始时清零
 
 }  // namespace
 
@@ -40,7 +40,7 @@ extern "C" {
  * @brief 请求取消正在进行的转换。
  */
 JNIEXPORT void JNICALL Java_com_pcptoolkit_app_core_native_NativeBridge_cancel(JNIEnv*, jobject) {
-    gCancel = true;
+    cancelRequested = true;
 }
 
 /**
@@ -69,12 +69,12 @@ JNIEXPORT jint JNICALL Java_com_pcptoolkit_app_core_native_NativeBridge_convert(
     jmethodID mid = jni::findProgressMethod(env, listener);
     if (!mid) return -1;  // 找不到回调方法，等待抛出 Java 异常
 
-    gCancel = false;
-    auto results = pcp::rton::RtonConverter(opt).run(
+    cancelRequested = false;
+    auto results = pcp::rton::RTONConverter(opt).run(
         [&](int done, int total, const pcp::rton::TaskResult& r) {
             jni::notifyProgress(env, listener, mid, done, total, r.ok, r.encrypted, r.in, r.out, r.message);
         },
-        &gCancel);
+        &cancelRequested);
 
     int failed = 0;
     for (const auto& r : results) if (!r.ok) failed++;

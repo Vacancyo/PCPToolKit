@@ -38,23 +38,23 @@ import com.pcptoolkit.sandbox.reflection.proxy.ReflectionProxy;
 @AutoService(Processor.class)
 public class SandboxReflectionProcessor extends AbstractProcessor {
 
-    private Map<String, ReflectionProxy> mReflectionProxies;
-    private Map<String, ReflectionInterfaceProxy> mReflectionInterfaceProxies;
-    private Map<String, String> mRealMaps = new HashMap<>();
+    private Map<String, ReflectionProxy> reflectionProxies;
+    private Map<String, ReflectionInterfaceProxy> reflectionInterfaceProxies;
+    private Map<String, String> realMaps = new HashMap<>();
 
-    private Messager mMessager;
-    private Elements mElementUtils; 
-    private Filer mFiler;
+    private Messager messager;
+    private Elements elementUtils; 
+    private Filer filer;
 
     @Override
     public synchronized void init(ProcessingEnvironment processingEnv) {
         super.init(processingEnv);
-        mMessager = processingEnv.getMessager();
-        mElementUtils = processingEnv.getElementUtils();
-        mFiler = processingEnv.getFiler();
-        mReflectionProxies = new Hashtable<>();
-        mReflectionInterfaceProxies = new Hashtable<>();
-        mRealMaps = new Hashtable<>();
+        messager = processingEnv.getMessager();
+        elementUtils = processingEnv.getElementUtils();
+        filer = processingEnv.getFiler();
+        reflectionProxies = new Hashtable<>();
+        reflectionInterfaceProxies = new Hashtable<>();
+        realMaps = new Hashtable<>();
     }
 
     @Override
@@ -80,9 +80,9 @@ public class SandboxReflectionProcessor extends AbstractProcessor {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-        mReflectionProxies.clear();
-        mReflectionInterfaceProxies.clear();
-        mRealMaps.clear();
+        reflectionProxies.clear();
+        reflectionInterfaceProxies.clear();
+        realMaps.clear();
 
         for (Element element : roundEnv.getElementsAnnotatedWith(MirrorClassName.class)) {
             MirrorClassName annotation = element.getAnnotation(MirrorClassName.class);
@@ -111,17 +111,17 @@ public class SandboxReflectionProcessor extends AbstractProcessor {
             doInterfaceProcess(element, true, false);
         }
 
-        for (ReflectionInterfaceProxy value : mReflectionInterfaceProxies.values()) {
+        for (ReflectionInterfaceProxy value : reflectionInterfaceProxies.values()) {
             try {
-                value.setRealMap(mRealMaps);
-                value.generateInterfaceCode().writeTo(mFiler);
+                value.setRealMap(realMaps);
+                value.generateInterfaceCode().writeTo(filer);
             } catch (IOException e) {
                 e.printStackTrace();
             }
         }
-        for (ReflectionProxy value : mReflectionProxies.values()) {
+        for (ReflectionProxy value : reflectionProxies.values()) {
             try {
-                value.generateJavaCode().writeTo(mFiler);
+                value.generateJavaCode().writeTo(filer);
             } catch (IOException e) {
                 e.printStackTrace();
             }
@@ -132,7 +132,7 @@ public class SandboxReflectionProcessor extends AbstractProcessor {
     private void doInterfaceProcess(Element element, boolean isStatic, boolean isField) {
         String className = element.getEnclosingElement().asType().toString();
         ExecutableElement executableElement = (ExecutableElement) element;
-        String packageName = mElementUtils.getPackageOf(executableElement).getQualifiedName().toString();
+        String packageName = elementUtils.getPackageOf(executableElement).getQualifiedName().toString();
 
         ReflectionInterfaceInfo interfaceInfo = new ReflectionInterfaceInfo();
         interfaceInfo.setExecutableElement(executableElement);
@@ -145,7 +145,7 @@ public class SandboxReflectionProcessor extends AbstractProcessor {
     }
 
     private void doProcess(Element element, String realClassName) {
-        String packageName = mElementUtils.getPackageOf(element).getQualifiedName().toString();
+        String packageName = elementUtils.getPackageOf(element).getQualifiedName().toString();
         String className = element.asType().toString();
         ReflectionInfo info = new ReflectionInfo();
         info.setRealClass(realClassName);
@@ -158,7 +158,7 @@ public class SandboxReflectionProcessor extends AbstractProcessor {
                 className);
         getReflectionInterfaceProxy(packageName, className + "Static",
                 className);
-        mRealMaps.put(className, realClassName);
+        realMaps.put(className, realClassName);
     }
 
     private static TypeMirror getClass(MirrorClass annotation) {
@@ -171,19 +171,19 @@ public class SandboxReflectionProcessor extends AbstractProcessor {
     }
 
     public ReflectionProxy getReflectionProxy(String packageName, String className, ReflectionInfo info) {
-        ReflectionProxy reflectionProxy = mReflectionProxies.get(className);
+        ReflectionProxy reflectionProxy = reflectionProxies.get(className);
         if (reflectionProxy == null) {
             reflectionProxy = new ReflectionProxy(packageName, info);
-            mReflectionProxies.put(className, reflectionProxy);
+            reflectionProxies.put(className, reflectionProxy);
         }
         return reflectionProxy;
     }
 
     public ReflectionInterfaceProxy getReflectionInterfaceProxy(String packageName, String className, String origClassName) {
-        ReflectionInterfaceProxy reflectionProxy = mReflectionInterfaceProxies.get(className);
+        ReflectionInterfaceProxy reflectionProxy = reflectionInterfaceProxies.get(className);
         if (reflectionProxy == null) {
             reflectionProxy = new ReflectionInterfaceProxy(packageName, className, origClassName);
-            mReflectionInterfaceProxies.put(className, reflectionProxy);
+            reflectionInterfaceProxies.put(className, reflectionProxy);
         }
         return reflectionProxy;
     }

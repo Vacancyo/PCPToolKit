@@ -6,7 +6,7 @@ import com.pcptoolkit.sandbox.mirror.android.os.MirrorServiceManager;
 import com.pcptoolkit.sandbox.mirror.android.view.MirrorIGraphicsStatsStub;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
-import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 import com.pcptoolkit.sandbox.utils.MethodParameterUtils;
 
 
@@ -31,8 +31,8 @@ public class IGraphicsStatsProxy extends BinderInvocationStub {
         return false;
     }
 
-    @ProxyMethod("requestBufferForProcess")
-    public static class RequestBufferForProcess extends MethodHook {
+    @ProxyMethods({"requestBufferForProcess", "requestRenderEngineFor"})
+    public static class RequestGraphicsBuffer extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             MethodParameterUtils.replaceFirstAppPkg(args);
@@ -40,12 +40,4 @@ public class IGraphicsStatsProxy extends BinderInvocationStub {
         }
     }
 
-    @ProxyMethod("requestRenderEngineFor")
-    public static class RequestRenderEngineFor extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            MethodParameterUtils.replaceFirstAppPkg(args);
-            return method.invoke(who, args);
-        }
-    }
 }

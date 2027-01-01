@@ -69,10 +69,10 @@ bool isImagePart(char c) {
 std::vector<Token> Lexer::tokenize() {
     size_t position = 0;
     int lineNumber = 1;
-    while (position <= source_.size()) {
-        const size_t newline = source_.find('\n', position);
-        const size_t end = newline == std::string::npos ? source_.size() : newline;
-        std::string raw = source_.substr(position, end - position);
+    while (position <= sourceText.size()) {
+        const size_t newline = sourceText.find('\n', position);
+        const size_t end = newline == std::string::npos ? sourceText.size() : newline;
+        std::string raw = sourceText.substr(position, end - position);
         if (!raw.empty() && raw.back() == '\r') raw.pop_back();
 
         size_t offset = 0;
@@ -83,20 +83,20 @@ std::vector<Token> Lexer::tokenize() {
         }
         std::string content = raw.substr(offset);
         if (!content.empty() && content[0] != '#') {
-            if (indent > indents_.back()) {
-                indents_.push_back(indent);
-                add(TokenKind::Indent, std::to_string(indent), lineNumber, 1);
-            } else if (indent < indents_.back()) {
-                while (indent < indents_.back()) {
-                    indents_.pop_back();
-                    add(TokenKind::Dedent, std::to_string(indent), lineNumber, 1);
+            if (indent > indentLevels.back()) {
+                indentLevels.push_back(indent);
+                add(TokenKind::INDENT, std::to_string(indent), lineNumber, 1);
+            } else if (indent < indentLevels.back()) {
+                while (indent < indentLevels.back()) {
+                    indentLevels.pop_back();
+                    add(TokenKind::DEDENT, std::to_string(indent), lineNumber, 1);
                 }
-                if (indent != indents_.back()) {
+                if (indent != indentLevels.back()) {
                     throw ScriptParseError("Inconsistent indentation", lineNumber, 1);
                 }
             }
             scanLine(content, lineNumber, static_cast<int>(offset) + 1);
-            add(TokenKind::Newline, "\n", lineNumber, static_cast<int>(raw.size()) + 1);
+            add(TokenKind::NEWLINE, "\n", lineNumber, static_cast<int>(raw.size()) + 1);
         }
 
         if (newline == std::string::npos) break;
@@ -104,12 +104,12 @@ std::vector<Token> Lexer::tokenize() {
         ++lineNumber;
     }
 
-    while (indents_.size() > 1) {
-        indents_.pop_back();
-        add(TokenKind::Dedent, "0", lineNumber, 1);
+    while (indentLevels.size() > 1) {
+        indentLevels.pop_back();
+        add(TokenKind::DEDENT, "0", lineNumber, 1);
     }
-    add(TokenKind::End, "", lineNumber, 1);
-    return std::move(tokens_);
+    add(TokenKind::END, "", lineNumber, 1);
+    return std::move(tokenList);
 }
 
 void Lexer::scanLine(const std::string& line, int lineNumber, int columnOffset) {
@@ -150,7 +150,7 @@ size_t Lexer::scanString(
     while (index < line.size()) {
         const char c = line[index];
         if (c == quote) {
-            add(TokenKind::String, std::move(value), lineNumber, columnOffset + static_cast<int>(start));
+            add(TokenKind::STRING, std::move(value), lineNumber, columnOffset + static_cast<int>(start));
             return index + 1;
         }
         if (c == '\\') {
@@ -210,7 +210,7 @@ size_t Lexer::scanNumber(
     if (!end || *end != '\0') {
         throw ScriptParseError("Invalid number: " + text, lineNumber, columnOffset + static_cast<int>(start));
     }
-    add(TokenKind::Number, text, lineNumber, columnOffset + static_cast<int>(start));
+    add(TokenKind::NUMBER, text, lineNumber, columnOffset + static_cast<int>(start));
     return index;
 }
 
@@ -226,7 +226,7 @@ size_t Lexer::scanVariable(
         throw ScriptParseError("Expected a variable name after '$'", lineNumber, columnOffset + static_cast<int>(start));
     }
     add(
-        TokenKind::Variable,
+        TokenKind::VARIABLE,
         line.substr(start + 1, index - start - 1),
         lineNumber,
         columnOffset + static_cast<int>(start)
@@ -261,7 +261,7 @@ size_t Lexer::scanImage(
         throw ScriptParseError("Invalid image object after '&'", lineNumber, columnOffset + static_cast<int>(start));
     }
     add(
-        TokenKind::Image,
+        TokenKind::IMAGE,
         line.substr(start + 1, index - start - 1),
         lineNumber,
         columnOffset + static_cast<int>(start)
@@ -279,7 +279,7 @@ size_t Lexer::scanIdentifier(
     while (index < line.size() && isIdentifierPart(line[index])) ++index;
     const std::string text = line.substr(start, index - start);
     add(
-        text == "true" || text == "false" ? TokenKind::Boolean : TokenKind::Identifier,
+        text == "true" || text == "false" ? TokenKind::BOOLEAN : TokenKind::IDENTIFIER,
         text,
         lineNumber,
         columnOffset + static_cast<int>(start)
@@ -296,45 +296,45 @@ size_t Lexer::scanOperator(
     const int column = columnOffset + static_cast<int>(start);
     const std::string two = line.substr(start, 2);
     if (two == "==") {
-        add(TokenKind::EqualEqual, two, lineNumber, column);
+        add(TokenKind::EQUAL_EQUAL, two, lineNumber, column);
         return start + 2;
     }
     if (two == "!=") {
-        add(TokenKind::BangEqual, two, lineNumber, column);
+        add(TokenKind::BANG_EQUAL, two, lineNumber, column);
         return start + 2;
     }
     if (two == "<=") {
-        add(TokenKind::LessEqual, two, lineNumber, column);
+        add(TokenKind::LESS_EQUAL, two, lineNumber, column);
         return start + 2;
     }
     if (two == ">=") {
-        add(TokenKind::GreaterEqual, two, lineNumber, column);
+        add(TokenKind::GREATER_EQUAL, two, lineNumber, column);
         return start + 2;
     }
     if (two == "&&") {
-        add(TokenKind::AndAnd, two, lineNumber, column);
+        add(TokenKind::AND_AND, two, lineNumber, column);
         return start + 2;
     }
     if (two == "||") {
-        add(TokenKind::OrOr, two, lineNumber, column);
+        add(TokenKind::OR_OR, two, lineNumber, column);
         return start + 2;
     }
 
     switch (line[start]) {
-        case '+': add(TokenKind::Plus, "+", lineNumber, column); break;
-        case '-': add(TokenKind::Minus, "-", lineNumber, column); break;
-        case '*': add(TokenKind::Star, "*", lineNumber, column); break;
-        case '/': add(TokenKind::Slash, "/", lineNumber, column); break;
-        case '=': add(TokenKind::Equal, "=", lineNumber, column); break;
-        case '!': add(TokenKind::Bang, "!", lineNumber, column); break;
-        case '<': add(TokenKind::Less, "<", lineNumber, column); break;
-        case '>': add(TokenKind::Greater, ">", lineNumber, column); break;
-        case '(': add(TokenKind::LeftParen, "(", lineNumber, column); break;
-        case ')': add(TokenKind::RightParen, ")", lineNumber, column); break;
-        case '[': add(TokenKind::LeftBracket, "[", lineNumber, column); break;
-        case ']': add(TokenKind::RightBracket, "]", lineNumber, column); break;
-        case ',': add(TokenKind::Comma, ",", lineNumber, column); break;
-        case ':': add(TokenKind::Colon, ":", lineNumber, column); break;
+        case '+': add(TokenKind::PLUS, "+", lineNumber, column); break;
+        case '-': add(TokenKind::MINUS, "-", lineNumber, column); break;
+        case '*': add(TokenKind::STAR, "*", lineNumber, column); break;
+        case '/': add(TokenKind::SLASH, "/", lineNumber, column); break;
+        case '=': add(TokenKind::EQUAL, "=", lineNumber, column); break;
+        case '!': add(TokenKind::BANG, "!", lineNumber, column); break;
+        case '<': add(TokenKind::LESS, "<", lineNumber, column); break;
+        case '>': add(TokenKind::GREATER, ">", lineNumber, column); break;
+        case '(': add(TokenKind::LEFT_PAREN, "(", lineNumber, column); break;
+        case ')': add(TokenKind::RIGHT_PAREN, ")", lineNumber, column); break;
+        case '[': add(TokenKind::LEFT_BRACKET, "[", lineNumber, column); break;
+        case ']': add(TokenKind::RIGHT_BRACKET, "]", lineNumber, column); break;
+        case ',': add(TokenKind::COMMA, ",", lineNumber, column); break;
+        case ':': add(TokenKind::COLON, ":", lineNumber, column); break;
         default:
             throw ScriptParseError(
                 std::string("Unexpected character: ") + line[start],
@@ -346,7 +346,7 @@ size_t Lexer::scanOperator(
 }
 
 void Lexer::add(TokenKind kind, std::string text, int line, int column) {
-    tokens_.push_back(Token{kind, std::move(text), line, column});
+    tokenList.push_back(Token{kind, std::move(text), line, column});
 }
 
 }  // namespace pcp::script

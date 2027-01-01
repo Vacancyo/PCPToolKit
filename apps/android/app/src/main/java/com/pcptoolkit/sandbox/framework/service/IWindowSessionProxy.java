@@ -17,16 +17,16 @@ import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
 public class IWindowSessionProxy extends BinderInvocationStub {
     public static final String TAG = "WindowSessionStub";
 
-    private IInterface mSession;
+    private IInterface session;
 
     public IWindowSessionProxy(IInterface session) {
         super(session.asBinder());
-        mSession = session;
+        this.session = session;
     }
 
     @Override
     protected Object getWho() {
-        return mSession;
+        return session;
     }
 
     @Override

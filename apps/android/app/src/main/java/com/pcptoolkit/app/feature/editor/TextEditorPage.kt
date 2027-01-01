@@ -417,7 +417,7 @@ private fun EditorActionBar(
     onSearch: () -> Unit,
     onClose: () -> Unit
 ) {
-    Surface(color = PcpColors.Primary2) {
+    Surface(color = PcpColors.CORE_2) {
         Column {
             Row(
                 modifier = Modifier
@@ -514,11 +514,11 @@ private fun EditorSearchPanel(
     onReplaceAll: () -> Unit,
     onClose: () -> Unit
 ) {
-    val blue = PcpColors.Core1
+    val blue = PcpColors.CORE_1
     val disabledBlue = blue.copy(alpha = 0.35f)
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = PcpColors.Primary1,
+        color = PcpColors.PRIMARY_1,
         tonalElevation = 0.dp
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -1108,9 +1108,9 @@ private fun EditorIconButton(
     modifier: Modifier = Modifier
 ) {
     val color = if (enabled) {
-        PcpColors.Core2
+        PcpColors.PRIMARY_2
     } else {
-        PcpColors.Core2.copy(alpha = 0.4f)
+        PcpColors.PRIMARY_2.copy(alpha = 0.4f)
     }
     IconButton(
         onClick = onClick,
@@ -1355,7 +1355,7 @@ private fun UnsavedChangesDialog(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             shape = RoundedCornerShape(22.dp),
-            color = PcpColors.Primary1,
+            color = PcpColors.PRIMARY_1,
             tonalElevation = 0.dp
         ) {
             Column {
@@ -1383,10 +1383,10 @@ private fun UnsavedChangesDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDiscard) {
-                        Text(t("editor.discard"), color = PcpColors.Core1)
+                        Text(t("editor.discard"), color = PcpColors.CORE_1)
                     }
                     TextButton(onClick = onSaveAndExit) {
-                        Text(t("editor.save_and_exit"), color = PcpColors.Core1)
+                        Text(t("editor.save_and_exit"), color = PcpColors.CORE_1)
                     }
                 }
             }

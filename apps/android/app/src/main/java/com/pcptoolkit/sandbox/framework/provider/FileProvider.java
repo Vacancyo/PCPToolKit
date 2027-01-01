@@ -51,9 +51,9 @@ public class FileProvider extends ContentProvider {
 
     private static final File DEVICE_ROOT = new File("/");
 
-    private static HashMap<String, PathStrategy> sCache = new HashMap<String, PathStrategy>();
+    private static HashMap<String, PathStrategy> cache = new HashMap<String, PathStrategy>();
 
-    private PathStrategy mStrategy;
+    private PathStrategy strategy;
 
     
     @Override
@@ -74,7 +74,7 @@ public class FileProvider extends ContentProvider {
             throw new SecurityException("Provider must grant uri permissions");
         }
 
-        mStrategy = getPathStrategy(context, info.authority);
+        strategy = getPathStrategy(context, info.authority);
     }
 
     
@@ -96,7 +96,7 @@ public class FileProvider extends ContentProvider {
                         String[] selectionArgs,
                         String sortOrder) {
         
-        final File file = mStrategy.getFileForUri(uri);
+        final File file = strategy.getFileForUri(uri);
 
         if (projection == null) {
             projection = COLUMNS;
@@ -127,7 +127,7 @@ public class FileProvider extends ContentProvider {
     @Override
     public String getType(Uri uri) {
         
-        final File file = mStrategy.getFileForUri(uri);
+        final File file = strategy.getFileForUri(uri);
 
         final int lastDot = file.getName().lastIndexOf('.');
         if (lastDot >= 0) {
@@ -159,7 +159,7 @@ public class FileProvider extends ContentProvider {
     public int delete(Uri uri, String selection,
                       String[] selectionArgs) {
         
-        final File file = mStrategy.getFileForUri(uri);
+        final File file = strategy.getFileForUri(uri);
         return file.delete() ? 1 : 0;
     }
 
@@ -168,7 +168,7 @@ public class FileProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(Uri uri, String mode)
             throws FileNotFoundException {
         
-        final File file = mStrategy.getFileForUri(uri);
+        final File file = strategy.getFileForUri(uri);
         final int fileMode = modeToMode(mode);
         return ParcelFileDescriptor.open(file, fileMode);
     }
@@ -176,8 +176,8 @@ public class FileProvider extends ContentProvider {
     
     private static PathStrategy getPathStrategy(Context context, String authority) {
         PathStrategy strat;
-        synchronized (sCache) {
-            strat = sCache.get(authority);
+        synchronized (cache) {
+            strat = cache.get(authority);
             if (strat == null) {
                 try {
                     strat = parsePathStrategy(context, authority);
@@ -188,7 +188,7 @@ public class FileProvider extends ContentProvider {
                     throw new IllegalArgumentException(
                             "Failed to parse " + META_DATA_FILE_PROVIDER_PATHS + " meta-data", e);
                 }
-                sCache.put(authority, strat);
+                cache.put(authority, strat);
             }
         }
         return strat;
@@ -269,11 +269,11 @@ public class FileProvider extends ContentProvider {
 
     
     static class SimplePathStrategy implements PathStrategy {
-        private final String mAuthority;
-        private final HashMap<String, File> mRoots = new HashMap<String, File>();
+        private final String authority;
+        private final HashMap<String, File> roots = new HashMap<String, File>();
 
         SimplePathStrategy(String authority) {
-            mAuthority = authority;
+            this.authority = authority;
         }
 
         
@@ -290,7 +290,7 @@ public class FileProvider extends ContentProvider {
                         "Failed to resolve canonical path for " + root, e);
             }
 
-            mRoots.put(name, root);
+            roots.put(name, root);
         }
 
         @Override
@@ -304,7 +304,7 @@ public class FileProvider extends ContentProvider {
 
             
             Map.Entry<String, File> mostSpecific = null;
-            for (Map.Entry<String, File> root : mRoots.entrySet()) {
+            for (Map.Entry<String, File> root : roots.entrySet()) {
                 final String rootPath = root.getValue().getPath();
                 if (path.startsWith(rootPath) && (mostSpecific == null
                         || rootPath.length() > mostSpecific.getValue().getPath().length())) {
@@ -328,7 +328,7 @@ public class FileProvider extends ContentProvider {
             
             path = Uri.encode(mostSpecific.getKey()) + '/' + Uri.encode(path, "/");
             return new Uri.Builder().scheme("content")
-                    .authority(mAuthority).encodedPath(path).build();
+                    .authority(authority).encodedPath(path).build();
         }
 
         @Override
@@ -339,7 +339,7 @@ public class FileProvider extends ContentProvider {
             final String tag = Uri.decode(path.substring(1, splitIndex));
             path = Uri.decode(path.substring(splitIndex + 1));
 
-            final File root = mRoots.get(tag);
+            final File root = roots.get(tag);
             if (root == null) {
                 throw new IllegalArgumentException("Unable to find configured root for " + uri);
             }

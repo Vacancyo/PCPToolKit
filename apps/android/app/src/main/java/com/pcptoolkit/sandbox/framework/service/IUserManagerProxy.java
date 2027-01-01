@@ -14,6 +14,7 @@ import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.framework.hook.BinderInvocationStub;
 import com.pcptoolkit.sandbox.framework.hook.MethodHook;
 import com.pcptoolkit.sandbox.framework.hook.ProxyMethod;
+import com.pcptoolkit.sandbox.framework.hook.ProxyMethods;
 
 
 public class IUserManagerProxy extends BinderInvocationStub {
@@ -36,24 +37,14 @@ public class IUserManagerProxy extends BinderInvocationStub {
         return false;
     }
 
-    @ProxyMethod("getApplicationRestrictions")
+    @ProxyMethods({"getApplicationRestrictions", "getApplicationRestrictionsForUser"})
     public static class GetApplicationRestrictions extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             // Privacy-first: never delegate per-app restrictions to the host.
             // Sandboxed apps normally do not have enterprise restrictions, and
             // Chromium-based browsers crash if the framework throws here.
-            return new Bundle();
-        }
-    }
-
-    @ProxyMethod("getApplicationRestrictionsForUser")
-    public static class GetApplicationRestrictionsForUser extends MethodHook {
-        @Override
-        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            // Android 14+/16 paths may call the "*ForUser" variant directly.
-            // Return an empty bundle rather than leaking host policy state or
-            // surfacing a SecurityException for the sandbox package/uid pair.
+            // Also covers the newer *ForUser variant with the same privacy behavior.
             return new Bundle();
         }
     }
@@ -68,7 +59,7 @@ public class IUserManagerProxy extends BinderInvocationStub {
     }
 
     @ProxyMethod("getUsers")
-    public static class getUsers extends MethodHook {
+    public static class GetUsers extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             return new ArrayList<>();

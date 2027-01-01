@@ -37,13 +37,6 @@ public class JarConfig {
         true
     );
     
-    public static final JarDefinition JUNIT_JAR = new JarDefinition(
-        "junit.jar", 
-        "junit.apk", 
-        1000L, 
-        "JUnit testing framework support", 
-        false
-    );
     
     
     public static final int DEFAULT_BUFFER_SIZE = 8192; 
@@ -56,7 +49,6 @@ public class JarConfig {
     public static final long MAX_RETRY_DELAY_MS = 5000; 
     
     
-    public static final boolean ENABLE_FILE_HASHING = true;
     public static final boolean ENABLE_SIZE_VALIDATION = true;
     public static final boolean ENABLE_ASYNC_LOADING = true;
     
@@ -66,7 +58,7 @@ public class JarConfig {
     
     
     public static JarDefinition[] getRequiredJars() {
-        return new JarDefinition[]{EMPTY_JAR, JUNIT_JAR};
+        return new JarDefinition[]{EMPTY_JAR};
     }
     
     

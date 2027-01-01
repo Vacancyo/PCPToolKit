@@ -5,15 +5,15 @@ import android.os.RemoteException;
 
 import com.pcptoolkit.sandbox.app.SandboxActivityThread;
 import com.pcptoolkit.sandbox.core.system.ServiceManager;
-import com.pcptoolkit.sandbox.core.system.am.IBJobManagerService;
+import com.pcptoolkit.sandbox.core.system.am.ISandboxJobManagerService;
 import com.pcptoolkit.sandbox.entity.JobRecord;
 
 
-public class SandboxJobManager extends SandboxServiceClient<IBJobManagerService> {
-    private static final SandboxJobManager sJobManager = new SandboxJobManager();
+public class SandboxJobManager extends SandboxServiceClient<ISandboxJobManagerService> {
+    private static final SandboxJobManager INSTANCE = new SandboxJobManager();
 
     public static SandboxJobManager get() {
-        return sJobManager;
+        return INSTANCE;
     }
 
     @Override
@@ -23,7 +23,8 @@ public class SandboxJobManager extends SandboxServiceClient<IBJobManagerService>
 
     public JobInfo schedule(JobInfo info) {
         try {
-            return getService().schedule(info, SandboxActivityThread.getUserId());
+            ISandboxJobManagerService service = getService();
+            return service == null ? null : service.schedule(info, SandboxActivityThread.getUserId());
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -32,7 +33,8 @@ public class SandboxJobManager extends SandboxServiceClient<IBJobManagerService>
 
     public JobRecord queryJobRecord(String processName, int jobId) {
         try {
-            return getService().queryJobRecord(processName, jobId, SandboxActivityThread.getUserId());
+            ISandboxJobManagerService service = getService();
+            return service == null ? null : service.queryJobRecord(processName, jobId, SandboxActivityThread.getUserId());
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -41,7 +43,8 @@ public class SandboxJobManager extends SandboxServiceClient<IBJobManagerService>
 
     public void cancelAll(String processName) {
         try {
-            getService().cancelAll(processName, SandboxActivityThread.getUserId());
+            ISandboxJobManagerService service = getService();
+            if (service != null) service.cancelAll(processName, SandboxActivityThread.getUserId());
         } catch (RemoteException e) {
             e.printStackTrace();
         }
@@ -49,7 +52,8 @@ public class SandboxJobManager extends SandboxServiceClient<IBJobManagerService>
 
     public int cancel(String processName, int jobId) {
         try {
-            return getService().cancel(processName, jobId, SandboxActivityThread.getUserId());
+            ISandboxJobManagerService service = getService();
+            return service == null ? -1 : service.cancel(processName, jobId, SandboxActivityThread.getUserId());
         } catch (RemoteException e) {
             e.printStackTrace();
         }

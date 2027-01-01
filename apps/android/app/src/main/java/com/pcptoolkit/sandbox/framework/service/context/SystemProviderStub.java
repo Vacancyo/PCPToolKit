@@ -12,20 +12,20 @@ import com.pcptoolkit.sandbox.compat.android.ContextCompat;
 
 
 public class SystemProviderStub extends ClassInvocationStub implements SandboxContentProvider {
-    private IInterface mBase;
-    private String mAppPkg;
+    private IInterface base;
+    private String appPkg;
 
     @Override
     public IInterface wrapper(IInterface contentProviderProxy, String appPkg) {
-        mBase = contentProviderProxy;
-        mAppPkg = appPkg;
+        base = contentProviderProxy;
+        this.appPkg = appPkg;
         injectHook();
         return (IInterface) getProxyInvocation();
     }
 
     @Override
     protected Object getWho() {
-        return mBase;
+        return base;
     }
 
     @Override
@@ -46,7 +46,7 @@ public class SystemProviderStub extends ClassInvocationStub implements SandboxCo
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
         if ("asBinder".equals(method.getName())) {
-            return method.invoke(mBase, args);
+            return method.invoke(base, args);
         }
         
         String methodName = method.getName();
@@ -66,12 +66,12 @@ public class SystemProviderStub extends ClassInvocationStub implements SandboxCo
                         if (uid <= 0) {
                             uid = SandboxEngine.getHostUid();
                         }
-                        String pkg = mAppPkg != null ? mAppPkg : SandboxEngine.getHostPkg();
+                        String pkg = appPkg != null ? appPkg : SandboxEngine.getHostPkg();
                         ContextCompat.fixAttributionSourceState(arg, pkg, uid);
                     }
                 }
             }
-            return method.invoke(mBase, args);
+            return method.invoke(base, args);
         }
         
         
@@ -91,12 +91,12 @@ public class SystemProviderStub extends ClassInvocationStub implements SandboxCo
                     if (uid <= 0) {
                         uid = SandboxEngine.getHostUid();
                     }
-                    String pkg = mAppPkg != null ? mAppPkg : SandboxEngine.getHostPkg();
+                    String pkg = appPkg != null ? appPkg : SandboxEngine.getHostPkg();
                     ContextCompat.fixAttributionSourceState(arg, pkg, uid);
                 }
             }
         }
-        return method.invoke(mBase, args);
+        return method.invoke(base, args);
     }
 
     private boolean isSystemProviderAuthority(String authority) {

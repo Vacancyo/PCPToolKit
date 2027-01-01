@@ -13,7 +13,7 @@
  * You should have received a copy of the GNU General Public License along with this program. If
  * not, see <https://www.gnu.org/licenses/>.
  *
- * @file I18nJni.cpp
+ * @file I18nJNI.cpp
  * @brief 多语言与 JNI 的桥接。
  *
  * 把语言注册、语言切换和文本翻译暴露给 Kotlin，是 NativeBridge 中 i18n 部分的唯一入口。
@@ -22,7 +22,7 @@
 #include <jni.h>
 #include <string>
 
-#include "JniUtils.h"
+#include "JNIUtils.h"
 #include "common/I18n.h"
 
 extern "C" {

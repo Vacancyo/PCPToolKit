@@ -42,24 +42,24 @@ public:
               "Line " + std::to_string(line) + ", column " + std::to_string(column) +
               ": " + message
           ),
-          line_(line),
-          column_(column) {}
+          sourceLine(line),
+          sourceColumn(column) {}
 
     /**
      * @brief 获取错误所在行号。
      * @return 错误所在行号。
      */
-    int line() const { return line_; }
+    int line() const { return sourceLine; }
 
     /**
      * @brief 获取错误所在列号。
      * @return 错误所在列号。
      */
-    int column() const { return column_; }
+    int column() const { return sourceColumn; }
 
 private:
-    int line_;
-    int column_;
+    int sourceLine;
+    int sourceColumn;
 };
 
 /**
@@ -74,16 +74,16 @@ public:
      * @param line 错误所在行号。
      */
     ScriptRuntimeError(std::string message, int line)
-        : std::runtime_error("Line " + std::to_string(line) + ": " + message), line_(line) {}
+        : std::runtime_error("Line " + std::to_string(line) + ": " + message), sourceLine(line) {}
 
     /**
      * @brief 获取错误所在行号。
      * @return 错误所在行号。
      */
-    int line() const { return line_; }
+    int line() const { return sourceLine; }
 
 private:
-    int line_;
+    int sourceLine;
 };
 
 /**

@@ -11,18 +11,18 @@ import com.pcptoolkit.sandbox.media.SandboxMediaContract;
 import com.pcptoolkit.sandbox.utils.AttributionSourceUtils;
 
 public class VirtualMediaProviderStub extends ClassInvocationStub implements SandboxContentProvider {
-    private IInterface mBase;
+    private IInterface base;
 
     @Override
     public IInterface wrapper(IInterface contentProviderProxy, String appPkg) {
-        mBase = contentProviderProxy;
+        base = contentProviderProxy;
         injectHook();
         return (IInterface) getProxyInvocation();
     }
 
     @Override
     protected Object getWho() {
-        return mBase;
+        return base;
     }
 
     @Override
@@ -41,7 +41,7 @@ public class VirtualMediaProviderStub extends ClassInvocationStub implements San
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
         if ("asBinder".equals(method.getName())) {
-            return method.invoke(mBase, args);
+            return method.invoke(base, args);
         }
 
         AttributionSourceUtils.fixAttributionSourceInArgs(args);
@@ -54,7 +54,7 @@ public class VirtualMediaProviderStub extends ClassInvocationStub implements San
             }
         }
 
-        Object result = method.invoke(mBase, args);
+        Object result = method.invoke(base, args);
         if (result instanceof Uri) {
             return SandboxMediaContract.toPublicUri((Uri) result);
         }
